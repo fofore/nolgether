@@ -597,6 +597,12 @@
         chips('fool', '바보 모드', [[false, '끄기'], [true, '켜기']], s.fool, enabled, '켜면 라이어도 비슷한 다른 단어를 받아서, 자기가 라이어인지 모르고 시작해요.'),
       ].join('');
     }
+    if (key === 'mafia') {
+      return [
+        chips('rounds', '판 수', [[1, '1판'], [3, '3판'], [5, '5판']], s.rounds, enabled),
+        chips('talkSeconds', '토론 시간', [[120, '2분'], [180, '3분'], [300, '5분']], s.talkSeconds, enabled, '4~5명은 마피아 1·경찰 1, 6명부터 마피아 2·경찰 1·의사 1이에요.'),
+      ].join('');
+    }
     if (key === 'balance') {
       return [
         chips('count', '문제 수', [[5, '5문제'], [7, '7문제'], [10, '10문제']], s.count, enabled),
@@ -632,7 +638,7 @@
   function gamePage() {
     const g = state.game;
     const info = state.catalog.games.find(x => x.key === g.key);
-    const pages = { liar: liarPage, balance: balancePage, chosung: chosungPage, telepathy: telepathyPage, weknow: weknowPage, whoami: whoamiPage };
+    const pages = { liar: liarPage, mafia: mafiaPage, balance: balancePage, chosung: chosungPage, telepathy: telepathyPage, weknow: weknowPage, whoami: whoamiPage };
     const body = pages[g.key](g);
     const screen = route.view === 'screen';
     return `
@@ -788,6 +794,159 @@
         <button class="btn primary big" ${gameAct('next')}>${g.lastRound ? '최종 결과 보기' : '다음 라운드'}</button>
         ${g.guess ? `<button class="btn ghost" ${gameAct('flipJudge')}>판정 바꾸기 (${g.guessCorrect ? '오답으로' : '정답으로'})</button>` : ''}
       </div>` : waitingHost()}`;
+  }
+
+  // ------------------------------------------------------------ mafia
+
+  const ROLE_NAMES = { mafia: '마피아', police: '경찰', doctor: '의사', citizen: '시민' };
+  // 받침이 있으면 '이었어요'(경찰이었어요), 없으면 '였어요'(마피아였어요)
+  const wasRole = role => {
+    const word = ROLE_NAMES[role];
+    return word + ((word.charCodeAt(word.length - 1) - 0xac00) % 28 ? '이었어요' : '였어요');
+  };
+
+  // 내 역할 카드: 꾹 누를 때만 보인다. 밤에 할 일과 비밀 정보(동료, 확인 결과)도 여기에만 나온다.
+  function mafiaCard(g) {
+    const s = g.me.secret;
+    const night = g.phase === 'night';
+    const nameOf = id => esc(person(id).name);
+    const lines = [];
+    if (s.role === 'mafia') {
+      lines.push(s.mates.length ? `동료 마피아: ${s.mates.map(nameOf).join(', ')}` : '마피아는 나 혼자예요');
+      if (night) {
+        lines.push('오늘 밤 쫓아낼 사람을 고르세요');
+        for (const id of s.mates) if (s.matePicks[id]) lines.push(`${nameOf(id)}님의 선택: ${nameOf(s.matePicks[id])}`);
+      }
+    } else if (s.role === 'police') {
+      if (s.checked) lines.push(`확인 결과: ${nameOf(s.checked.id)}님은 ${s.checked.mafia ? '<b>마피아예요!</b>' : '마피아가 아니에요'}`);
+      else if (night) lines.push('마피아인지 확인할 사람을 고르세요 (한 번만)');
+    } else if (s.role === 'doctor') {
+      if (night) lines.push('마피아에게서 살릴 사람을 고르세요');
+      else if (s.savedSomeone) lines.push('내가 살렸어요!');
+    } else if (night) {
+      lines.push('의심 가는 사람을 골라 보세요 (아무 일도 안 일어나요)');
+    }
+    if (night && s.pick && !(s.role === 'police' && s.checked)) lines.push(`내 선택: ${nameOf(s.pick)}`);
+    const title = s.role === 'mafia' ? '<div class="liar">마피아</div>' : `<div class="word">${ROLE_NAMES[s.role]}</div>`;
+    return `
+      <div class="word-card ${ui.holding ? 'revealed' : ''}" data-hold>
+        <div class="cover">👆 꾹 누르고 있으면<br>내 역할이 보여요</div>
+        <div class="inner"><div class="sub">내 역할</div>${title}${lines.map(l => `<div class="sub">${l}</div>`).join('')}</div>
+      </div>`;
+  }
+
+  function mafiaGrid(ids, selected, type) {
+    return `<div class="vote-grid">${ids.map(id => {
+      const p = person(id);
+      return `<button class="vote-btn ${selected === id ? 'on' : ''}" ${gameAct(type, `data-target="${id}"`)}><span class="dot" style="background:${esc(p.color)}"></span><span class="n">${esc(p.name)}</span></button>`;
+    }).join('')}</div>`;
+  }
+
+  function mafiaPage(g) {
+    const me = g.me;
+    const head = `<div class="phase-head"><div class="step">${g.round}/${g.rounds}판 · 마피아 ${g.mafiaCount}명 · 경찰 1명${g.hasDoctor ? ' · 의사 1명' : ''}</div>`;
+    const watching = me && !me.inRound ? '<section class="card center"><p class="big-text">이번 판은 구경해요</p><p class="hint">다음 판부터 함께할 수 있어요.</p></section>' : '';
+    const card = me && me.inRound ? mafiaCard(g) : watching;
+
+    if (g.phase === 'night') {
+      const picking = me && me.inRound;
+      return `
+        ${head}<h2>밤이 되었어요 🌙</h2></div>
+        ${timer(g.deadline)}
+        ${card}
+        ${picking
+          ? `${mafiaGrid(g.participants.filter(id => id !== meId()), me.secret.pick, 'pick')}
+            <p class="hint" style="text-align:center">모두 한 명씩 골라요. 무엇을 고르는지는 카드를 꾹 눌러 확인하세요.</p>`
+          : (me ? '' : '<section class="card center"><p class="big-text">모두 폰에서 한 명을 고르는 중이에요</p></section>')}
+        <div class="progress">${g.nightDone}/${g.nightTotal}명 선택 완료</div>
+        ${hostBtn('밤 끝내기', gameAct('endNight'), 'ghost')}`;
+    }
+
+    if (g.phase === 'morning') {
+      const banner = g.killed
+        ? `<div class="banner">아침이 밝았어요<small>${esc(person(g.killed).name)}님이 마피아에게 당했어요. 이제 말하지 말고 구경해 주세요</small></div>`
+        : `<div class="banner blue">아침이 밝았어요<small>${g.saved ? '의사가 마피아에게서 한 명을 살렸어요!' : '아무도 당하지 않았어요'}</small></div>`;
+      return `
+        ${banner}
+        ${me && me.dead ? '<section class="card center"><p class="big-text">당신은 당했어요</p><p class="hint">토론 동안 말하지 말고 구경해 주세요. 투표도 못 해요.</p></section>' : ''}
+        ${card}
+        ${hostBtn('토론 시작', gameAct('startTalk'))}
+        ${waitingHost('방장이 토론을 시작해요.')}`;
+    }
+
+    if (g.phase === 'talk') {
+      return `
+        ${head}<h2>마피아는 누구일까?</h2></div>
+        ${timer(g.deadline)}
+        ${card}
+        <section class="card">
+          <div class="label">남은 사람</div>
+          <div class="players">${g.alive.map(id => pchip(id)).join('')}</div>
+          <p class="hint">말로 토론하세요. 시간이 끝나면 투표해요. 마피아를 한 명이라도 쫓아내면 시민 승리!</p>
+        </section>
+        ${hostBtn('바로 투표', gameAct('startVote'), 'big')}`;
+    }
+
+    if (g.phase === 'vote') {
+      const canVote = me && me.inRound && !me.dead;
+      return `
+        ${head}<h2>쫓아낼 사람을 고르세요</h2></div>
+        ${timer(g.deadline)}
+        ${canVote
+          ? `${mafiaGrid(g.alive.filter(id => id !== meId()), me.vote, 'vote')}
+            <p class="hint" style="text-align:center">${me.vote ? '마감 전까지는 다시 고를 수 있어요.' : '마피아라고 생각하는 사람을 눌러주세요.'}</p>`
+          : `<section class="card center"><div class="players" style="justify-content:center">${g.alive.map(id => pchip(id)).join('')}</div>${me ? '<p class="hint">이번 투표는 구경해요.</p>' : ''}</section>`}
+        <div class="progress">${g.votedCount}/${g.voterCount}명 투표 완료</div>
+        ${hostBtn('투표 마감', gameAct('closeVote'), 'big')}`;
+    }
+
+    if (g.phase === 'result') return mafiaResult(g);
+    return finalBlock(g, '하룻밤 마피아 한 번 더');
+  }
+
+  function mafiaResult(g) {
+    const citizensWon = g.winner === 'citizens';
+    const reason = g.executed
+      ? `${esc(person(g.executed).name)}님은 ${wasRole(g.roles[g.executed])}`
+      : '아무도 쫓겨나지 않았어요';
+    const byRole = role => g.participants.filter(id => g.roles[id] === role);
+    const pickOf = role => {
+      const ids = byRole(role).filter(id => g.picks[id]);
+      return ids.length ? ids.map(id => pchip(g.picks[id])).join('') : '<span class="muted">고르지 않음</span>';
+    };
+    const max = Math.max(1, ...(g.tally || []).map(t => t.votes));
+    const votersFor = id => Object.keys(g.votes).filter(v => g.votes[v] === id);
+    return `
+      <div class="banner ${citizensWon ? 'blue' : ''}">${citizensWon ? '시민 승리!' : '마피아 승리!'}<small>${reason}</small></div>
+      <section class="card">
+        <dl class="kv">
+          <dt>마피아</dt><dd>${byRole('mafia').map(id => pchip(id)).join('')}</dd>
+          <dt>경찰</dt><dd>${byRole('police').map(id => pchip(id)).join('')}</dd>
+          ${g.hasDoctor ? `<dt>의사</dt><dd>${byRole('doctor').map(id => pchip(id)).join('')}</dd>` : ''}
+        </dl>
+      </section>
+      <section class="card">
+        <div class="label">지난밤</div>
+        <dl class="kv">
+          <dt>마피아가 고름</dt><dd>${pickOf('mafia')}</dd>
+          <dt>경찰이 확인</dt><dd>${pickOf('police')}</dd>
+          ${g.hasDoctor ? `<dt>의사가 살림</dt><dd>${pickOf('doctor')}</dd>` : ''}
+        </dl>
+      </section>
+      ${g.tally ? `<section class="card">
+        <div class="label">투표 결과</div>
+        <div class="tally">${g.tally.map(t => {
+          const p = person(t.id);
+          const who = votersFor(t.id);
+          return `<div class="tally-row" title="${who.length ? names(who) : ''}">
+            <span class="who"><span class="dot" style="background:${esc(p.color)}"></span>${esc(p.name)}</span>
+            <span class="bar"><i style="width:${(t.votes / max) * 100}%"></i></span>
+            <span class="n">${t.votes}</span>
+          </div>`;
+        }).join('')}</div>
+      </section>` : ''}
+      <section class="card"><div class="label">점수</div>${rankingBlock(g.ranking, g.points)}</section>
+      ${isHost() ? `<div class="actions"><button class="btn primary big" ${gameAct('next')}>${g.lastRound ? '최종 결과 보기' : '다음 판'}</button></div>` : waitingHost()}`;
   }
 
   // ------------------------------------------------------------ balance

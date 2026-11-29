@@ -317,7 +317,7 @@ input:focus { border-color: var(--primary); }
 
 .kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; align-items: center; }
 .kv dt { color: var(--muted); font-size: 14px; }
-.kv dd { margin: 0; font-weight: 700; }
+.kv dd { margin: 0; font-weight: 700; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 
 .tally { display: flex; flex-direction: column; gap: 6px; }
 .tally-row { display: flex; align-items: center; gap: 8px; }

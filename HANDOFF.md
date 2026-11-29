@@ -12,7 +12,7 @@
 | 코드 | GitHub fofore/nolgether, main 브랜치에 올리면 Render가 자동 배포 |
 | 서버 | Render 웹 서비스 nolgether (싱가포르, 무료 플랜, render.yaml로 관리) |
 | 도메인 | 가비아. nolgether.com 만료 2028-10-24. DNS: A `@` 216.24.57.1, CNAME `www` nolgether.onrender.com. |
-| 게임 | 초성 배틀(기본), 라이어 게임, 나는 누구게?, 밸런스 게임, 텔레파시(2명), 우리 얼마나 알까 |
+| 게임 | 초성 배틀(기본), 라이어 게임, 하룻밤 마피아, 나는 누구게?, 밸런스 게임, 텔레파시(2명), 우리 얼마나 알까 |
 
 ## 작업 규칙
 

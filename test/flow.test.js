@@ -475,6 +475,100 @@ async function main() {
     console.log('✓ 나는 누구게? 쉬움 모드: 보기 4개, 틀린 보기 기억, 방장 인정');
     mate2.socket.close();
 
+    // ---------------- 하룻밤 마피아 (새 방, 6명: 마피아 2 · 경찰 1 · 의사 1 · 시민 2)
+    const crew = ['가람', '나래', '다솜', '라온', '마루', '바다'].map(client);
+    try {
+      await Promise.all(crew.map(p => p.ready));
+      const boss = crew[0];
+      const mroom = await boss.call('room:create', { name: boss.name, token: boss.token });
+      assert.ok(mroom.ok, 'mafia room');
+      for (const p of crew.slice(1)) assert.ok((await p.call('room:join', { code: mroom.code, name: p.name, token: p.token })).ok);
+      await boss.until(s => s.players.length === 6, '6 players');
+      await boss.call('lobby:select', { gameKey: 'mafia' });
+      await boss.call('lobby:settings', { settings: { rounds: 3 } });
+      assert.ok((await boss.call('game:start')).ok, 'mafia start');
+      await Promise.all(crew.map(p => p.until(s => s.game && s.game.phase === 'night' && s.game.me && s.game.me.secret, 'night')));
+
+      const mid = p => p.state.me.id;
+      const byRole = role => crew.filter(p => p.state.game.me.secret.role === role);
+      const nightRound = async ({ victim, save }) => {
+        const mafias = byRole('mafia');
+        const police = byRole('police')[0];
+        const doctor = byRole('doctor')[0];
+        assert.equal(mafias.length, 2, '2 mafia with 6 players');
+        assert.ok(police && doctor, 'police and doctor with 6 players');
+        assert.deepEqual(mafias[0].state.game.me.secret.mates, [mid(mafias[1])], 'mafia see each other');
+        assert.ok(!byRole('citizen')[0].state.game.me.secret.mates, 'citizens do not see mafia');
+        assert.equal(boss.state.game.roles, undefined, 'roles hidden during the round');
+        const sameTeam = await mafias[0].call('game:action', { type: 'pick', target: mid(mafias[1]) });
+        assert.ok(!sameTeam.ok, 'mafia cannot pick mafia');
+        for (const m of mafias) await m.call('game:action', { type: 'pick', target: mid(victim) });
+        await police.call('game:action', { type: 'pick', target: mid(mafias[0]) });
+        const checked = (await police.until(s => s.game.me.secret.checked, 'police result')).game.me.secret.checked;
+        assert.deepEqual(checked, { id: mid(mafias[0]), mafia: true }, 'police sees mafia');
+        assert.ok(!(await police.call('game:action', { type: 'pick', target: mid(doctor) })).ok, 'police checks once');
+        await doctor.call('game:action', { type: 'pick', target: mid(save) });
+        for (const p of crew) {
+          if (!p.state.game.me.secret.pick) await p.call('game:action', { type: 'pick', target: mid(p === crew[0] ? crew[1] : crew[0]) });
+        }
+        return (await boss.until(s => s.game.phase === 'morning', 'morning')).game;
+      };
+
+      // 1판: 의사가 마피아 대상을 살림 → 아무도 안 당함. 모두 마피아 한 명을 뽑아 시민 승리
+      const citizen1 = byRole('citizen')[0];
+      const m1 = await nightRound({ victim: citizen1, save: citizen1 });
+      assert.equal(m1.killed, null, 'doctor saved');
+      assert.equal(m1.saved, true);
+      await boss.call('game:action', { type: 'startTalk' });
+      await boss.until(s => s.game.phase === 'talk', 'talk');
+      await boss.call('game:action', { type: 'startVote' });
+      await boss.until(s => s.game.phase === 'vote', 'vote');
+      const target = byRole('mafia')[0];
+      for (const p of crew) await p.call('game:action', { type: 'vote', target: mid(p === target ? byRole('mafia')[1] : target) });
+      const r1 = (await boss.until(s => s.game.phase === 'result', 'result 1')).game;
+      assert.equal(r1.executed, mid(target));
+      assert.equal(r1.winner, 'citizens', 'one mafia out = citizens win');
+      assert.equal(r1.points[mid(target)], undefined, 'mafia gets no point');
+      assert.equal(Object.values(r1.points).length, 4, 'all 4 citizens-team players score');
+
+      // 2판: 마피아가 한 명을 쫓아냄 → 그 사람은 투표 못 함. 동표면 아무도 안 나가고 마피아 승리
+      await boss.call('game:action', { type: 'next' });
+      await Promise.all(crew.map(p => p.until(s => s.game.phase === 'night' && s.game.round === 2 && s.game.me.secret, 'night 2')));
+      const victim2 = byRole('citizen').find(p => p !== boss) || byRole('citizen')[0];
+      const m2 = await nightRound({ victim: victim2, save: byRole('police')[0] });
+      assert.equal(m2.killed, mid(victim2), 'mafia kill');
+      assert.equal((await victim2.until(s => s.game.me.dead, 'dead')).game.me.dead, true);
+      await boss.call('game:action', { type: 'startTalk' });
+      await boss.call('game:action', { type: 'startVote' });
+      await boss.until(s => s.game.phase === 'vote', 'vote 2');
+      assert.ok(!(await victim2.call('game:action', { type: 'vote', target: mid(crew.find(p => p !== victim2)) })).ok, 'dead cannot vote');
+      const alive2 = crew.filter(p => p !== victim2);
+      // 남은 5명이 a 2표, b 2표, c 1표로 나눠 찍음 → 동표
+      const [a, b, c, d, e] = alive2;
+      for (const [voter, pickTarget] of [[a, b], [b, a], [c, a], [d, b], [e, c]]) {
+        assert.ok((await voter.call('game:action', { type: 'vote', target: mid(pickTarget) })).ok);
+      }
+      const r2 = (await boss.until(s => s.game.phase === 'result' && s.game.round === 2, 'result 2')).game;
+      assert.equal(r2.executed, null, 'tie = nobody out');
+      assert.equal(r2.winner, 'mafia', 'nobody out = mafia win');
+
+      // 3판 후 최종 결과
+      await boss.call('game:action', { type: 'next' });
+      await boss.until(s => s.game.phase === 'night' && s.game.round === 3, 'night 3');
+      await boss.call('game:action', { type: 'endNight' });
+      await boss.call('game:action', { type: 'startTalk' });
+      await boss.call('game:action', { type: 'startVote' });
+      await boss.call('game:action', { type: 'closeVote' });
+      await boss.until(s => s.game.phase === 'result' && s.game.round === 3, 'result 3');
+      await boss.call('game:action', { type: 'next' });
+      const mf = (await boss.until(phase('final'), 'mafia final')).game;
+      assert.ok(mf.titles.some(t => t.title === '눈치왕'), 'titles');
+      assert.equal(mf.ranking.length, 6);
+      console.log('✓ 하룻밤 마피아: 역할 나누기, 마피아끼리만 서로 앎, 경찰 확인, 의사 살림, 당한 사람 투표 금지, 승패·점수·칭호');
+    } finally {
+      crew.forEach(p => p.socket.close());
+    }
+
     again.socket.close();
 
     console.log('\n모든 테스트 통과');
