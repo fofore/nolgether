@@ -444,6 +444,7 @@ async function main() {
     mate2.token = mate.token;
     await mate2.ready;
     assert.ok((await mate2.call('room:resume', { code, token: mate2.token })).ok, 'mate back');
+    await mate2.until(s => s.me, 'mate2 state');
     await again.call('game:end');
     await again.call('lobby:select', { gameKey: 'whoami' });
     await again.call('lobby:settings', { settings: { level: 'easy', turnSeconds: 0, penalty: 'skip' } });
