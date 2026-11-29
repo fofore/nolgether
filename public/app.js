@@ -248,8 +248,9 @@
         if (res.ok) ui.values['wa-ask'] = '';
         return;
       }
+      case 'whoami-pick':
       case 'whoami-guess': {
-        const text = (ui.values['wa-guess'] || '').trim();
+        const text = act === 'whoami-pick' ? data.text : (ui.values['wa-guess'] || '').trim();
         if (!text) return toast('내 단어를 입력해 주세요.');
         const res = await request('game:action', { type: 'guess', text });
         if (!res.ok) return;
@@ -567,6 +568,7 @@
         chips('category', '주제', [['random', '랜덤 (사람마다 다른 주제)'], ...state.catalog.whoami.categories.map(c => [c, c])], s.category, enabled, '랜덤이면 내 단어의 주제만 힌트로 보여줘요.'),
         chips('turnSeconds', '한 차례 시간', [[0, '무제한'], [30, '30초'], [60, '60초']], s.turnSeconds, enabled),
         chips('penalty', '틀리면', [['none', '그냥 다음 사람'], ['skip', '한 번 쉬기']], s.penalty, enabled),
+        chips('level', '맞히는 방법', [['normal', '직접 쓰기'], ['easy', '보기 4개 (쉬움)']], s.level, enabled, '쉬움이면 내 단어가 든 보기 4개 중에서 골라요.'),
       ].join('');
     }
     if (key === 'chosung') {
@@ -1070,7 +1072,7 @@
     return `
       <section class="card">
         <div class="label">헛다리 모음</div>
-        ${g.wrongs.map(w => `<div class="line"><span class="quote">"${esc(w.text)}"</span><span class="muted">${esc(person(w.id).name)}</span></div>`).join('')}
+        ${g.wrongs.map(w => `<div class="line"><span class="quote">"${esc(w.text)}"</span><span class="muted">${esc(person(w.id).name)}</span>${w.accepted ? '<span class="wa-ans yes">인정</span>' : ''}${w.canAccept && isHost() && w.id !== meId() ? `<button class="btn small" ${gameAct('accept', `data-index="${w.index}"`)}>인정</button>` : ''}</div>`).join('')}
       </section>`;
   }
 
@@ -1155,13 +1157,18 @@
 
     let action = '';
     if (me && me.isTurn) {
-      action = whoamiAskBlock(g) + `
-        <form class="card" data-act="whoami-guess">
-          <div class="label">알 것 같으면 맞혀보세요</div>
-          <div class="row">
+      // 쉬움 모드면 보기 4개 중에서 고르고, 이미 틀린 보기는 지워진다.
+      const tried = new Set(me.tried || []);
+      const guessUi = me.options
+        ? `<div class="wa-options">${me.options.map(o => `<button type="button" class="btn ${tried.has(o) ? 'tried' : ''}" data-act="whoami-pick" data-text="${esc(o)}" ${tried.has(o) ? 'disabled' : ''}>${esc(o)}</button>`).join('')}</div>`
+        : `<div class="row">
             <input id="wa-guess" maxlength="30" placeholder="내 단어는?" autocomplete="off">
             <button class="btn primary" type="submit">맞히기</button>
-          </div>
+          </div>`;
+      action = whoamiAskBlock(g) + `
+        <form class="card" data-act="whoami-guess">
+          <div class="label">${me.options ? '알 것 같으면 보기에서 골라보세요' : '알 것 같으면 맞혀보세요'}</div>
+          ${guessUi}
           <button class="btn ghost" type="button" ${gameAct('pass')}>질문만 하고 넘기기</button>
           ${g.penalty === 'skip' ? '<p class="hint">틀리면 다음 차례를 한 번 쉬어요.</p>' : ''}
         </form>`;

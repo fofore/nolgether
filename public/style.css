@@ -418,6 +418,9 @@ body.has-dock .page { padding-bottom: 130px; }
 .wa-qchips::-webkit-scrollbar { display: none; }
 .wa-qchips .chip { white-space: nowrap; }
 .wa-ask-form { margin-top: 10px; }
+.wa-options { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.wa-options .btn { font-size: 18px; padding: 14px 8px; word-break: keep-all; }
+.wa-options .btn.tried { text-decoration: line-through; opacity: 0.45; }
 .wa-ans { flex: none; min-width: 52px; text-align: center; border-radius: 999px; padding: 2px 10px; font-size: 13px; font-weight: 700; color: #fff; background: var(--muted); }
 .wa-ans.yes { background: #22A45D; }
 .wa-ans.no { background: #E0533D; }

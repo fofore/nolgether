@@ -436,6 +436,41 @@ async function main() {
     await again.until(s => s.game.current === id(again), 'long absence passes the turn');
     console.log('✓ 잠깐 끊김: 금방 돌아오면 차례 유지, 오래 끊기면 다음 사람');
 
+    // ---------------- 나는 누구게? 쉬움 모드(보기 4개)와 방장 인정
+    const mate2 = client(mate.name);
+    mate2.token = mate.token;
+    await mate2.ready;
+    assert.ok((await mate2.call('room:resume', { code, token: mate2.token })).ok, 'mate back');
+    await again.call('game:end');
+    await again.call('lobby:select', { gameKey: 'whoami' });
+    await again.call('lobby:settings', { settings: { level: 'easy', turnSeconds: 0, penalty: 'skip' } });
+    assert.ok((await again.call('game:start')).ok, 'easy start');
+    const easy = await again.until(s => phase('play')(s) && s.game.current, 'easy play');
+    if (easy.game.current === id(again)) {
+      await again.call('game:action', { type: 'pass' });
+      await again.until(s => s.game.current === id(mate2), 'mate2 turn');
+    }
+    const turnP = mate2;
+    const otherP = again;
+    await otherP.until(s => s.game && s.game.phase === 'play', 'other sees play');
+    const myOptions = (await turnP.until(s => s.game.me && s.game.me.options, 'options')).game.me.options;
+    const realWord = cardOf(otherP, turnP).word;
+    assert.equal(myOptions.length, 4, '4 choices');
+    assert.ok(myOptions.includes(realWord), 'choices include my word');
+    assert.ok(!myOptions.includes(cardOf(turnP, otherP).word), "other player's word is not a choice");
+    const wrongPick = myOptions.find(o => o !== realWord);
+    assert.equal((await turnP.call('game:action', { type: 'guess', text: wrongPick })).verdict, 'wrong');
+    await turnP.until(s => s.game.me.tried.includes(wrongPick), 'tried choice remembered');
+    assert.ok(!(await mate2.call('game:action', { type: 'accept', index: 0 })).ok, 'only host accepts, never own answer');
+    const wrongEntry = (await again.until(s => s.game.wrongs.some(w => w.canAccept), 'can accept')).game.wrongs.find(w => w.id === id(turnP));
+    assert.ok((await again.call('game:action', { type: 'accept', index: wrongEntry.index })).ok, 'host accepts');
+    const ef = await again.until(phase('final'), 'accepted answer ends 2-player game');
+    assert.deepEqual(ef.game.solved, [id(turnP)], 'accepted player escaped');
+    assert.ok(ef.game.wrongs.find(w => w.index === wrongEntry.index).accepted, 'marked accepted');
+    assert.ok(!(ef.game.titles || []).some(t => t.title === '헛다리 장인'), 'accepted answer is not a miss');
+    console.log('✓ 나는 누구게? 쉬움 모드: 보기 4개, 틀린 보기 기억, 방장 인정');
+    mate2.socket.close();
+
     again.socket.close();
 
     console.log('\n모든 테스트 통과');

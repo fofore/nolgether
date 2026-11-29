@@ -42,13 +42,15 @@ const info = {
 
 const catalog = { categories: CATEGORIES.map(c => c.name), questions: DATA.questions };
 const ANSWERS = ['yes', 'no', 'maybe'];
-const defaultSettings = { category: 'random', turnSeconds: 60, penalty: 'none' };
+const defaultSettings = { category: 'random', turnSeconds: 60, penalty: 'none', level: 'normal' };
+const OPTION_COUNT = 4; // 쉬움 모드 보기 수
 
 function normalizeSettings(s) {
   return {
     category: oneOf(s.category, ['random', ...catalog.categories], 'random'),
     turnSeconds: oneOf(Number(s.turnSeconds), [0, 30, 60], 60),
     penalty: oneOf(s.penalty, ['none', 'skip'], 'none'),
+    level: oneOf(s.level, ['normal', 'easy'], 'normal'),
   };
 }
 
@@ -60,10 +62,25 @@ function create(ctx, settings) {
     .flatMap(c => c.words));
   const words = {};
   order.forEach((id, i) => { words[id] = pool[i % pool.length]; });
+  // 쉬움 모드: 내 단어와 같은 주제의 다른 단어 3개를 섞어 보기 4개를 만든다.
+  // 다른 사람 단어는 보기에서 빼서, 보이는 단어로 쉽게 지울 수 없게 한다.
+  const options = {};
+  if (s.level === 'easy') {
+    const taken = new Set(Object.values(words).map(w => w.main));
+    for (const id of order) {
+      const word = words[id];
+      const decoys = shuffle(CATEGORIES.find(c => c.name === word.category).words
+        .map(w => w.main)
+        .filter(main => !taken.has(main)))
+        .slice(0, OPTION_COUNT - 1);
+      options[id] = shuffle([word.main, ...decoys]);
+    }
+  }
   const game = {
     settings: s,
     order,
     words,
+    options,
     turn: -1,
     solved: [],
     wrongs: [],
@@ -116,7 +133,7 @@ function finish(game, ctx) {
 
 function titlesOf(game) {
   const wrong = {};
-  for (const w of game.wrongs) wrong[w.id] = (wrong[w.id] || 0) + 1;
+  for (const w of game.wrongs) if (!w.accepted) wrong[w.id] = (wrong[w.id] || 0) + 1;
   return [
     { title: '추리왕', desc: '가장 먼저 자기 단어를 맞힘', ids: game.solved.slice(0, 1) },
     { title: '헛다리 장인', desc: '가장 많이 틀린 답을 외침', ids: topOf(wrong) },
@@ -160,6 +177,20 @@ function action(game, ctx, pid, msg, isHost) {
       if (pid === current(game) || !game.order.includes(pid)) return { ok: false };
       if (!ANSWERS.includes(msg.value)) return { ok: false };
       game.asking.answers[pid] = msg.value;
+      return { ok: true };
+    }
+
+    // 방장 인정: 틀린 답이 사실상 맞으면(다른 말로 부름 등) 방장이 정답으로 바꿔 준다.
+    case 'accept': {
+      if (!isHost) return hostDenied;
+      if (game.phase !== 'play') return { ok: false };
+      const wrong = game.wrongs[Number(msg.index)];
+      if (!wrong || wrong.accepted || game.solved.includes(wrong.id)) return { ok: false };
+      if (wrong.id === pid) return { ok: false, error: '내 답은 인정할 수 없어요.' };
+      wrong.accepted = true;
+      game.solved.push(wrong.id);
+      delete game.skipNext[wrong.id];
+      if (current(game) === wrong.id || remaining(game).length <= 1) nextTurn(game, ctx);
       return { ok: true };
     }
 
@@ -219,7 +250,7 @@ function view(game, ctx, pid) {
     cards,
     solved: game.solved,
     remaining: remaining(game),
-    wrongs: game.wrongs.slice(-8),
+    wrongs: game.wrongs.map((w, index) => ({ ...w, index, canAccept: !done && !w.accepted && !game.solved.includes(w.id) })).slice(-8),
     mixed,
     category: mixed ? null : game.settings.category,
     penalty: game.settings.penalty,
@@ -228,7 +259,13 @@ function view(game, ctx, pid) {
   };
   if (pid && game.order.includes(pid)) {
     const rank = game.solved.indexOf(pid) + 1;
-    v.me = { isTurn: game.phase === 'play' && current(game) === pid, rank: rank || null, skipping: Boolean(game.skipNext[pid]) };
+    v.me = {
+      isTurn: game.phase === 'play' && current(game) === pid,
+      rank: rank || null,
+      skipping: Boolean(game.skipNext[pid]),
+      options: game.options[pid] || null,
+      tried: game.wrongs.filter(w => w.id === pid).map(w => w.text),
+    };
   }
   if (done) {
     const left = remaining(game);
