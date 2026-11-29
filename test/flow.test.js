@@ -452,12 +452,12 @@ async function main() {
     const easy = await again.until(s => phase('play')(s) && s.game.current, 'easy play');
     if (easy.game.current === id(again)) {
       await again.call('game:action', { type: 'pass' });
-      await again.until(s => s.game.current === id(mate2), 'mate2 turn');
+      await again.until(s => s.game && s.game.current === id(mate2), 'mate2 turn');
     }
     const turnP = mate2;
     const otherP = again;
     await otherP.until(s => s.game && s.game.phase === 'play', 'other sees play');
-    const myOptions = (await turnP.until(s => s.game.me && s.game.me.options, 'options')).game.me.options;
+    const myOptions = (await turnP.until(s => s.game && s.game.me && s.game.me.options, 'options')).game.me.options;
     const realWord = cardOf(otherP, turnP).word;
     assert.equal(myOptions.length, 4, '4 choices');
     assert.ok(myOptions.includes(realWord), 'choices include my word');
