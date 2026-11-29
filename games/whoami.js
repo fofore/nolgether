@@ -40,7 +40,8 @@ const info = {
   minutes: '10분',
 };
 
-const catalog = { categories: CATEGORIES.map(c => c.name) };
+const catalog = { categories: CATEGORIES.map(c => c.name), questions: DATA.questions };
+const ANSWERS = ['yes', 'no', 'maybe'];
 const defaultSettings = { category: 'random', turnSeconds: 60, penalty: 'none' };
 
 function normalizeSettings(s) {
@@ -68,6 +69,8 @@ function create(ctx, settings) {
     wrongs: [],
     skipNext: {},
     turnsDone: {},
+    logs: {}, // 사람별 질문 기록: [{ text, answers: { 대답한 사람 id: yes|no|maybe } }]
+    asking: null, // 지금 대답을 받는 질문 (logs 안의 항목)
     phase: null,
     deadline: null,
     timer: null,
@@ -89,6 +92,7 @@ function nextTurn(game, ctx) {
   // 방금 차례가 끝난 사람은 힌트가 한 칸 열린다.
   const prev = current(game);
   if (prev !== null && !game.solved.includes(prev)) game.turnsDone[prev] = (game.turnsDone[prev] || 0) + 1;
+  game.asking = null;
   if (remaining(game).length <= 1) return finish(game, ctx);
   for (let step = 0; step < game.order.length * 2; step++) {
     game.turn = (game.turn + 1) % game.order.length;
@@ -139,6 +143,26 @@ function action(game, ctx, pid, msg, isHost) {
       return { ok: true, verdict: correct ? 'correct' : 'wrong', rank: correct ? game.solved.length : null };
     }
 
+    // 내 차례에 예/아니오 질문을 하나 올린다. 다른 사람들이 폰으로 대답하면 내 기록에 남는다.
+    case 'ask': {
+      if (!isTurn) return { ok: false, error: '내 차례에만 질문할 수 있어요.' };
+      if (game.asking) return { ok: false, error: '이번 차례에는 이미 질문했어요.' };
+      const text = String(msg.text || '').normalize('NFC').trim().slice(0, 40);
+      if (!text) return { ok: false, error: '질문을 골라 주세요.' };
+      const entry = { text, answers: {} };
+      (game.logs[pid] = game.logs[pid] || []).push(entry);
+      game.asking = entry;
+      return { ok: true };
+    }
+
+    case 'answer': {
+      if (game.phase !== 'play' || !game.asking) return { ok: false };
+      if (pid === current(game) || !game.order.includes(pid)) return { ok: false };
+      if (!ANSWERS.includes(msg.value)) return { ok: false };
+      game.asking.answers[pid] = msg.value;
+      return { ok: true };
+    }
+
     // 질문만 하고 다음 사람에게 넘긴다.
     case 'pass':
       if (!isTurn && !isHost) return { ok: false };
@@ -159,6 +183,16 @@ function onPresence(game, ctx) {
   if (game.phase !== 'play') return;
   const now = current(game);
   if (now === null || !ctx.isConnected(now)) nextTurn(game, ctx);
+}
+
+function countsOf(entry) {
+  const counts = { yes: 0, no: 0, maybe: 0 };
+  for (const value of Object.values(entry.answers)) counts[value]++;
+  // 예·아니오 중 더 많은 쪽, 같거나 애매가 많으면 애매
+  let result = 'maybe';
+  if (counts.yes > counts.no && counts.yes >= counts.maybe) result = 'yes';
+  else if (counts.no > counts.yes && counts.no >= counts.maybe) result = 'no';
+  return { text: entry.text, ...counts, result };
 }
 
 function view(game, ctx, pid) {
@@ -188,6 +222,8 @@ function view(game, ctx, pid) {
     mixed,
     category: mixed ? null : game.settings.category,
     penalty: game.settings.penalty,
+    asking: game.asking ? { by: current(game), ...countsOf(game.asking), mine: (pid && game.asking.answers[pid]) || null } : null,
+    logs: Object.fromEntries(Object.entries(game.logs).map(([id, list]) => [id, list.map(countsOf)])),
   };
   if (pid && game.order.includes(pid)) {
     const rank = game.solved.indexOf(pid) + 1;

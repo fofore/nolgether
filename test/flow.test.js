@@ -371,8 +371,21 @@ async function main() {
     const notMyTurn = await second.call('game:action', { type: 'guess', text: '아무거나' });
     assert.ok(!notMyTurn.ok, 'cannot guess on someone else\'s turn');
 
+    // 질문 도우미: 내 차례에 질문 하나, 다른 사람은 예/아니오/애매로 대답, 기록에 남음
+    assert.ok(!(await second.call('game:action', { type: 'ask', text: '먹을 수 있어?' })).ok, 'cannot ask on others turn');
+    assert.ok((await first.call('game:action', { type: 'ask', text: '먹을 수 있어?' })).ok, 'ask');
+    assert.ok(!(await first.call('game:action', { type: 'ask', text: '살아 있어?' })).ok, 'one question per turn');
+    assert.ok(!(await first.call('game:action', { type: 'answer', value: 'yes' })).ok, 'cannot answer own question');
+    assert.ok(!(await second.call('game:action', { type: 'answer', value: 'idk' })).ok, 'only yes/no/maybe');
+    assert.ok((await second.call('game:action', { type: 'answer', value: 'yes' })).ok, 'answer');
+    await first.until(s => s.game.asking && s.game.asking.yes === 1 && s.game.asking.result === 'yes', 'answer counted');
+    await second.call('game:action', { type: 'answer', value: 'no' });
+    await first.until(s => s.game.asking.no === 1 && s.game.asking.yes === 0, 'answer changed');
+    assert.equal((await second.until(s => s.game.asking.mine === 'no', 'my answer shown')).game.asking.by, id(first));
     await first.call('game:action', { type: 'pass' });
     await again.until(s => s.game.current === id(second), 'turn passed');
+    const log = (await first.until(s => !s.game.asking, 'question closes with the turn')).game.logs[id(first)];
+    assert.deepEqual(log.map(q => [q.text, q.result]), [['먹을 수 있어?', 'no']], 'question log kept');
     await first.until(s => cardOf(first, first).hint.level === 1, 'chosung hint after own turn');
     assert.equal(cardOf(second, second).hint.level, 0, 'others still at length hint');
     await second.call('game:action', { type: 'pass' });
@@ -400,7 +413,7 @@ async function main() {
     assert.equal(hintOf(hw, 1).text, 'ㄱㅇㅈ');
     assert.equal(hintOf(hw, 2).text, '강ㅇㅈ');
     assert.equal(hintOf({ main: 'PC방' }, 1).text, 'PCㅂ');
-    console.log('✓ 나는 누구게?: 내 단어 숨김, 차례 넘기기, 틀리면 다음 사람, 정답 탈출, 마지막 사람 벌칙, 점점 열리는 힌트');
+    console.log('✓ 나는 누구게?: 내 단어 숨김, 차례 넘기기, 틀리면 다음 사람, 정답 탈출, 마지막 사람 벌칙, 점점 열리는 힌트, 질문·대답 기록');
 
     again.socket.close();
 

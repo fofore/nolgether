@@ -230,6 +230,8 @@
         if (data.side) payload.side = data.side;
         if (data.option !== undefined) payload.option = Number(data.option);
         if (data.index !== undefined) payload.index = Number(data.index);
+        if (data.value !== undefined) payload.value = data.value;
+        if (data.text !== undefined) payload.text = data.text;
         return request('game:action', payload);
       }
       case 'guess': {
@@ -237,6 +239,13 @@
         if (!text) return toast('제시어를 입력해 주세요.');
         const res = await request('game:action', { type: 'guess', text });
         if (res.ok) ui.values.guess = '';
+        return;
+      }
+      case 'whoami-ask': {
+        const text = (ui.values['wa-ask'] || '').trim();
+        if (!text) return toast('질문을 써 주세요.');
+        const res = await request('game:action', { type: 'ask', text });
+        if (res.ok) ui.values['wa-ask'] = '';
         return;
       }
       case 'whoami-guess': {
@@ -1065,6 +1074,66 @@
       </section>`;
   }
 
+  const ANSWER_LABELS = { yes: '예', no: '아니오', maybe: '애매' };
+  // 받침이 있으면 '을', 없으면 '를'. 한글이 아니면 둘 다 보여준다.
+  const eulReul = word => {
+    const code = String(word).charCodeAt(String(word).length - 1);
+    if (code < 0xac00 || code > 0xd7a3) return '을(를)';
+    return (code - 0xac00) % 28 ? '을' : '를';
+  };
+  const answerCounts = q => `예 ${q.yes} · 아니오 ${q.no} · 애매 ${q.maybe}`;
+
+  function whoamiLog(g, id, title) {
+    const list = (g.logs && g.logs[id]) || [];
+    if (!list.length) return '';
+    return `
+      <section class="card">
+        <div class="label">${title}</div>
+        ${list.map(q => `<div class="line"><span class="wa-ans ${q.result}">${ANSWER_LABELS[q.result]}</span><span class="quote">${esc(q.text)}</span><span class="muted">${answerCounts(q)}</span></div>`).join('')}
+      </section>`;
+  }
+
+  // 내 차례: 질문 카드를 고르거나 직접 써서 올린다. 올린 뒤에는 대답이 모이는 것을 보여준다.
+  function whoamiAskBlock(g) {
+    if (g.asking) {
+      return `
+        <section class="card wa-asking">
+          <div class="label">내 질문</div>
+          <div class="wa-q">${esc(g.asking.text)}</div>
+          <div class="wa-count">${answerCounts(g.asking)}</div>
+        </section>`;
+    }
+    const cards = (state.catalog.whoami.questions || []).map(q => `<button class="chip" ${gameAct('ask', `data-text="${esc(q)}"`)}>${esc(q)}</button>`).join('');
+    return `
+      <section class="card">
+        <div class="label">질문 고르기 · 옆으로 넘기면 더 있어요</div>
+        <div class="chips wa-qchips">${cards}</div>
+        <form class="row wa-ask-form" data-act="whoami-ask">
+          <input id="wa-ask" maxlength="40" placeholder="질문 직접 쓰기" autocomplete="off">
+          <button class="btn" type="submit">묻기</button>
+        </form>
+      </section>`;
+  }
+
+  // 다른 사람 차례: 그 사람의 질문에 예/아니오/애매로 대답한다.
+  function whoamiAnswerBlock(g) {
+    const q = g.asking;
+    const askerName = esc(person(q.by).name);
+    const askerCard = g.cards.find(c => c.id === q.by);
+    const target = askerCard && askerCard.word ? `<div class="hint">${askerName}님의 단어 <b>${esc(askerCard.word)}</b>${eulReul(askerCard.word)} 보고 대답하세요</div>` : '';
+    const buttons = state.me
+      ? `<div class="wa-answers">${['yes', 'no', 'maybe'].map(v => `<button class="btn ${q.mine === v ? 'primary' : ''}" ${gameAct('answer', `data-value="${v}"`)}>${ANSWER_LABELS[v]}</button>`).join('')}</div>`
+      : '';
+    return `
+      <section class="card wa-asking">
+        <div class="label">${askerName}님의 질문</div>
+        <div class="wa-q">${esc(q.text)}</div>
+        ${target}
+        ${buttons}
+        <div class="wa-count">${answerCounts(q)}</div>
+      </section>`;
+  }
+
   function whoamiPage(g) {
     const myId = meId();
     const mine = g.cards.find(c => c.id === myId);
@@ -1086,9 +1155,9 @@
 
     let action = '';
     if (me && me.isTurn) {
-      action = `
+      action = whoamiAskBlock(g) + `
         <form class="card" data-act="whoami-guess">
-          <div class="label">"나 먹는 거야?"처럼 예/아니오로 물어보고, 알 것 같으면 맞혀보세요</div>
+          <div class="label">알 것 같으면 맞혀보세요</div>
           <div class="row">
             <input id="wa-guess" maxlength="30" placeholder="내 단어는?" autocomplete="off">
             <button class="btn primary" type="submit">맞히기</button>
@@ -1096,10 +1165,12 @@
           <button class="btn ghost" type="button" ${gameAct('pass')}>질문만 하고 넘기기</button>
           ${g.penalty === 'skip' ? '<p class="hint">틀리면 다음 차례를 한 번 쉬어요.</p>' : ''}
         </form>`;
+    } else if (g.asking) {
+      action = whoamiAnswerBlock(g);
     } else if (me && me.rank) {
       action = '<div class="waiting">탈출 성공! 다른 사람들의 질문에 대답해 주세요</div>';
     } else if (me) {
-      action = `<div class="waiting">${esc(turnName)}님의 질문에 대답해 주세요${me.skipping ? ' · 다음 차례는 쉬어요' : ''}</div>`;
+      action = `<div class="waiting">${esc(turnName)}님의 질문을 기다리는 중${me.skipping ? ' · 다음 차례는 쉬어요' : ''}</div>`;
     }
 
     return `
@@ -1107,6 +1178,7 @@
       ${timer(g.deadline)}
       ${mine ? `<div class="wa-mine">${whoamiCard(mine, true)}</div>` : ''}
       ${action}
+      ${me && !me.rank ? whoamiLog(g, myId, '내 질문 기록') : ''}
       <section class="card"><div class="label">${state.me ? '다른 사람들의 단어 (본인은 몰라요!)' : '참가자'}</div>${grid}</section>
       ${wrongList(g)}
       ${isHost() && !(me && me.isTurn) ? `<div class="actions"><button class="btn" ${gameAct('pass')}>${esc(turnName)}님 차례 넘기기</button><button class="btn ghost" ${gameAct('end')}>여기서 끝내기</button></div>` : ''}`;

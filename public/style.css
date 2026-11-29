@@ -410,6 +410,18 @@ body.has-dock .page { padding-bottom: 130px; }
 .wa-card.me .wa-word.hidden { color: #fff; letter-spacing: 4px; }
 .wa-cat { font-size: 13px; color: var(--muted); }
 .wa-word.hint { letter-spacing: 6px; }
+.wa-asking { text-align: center; }
+.wa-q { font-family: var(--display); font-size: 26px; line-height: 1.3; margin: 4px 0 8px; word-break: keep-all; }
+.wa-count { font-size: 14px; font-weight: 600; color: var(--muted); margin-top: 8px; }
+.wa-answers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+.wa-qchips { display: grid; grid-auto-flow: column; grid-template-rows: repeat(2, auto); justify-content: start; overflow-x: auto; padding-bottom: 6px; margin: 0 -18px; padding-left: 18px; padding-right: 18px; scrollbar-width: none; }
+.wa-qchips::-webkit-scrollbar { display: none; }
+.wa-qchips .chip { white-space: nowrap; }
+.wa-ask-form { margin-top: 10px; }
+.wa-ans { flex: none; min-width: 52px; text-align: center; border-radius: 999px; padding: 2px 10px; font-size: 13px; font-weight: 700; color: #fff; background: var(--muted); }
+.wa-ans.yes { background: #22A45D; }
+.wa-ans.no { background: #E0533D; }
+body.screen .wa-q { font-size: 44px; }
 .wa-hint { font-size: 13px; font-weight: 600; color: var(--muted); }
 .wa-hint small { font-weight: 400; }
 .wa-card.me .wa-hint { color: #FFB38F; }
