@@ -1,6 +1,6 @@
 'use strict';
 
-const { shuffle, oneOf, normalizeAnswer, setPhase, topOf } = require('./util');
+const { shuffle, oneOf, normalizeAnswer, setPhase, topOf, chosungOf } = require('./util');
 const DATA = require('../data/whoami.json');
 
 // 나는 누구게? 전용 쉬운 단어를 쓴다. "단어|허용답" 형식이라 다르게 불러도 정답 처리할 수 있다.
@@ -11,6 +11,25 @@ const CATEGORIES = DATA.categories.map(c => ({
     return { main, answers: [main, ...aliases], category: c.name };
   }),
 }));
+
+// 내 차례가 한 번 지날 때마다 힌트가 한 칸씩 열린다: 글자 수 → 초성 → 첫 글자
+const HINT_LABELS = ['글자 수 힌트', '초성 힌트', '첫 글자 힌트'];
+const MAX_HINT = HINT_LABELS.length - 1;
+
+function hintOf(word, level) {
+  const chars = [...word.main];
+  let text;
+  if (level === 0) text = chars.map(() => '○').join('');
+  else if (level === 1) text = chosungOf(word.main);
+  else text = chars[0] + chosungOf(chars.slice(1).join(''));
+  return {
+    level,
+    text,
+    length: chars.length,
+    label: HINT_LABELS[level],
+    next: level < MAX_HINT ? HINT_LABELS[level + 1] : null,
+  };
+}
 
 const info = {
   key: 'whoami',
@@ -48,6 +67,7 @@ function create(ctx, settings) {
     solved: [],
     wrongs: [],
     skipNext: {},
+    turnsDone: {},
     phase: null,
     deadline: null,
     timer: null,
@@ -66,6 +86,9 @@ function current(game) {
 
 // 다음 차례를 찾는다. 맞힌 사람, 연결이 끊긴 사람, "한 번 쉬기"인 사람은 건너뛴다.
 function nextTurn(game, ctx) {
+  // 방금 차례가 끝난 사람은 힌트가 한 칸 열린다.
+  const prev = current(game);
+  if (prev !== null && !game.solved.includes(prev)) game.turnsDone[prev] = (game.turnsDone[prev] || 0) + 1;
   if (remaining(game).length <= 1) return finish(game, ctx);
   for (let step = 0; step < game.order.length * 2; step++) {
     game.turn = (game.turn + 1) % game.order.length;
@@ -151,6 +174,7 @@ function view(game, ctx, pid) {
       word: visible ? word.main : null,
       category: visible || (mixed && id === pid) ? word.category : null,
       rank: rank || null,
+      hint: visible ? null : hintOf(word, Math.min(MAX_HINT, game.turnsDone[id] || 0)),
     };
   });
   const v = {
@@ -181,4 +205,4 @@ function dispose(game) {
   clearTimeout(game.timer);
 }
 
-module.exports = { info, catalog, defaultSettings, normalizeSettings, create, action, onPresence, view, dispose };
+module.exports = { info, catalog, defaultSettings, normalizeSettings, create, action, onPresence, view, dispose, _test: { hintOf } };

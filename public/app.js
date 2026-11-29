@@ -1041,9 +1041,12 @@
 
   function whoamiCard(c, isMe) {
     const p = person(c.id);
-    const word = c.word
-      ? `<div class="wa-word">${esc(c.word)}</div>`
-      : `<div class="wa-word hidden">${isMe ? '❓❓❓' : '???'}</div>`;
+    let word;
+    if (c.word) word = `<div class="wa-word">${esc(c.word)}</div>`;
+    else if (c.hint) {
+      word = `<div class="wa-word hidden hint">${esc(c.hint.text)}</div>
+        <div class="wa-hint">${esc(c.hint.label)} · ${c.hint.length}글자${isMe && c.hint.next ? `<br><small>내 차례가 지나면 ${esc(c.hint.next)}가 열려요</small>` : ''}</div>`;
+    } else word = `<div class="wa-word hidden">${isMe ? '❓❓❓' : '???'}</div>`;
     return `
       <div class="wa-card ${isMe ? 'me' : ''} ${c.rank ? 'solved' : ''}">
         <div class="wa-name"><span class="dot" style="background:${esc(p.color)}"></span>${esc(p.name)}${isMe ? ' (나)' : ''}</div>

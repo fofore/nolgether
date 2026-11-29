@@ -65,4 +65,14 @@ function topOf(counts) {
   return Object.keys(counts).filter(id => counts[id] === max);
 }
 
-module.exports = { shuffle, pick, oneOf, normalizeAnswer, pairLabel, setPhase, ranking, topOf };
+const CHOSUNG = ['ㄱ', 'ㄲ', 'ㄴ', 'ㄷ', 'ㄸ', 'ㄹ', 'ㅁ', 'ㅂ', 'ㅃ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅉ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ'];
+
+// 한글 음절을 초성으로 바꾼다. 한글이 아닌 글자는 그대로 둔다.
+function chosungOf(text) {
+  return [...text].map(ch => {
+    const code = ch.charCodeAt(0);
+    return code >= 0xac00 && code <= 0xd7a3 ? CHOSUNG[Math.floor((code - 0xac00) / 588)] : ch;
+  }).join('');
+}
+
+module.exports = { shuffle, pick, oneOf, normalizeAnswer, pairLabel, setPhase, ranking, topOf, chosungOf };

@@ -1,6 +1,6 @@
 'use strict';
 
-const { shuffle, oneOf, normalizeAnswer, setPhase, ranking, topOf } = require('./util');
+const { shuffle, oneOf, normalizeAnswer, setPhase, ranking, topOf, chosungOf } = require('./util');
 const DATA = require('../data/chosung.json');
 
 const HINT_AT = 0.5; // 제한시간의 절반이 지나면 첫 글자 공개
@@ -9,15 +9,6 @@ const MAX_ATTEMPTS = 40;
 const RANK_POINTS = [3, 2, 1];
 const LATE_POINTS = 1;
 const ACCEPTED_POINTS = 1;
-
-const CHOSUNG = ['ㄱ', 'ㄲ', 'ㄴ', 'ㄷ', 'ㄸ', 'ㄹ', 'ㅁ', 'ㅂ', 'ㅃ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅉ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ'];
-
-function chosungOf(text) {
-  return [...text].map(ch => {
-    const code = ch.charCodeAt(0);
-    return code >= 0xac00 && code <= 0xd7a3 ? CHOSUNG[Math.floor((code - 0xac00) / 588)] : ch;
-  }).join('');
-}
 
 const CATEGORIES = DATA.categories.map(c => ({
   name: c.name,

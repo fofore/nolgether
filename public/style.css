@@ -409,6 +409,10 @@ body.has-dock .page { padding-bottom: 130px; }
 .wa-word.hidden { color: var(--muted); }
 .wa-card.me .wa-word.hidden { color: #fff; letter-spacing: 4px; }
 .wa-cat { font-size: 13px; color: var(--muted); }
+.wa-word.hint { letter-spacing: 6px; }
+.wa-hint { font-size: 13px; font-weight: 600; color: var(--muted); }
+.wa-hint small { font-weight: 400; }
+.wa-card.me .wa-hint { color: #FFB38F; }
 .wa-card.me .wa-cat { color: rgba(255, 255, 255, 0.75); }
 .wa-rank { font-size: 13px; font-weight: 800; color: var(--good); }
 .wa-mine .wa-card { padding: 18px; align-items: center; text-align: center; }

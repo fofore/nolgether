@@ -361,6 +361,10 @@ async function main() {
     const cardOf = (viewer, owner) => viewer.state.game.cards.find(c => c.id === id(owner));
     assert.equal(cardOf(again, again).word, null, 'own word hidden');
     assert.ok(cardOf(again, mate).word, "partner's word visible");
+    assert.equal(cardOf(again, mate).hint, null, 'no hint on visible words');
+    const ownHint = cardOf(again, again).hint;
+    assert.equal(ownHint.level, 0, 'starts with length hint');
+    assert.equal(ownHint.text, '○'.repeat(ownHint.length));
 
     const first = wa.game.current === id(again) ? again : mate;
     const second = first === again ? mate : again;
@@ -369,12 +373,15 @@ async function main() {
 
     await first.call('game:action', { type: 'pass' });
     await again.until(s => s.game.current === id(second), 'turn passed');
+    await first.until(s => cardOf(first, first).hint.level === 1, 'chosung hint after own turn');
+    assert.equal(cardOf(second, second).hint.level, 0, 'others still at length hint');
     await second.call('game:action', { type: 'pass' });
     await again.until(s => s.game.current === id(first), 'turn back');
 
     const wrong = await first.call('game:action', { type: 'guess', text: '절대정답아님' });
     assert.equal(wrong.verdict, 'wrong');
     await again.until(s => s.game.current === id(second), 'turn after wrong');
+    await first.until(s => cardOf(first, first).hint.level === 2, 'first letter hint after second turn');
 
     // second의 단어는 first 화면에 보인다. 띄어쓰기를 넣어도 정답 처리
     const answer = cardOf(first, second).word;
@@ -387,7 +394,13 @@ async function main() {
     assert.equal(waf.game.loser, id(first), 'last one left loses');
     assert.ok(waf.game.cards.every(c => c.word), 'all words revealed at the end');
     assert.ok(waf.game.titles.some(t => t.title === '헛다리 장인' && t.ids.includes(id(first))));
-    console.log('✓ 나는 누구게?: 내 단어 숨김, 차례 넘기기, 틀리면 다음 사람, 정답 탈출, 마지막 사람 벌칙');
+    const { hintOf } = require('../games/whoami')._test;
+    const hw = { main: '강아지' };
+    assert.equal(hintOf(hw, 0).text, '○○○');
+    assert.equal(hintOf(hw, 1).text, 'ㄱㅇㅈ');
+    assert.equal(hintOf(hw, 2).text, '강ㅇㅈ');
+    assert.equal(hintOf({ main: 'PC방' }, 1).text, 'PCㅂ');
+    console.log('✓ 나는 누구게?: 내 단어 숨김, 차례 넘기기, 틀리면 다음 사람, 정답 탈출, 마지막 사람 벌칙, 점점 열리는 힌트');
 
     again.socket.close();
 
