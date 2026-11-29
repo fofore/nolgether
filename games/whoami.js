@@ -1,9 +1,9 @@
 'use strict';
 
 const { shuffle, oneOf, normalizeAnswer, setPhase, topOf } = require('./util');
-const DATA = require('../data/chosung.json');
+const DATA = require('../data/whoami.json');
 
-// 초성 배틀 단어를 쓴다. "단어|허용답" 형식이라 다르게 써도 정답 처리할 수 있다.
+// 나는 누구게? 전용 쉬운 단어를 쓴다. "단어|허용답" 형식이라 다르게 불러도 정답 처리할 수 있다.
 const CATEGORIES = DATA.categories.map(c => ({
   name: c.name,
   words: c.words.map(entry => {

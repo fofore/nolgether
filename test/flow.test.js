@@ -378,6 +378,8 @@ async function main() {
 
     // second의 단어는 first 화면에 보인다. 띄어쓰기를 넣어도 정답 처리
     const answer = cardOf(first, second).word;
+    const easyWords = require('../data/whoami.json').categories.flatMap(c => c.words.map(w => w.split('|')[0]));
+    assert.ok(easyWords.includes(answer), 'whoami uses its own easy word list');
     const right = await second.call('game:action', { type: 'guess', text: ` ${answer} ` });
     assert.equal(right.verdict, 'correct');
     assert.equal(right.rank, 1);
