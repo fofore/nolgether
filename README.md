@@ -102,7 +102,7 @@ npm start
 |---|---|
 | `server.js` | 웹 서버, 방 관리(생성·입장·재접속·방장 위임·강퇴), 실시간 동기화 |
 | `games/*.js` | 게임별 규칙과 화면에 보낼 상태 (chosung, liar, whoami, balance, telepathy, weknow) |
-| `data/chosung.json` | 초성 배틀 13개 주제 246단어 |
+| `data/chosung.json` | 초성 배틀 13개 주제 495단어 |
 | `data/whoami.json` | 나는 누구게? 전용 쉬운 단어 12개 주제 360단어 |
 | `data/liar.json`, `data/balance.json` | 제시어 12개 카테고리 300개, 밸런스 질문 5개 주제 82개 (텔레파시도 사용) |
 | `data/weknow.json` | 우리 얼마나 알까 4개 주제 38문제 |

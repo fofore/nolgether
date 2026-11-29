@@ -314,7 +314,10 @@ async function main() {
     assert.ok(cf.game.titles.some(t => t.title === '초성 천재'));
     assert.equal(cf.game.ranking.find(r => r.id === id(again)).score, 5);
     assert.equal(cf.game.ranking.find(r => r.id === id(mate)).score, 4);
-    console.log('✓ 초성 배틀: 정답·초성 불일치·아쉬운 답 판정, 연타 방지, 방장 인정, 자동 공개, 순위 점수');
+    const { judge } = require('../games/chosung')._test;
+    const kalguksu = CATEGORIES.find(c => c.name === '음식').words.find(w => w.main === '칼국수');
+    assert.equal(judge(kalguksu, '콩국수'), 'correct', 'same topic + same chosung word also counts');
+    console.log('✓ 초성 배틀: 정답·같은 초성 다른 단어·초성 불일치·아쉬운 답 판정, 연타 방지, 방장 인정, 자동 공개, 순위 점수');
 
     // ---------------- 우리 얼마나 알까
     await again.call('game:end');

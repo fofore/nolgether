@@ -18,6 +18,15 @@ const CATEGORIES = DATA.categories.map(c => ({
   }),
 }));
 
+// 같은 주제에 초성이 같은 단어가 또 있으면(칼국수·콩국수) 그 단어도 정답으로 친다.
+for (const c of CATEGORIES) {
+  for (const word of c.words) {
+    for (const other of c.words) {
+      if (other !== word && other.chosung === word.chosung) word.answers.push(...other.answers);
+    }
+  }
+}
+
 // 정답 목록에 있으면 correct, 초성은 맞는데 목록에 없으면 near(방장이 인정 가능), 아니면 mismatch
 function judge(word, text) {
   const guess = normalizeAnswer(text);
