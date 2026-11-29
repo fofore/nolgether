@@ -24,6 +24,8 @@ const MAX_ROOMS = 2000;
 const CREATE_WINDOW_MS = 10 * 60 * 1000;
 const CREATE_MAX_PER_IP = 20;
 const HOST_GRACE_MS = 15000;
+// 연결이 끊겨도 이 시간 동안은 게임에 남아 있는 것으로 본다 (카톡에 잠깐 갔다 오기, 새로 고침).
+const PRESENCE_GRACE_MS = Number(process.env.PRESENCE_GRACE_MS) || 20000;
 const ROOM_TTL_MS = 3 * 60 * 60 * 1000;
 const COLORS = [
   '#FF6B3D', '#2F80ED', '#27AE60', '#F2B705', '#9B51E0', '#EB5757',
@@ -224,6 +226,9 @@ function attach(socket, room, player) {
   }
   player.socketId = socket.id;
   player.connected = true;
+  clearTimeout(player.awayTimer);
+  player.awayTimer = null;
+  player.awayAt = null;
   bindings.set(socket.id, { code: room.code, playerId: player.id });
   socket.join(room.code);
   if (room.hostId === player.id && room.hostTimer) {
@@ -248,7 +253,15 @@ function unbind(socket) {
   if (player && player.socketId === socket.id) {
     player.connected = false;
     if (room.hostId === player.id) scheduleHostTransfer(room);
-    notifyPresence(room);
+    // 게임에서는 바로 빼지 않고 잠깐 기다린다. 그 안에 돌아오면 아무 일도 없던 것처럼 이어간다.
+    player.awayAt = Date.now();
+    clearTimeout(player.awayTimer);
+    player.awayTimer = setTimeout(() => {
+      player.awayTimer = null;
+      if (player.connected || !rooms.has(room.code)) return;
+      notifyPresence(room);
+      sync(room);
+    }, PRESENCE_GRACE_MS);
     sync(room);
   }
 }
@@ -256,6 +269,9 @@ function unbind(socket) {
 function removePlayer(room, player) {
   player.connected = false;
   player.socketId = null;
+  clearTimeout(player.awayTimer);
+  player.awayTimer = null;
+  player.awayAt = null;
   if (room.game) player.left = true; // 진행 중인 게임 기록(이름, 점수)은 남겨둔다
   else room.players = room.players.filter(p => p !== player);
   if (room.hostId === player.id) transferHost(room);
@@ -302,11 +318,17 @@ function endGame(room) {
   purgeLeft(room);
 }
 
+// 연결돼 있거나, 끊긴 지 얼마 안 돼서 돌아올 수 있는 사람
+function isPresent(p) {
+  return p.connected || (p.awayAt !== null && p.awayAt !== undefined && Date.now() - p.awayAt < PRESENCE_GRACE_MS);
+}
+
 function ctxFor(room) {
   return {
     room,
-    connected: () => activePlayers(room).filter(p => p.connected),
-    isConnected: id => activePlayers(room).some(p => p.id === id && p.connected),
+    connected: () => activePlayers(room).filter(isPresent),
+    isConnected: id => activePlayers(room).some(p => p.id === id && isPresent(p)),
+    isAway: id => activePlayers(room).some(p => p.id === id && !p.connected && isPresent(p)),
     sync: () => sync(room),
   };
 }

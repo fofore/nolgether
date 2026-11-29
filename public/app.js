@@ -1169,6 +1169,8 @@
       action = whoamiAnswerBlock(g);
     } else if (me && me.rank) {
       action = '<div class="waiting">탈출 성공! 다른 사람들의 질문에 대답해 주세요</div>';
+    } else if (g.currentAway) {
+      action = `<div class="waiting">${esc(turnName)}님 연결 끊김 · 잠시 기다려요</div>`;
     } else if (me) {
       action = `<div class="waiting">${esc(turnName)}님의 질문을 기다리는 중${me.skipping ? ' · 다음 차례는 쉬어요' : ''}</div>`;
     }

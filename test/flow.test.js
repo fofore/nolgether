@@ -12,7 +12,7 @@ const URL = `http://localhost:${PORT}`;
 function startServer() {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
-      env: { ...process.env, PORT: String(PORT), PUBLIC_URL: URL },
+      env: { ...process.env, PORT: String(PORT), PUBLIC_URL: URL, PRESENCE_GRACE_MS: '1500' },
       stdio: ['ignore', 'pipe', 'inherit'],
     });
     child.stdout.on('data', d => { if (String(d).includes('서버 실행 중')) resolve(child); });
@@ -414,6 +414,27 @@ async function main() {
     assert.equal(hintOf(hw, 2).text, '강ㅇㅈ');
     assert.equal(hintOf({ main: 'PC방' }, 1).text, 'PCㅂ');
     console.log('✓ 나는 누구게?: 내 단어 숨김, 차례 넘기기, 틀리면 다음 사람, 정답 탈출, 마지막 사람 벌칙, 점점 열리는 힌트, 질문·대답 기록');
+
+    // ---------------- 잠깐 끊김: 금방 돌아오면 차례 유지, 오래 끊기면 다음 사람 (테스트에서는 1.5초)
+    await again.call('game:restart');
+    let away = await again.until(s => phase('play')(s) && s.game.current, 'wa restart');
+    if (away.game.current === id(again)) {
+      await again.call('game:action', { type: 'pass' });
+      away = await again.until(s => s.game.current === id(mate), 'mate turn');
+    }
+    const mateId = id(mate);
+    mate.socket.disconnect();
+    await again.until(s => s.game.currentAway && s.game.current === mateId, 'away but turn kept');
+    const back = client(mate.name);
+    back.token = mate.token;
+    await back.ready;
+    assert.ok((await back.call('room:resume', { code, token: back.token })).ok, 'resume within grace');
+    await again.until(s => !s.game.currentAway && s.game.current === mateId, 'back in time keeps turn');
+    await sleep(1800);
+    assert.equal(again.state.game.current, mateId, 'turn not skipped after coming back');
+    back.socket.disconnect();
+    await again.until(s => s.game.current === id(again), 'long absence passes the turn');
+    console.log('✓ 잠깐 끊김: 금방 돌아오면 차례 유지, 오래 끊기면 다음 사람');
 
     again.socket.close();
 

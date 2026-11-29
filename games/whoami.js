@@ -214,6 +214,7 @@ function view(game, ctx, pid) {
   const v = {
     phase: game.phase,
     current: current(game),
+    currentAway: game.phase === 'play' && current(game) !== null && Boolean(ctx.isAway && ctx.isAway(current(game))),
     deadline: game.deadline,
     cards,
     solved: game.solved,
