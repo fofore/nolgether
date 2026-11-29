@@ -105,7 +105,7 @@ npm start
 | `data/chosung.json` | 초성 배틀 13개 주제 495단어 |
 | `data/whoami.json` | 나는 누구게? 전용 쉬운 단어 12개 주제 360단어 |
 | `data/liar.json`, `data/balance.json` | 제시어 12개 카테고리 600개, 밸런스 질문 5개 주제 160개 (텔레파시도 사용) |
-| `data/weknow.json` | 우리 얼마나 알까 4개 주제 38문제 |
+| `data/weknow.json` | 우리 얼마나 알까 4개 주제 80문제 |
 | `public/` | 폰 화면과 큰 화면 (한 페이지 앱) |
 | `test/flow.test.js` | 가상 참가자로 여섯 게임을 끝까지 진행하는 테스트 (`npm test`) |
 | `render.yaml` | Render 배포 설정 |
