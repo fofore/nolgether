@@ -66,7 +66,7 @@ const PUBLIC_DIR = path.join(__dirname, 'public');
 const INDEX_TEMPLATE = fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8');
 const DEFAULT_PREVIEW = {
   title: '놀게더 - 링크 하나로 다 같이 하는 파티게임',
-  description: '초성 배틀, 라이어 게임, 밸런스 게임, 텔레파시, 우리 얼마나 알까. 앱 설치 없이 링크로 바로 시작해요.',
+  description: '초성 배틀, 라이어 게임, 나는 누구게?, 밸런스 게임, 텔레파시, 우리 얼마나 알까. 앱 설치 없이 링크로 바로 시작해요.',
 };
 
 function escapeAttr(text) {
