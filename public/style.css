@@ -436,6 +436,30 @@ body.screen .wa-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 body.screen .wa-word { font-size: 40px; }
 body.screen .wa-name { font-size: 20px; }
 
+/* ---------- 대세를 따르라 */
+
+.mj-groups { display: flex; flex-direction: column; gap: 8px; }
+.mj-group {
+  border: 2px solid var(--line);
+  background: var(--surface);
+  border-radius: 16px;
+  padding: 12px 14px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font: inherit;
+  color: inherit;
+}
+.mj-group:not(:disabled) { cursor: pointer; }
+.mj-group.majority { border-color: var(--primary); background: var(--primary-soft); }
+.mj-group.picked { outline: 3px dashed var(--ink); outline-offset: 2px; }
+.mj-label { font-family: var(--display); font-size: 22px; word-break: keep-all; }
+.mj-label small { font-family: system-ui, sans-serif; font-size: 14px; color: var(--muted); }
+.mj-count { font-size: 14px; font-weight: 700; color: var(--muted); }
+.mj-group.majority .mj-count { color: var(--primary); }
+body.screen .mj-label { font-size: 34px; }
+
 /* ---------- 선택지형 (우리 얼마나 알까) */
 
 .option-list { display: flex; flex-direction: column; gap: 8px; }

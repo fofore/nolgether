@@ -47,6 +47,7 @@
   const ui = {
     values: { name: store.get(KEY.name) || '', code: '' },
     holding: false,
+    mjFrom: null, // 대세를 따르라: 방장이 합치려고 먼저 누른 답 묶음
     error: '',
     confirm: null, // { message, okLabel, onOk }
   };
@@ -247,6 +248,30 @@
         const res = await request('game:action', { type: 'ask', text });
         if (res.ok) ui.values['wa-ask'] = '';
         return;
+      }
+      case 'majority-answer': {
+        const text = (ui.values['mj-answer'] || '').trim();
+        if (!text) return toast('답을 써 주세요.');
+        const res = await request('game:action', { type: 'answer', text });
+        if (res.ok) {
+          ui.values['mj-answer'] = '';
+          render();
+        }
+        return;
+      }
+      // 방장: 비슷한 답 묶음을 두 개 차례로 누르면 하나로 합친다.
+      case 'mj-group': {
+        if (!isHost()) return;
+        const index = Number(data.index);
+        if (ui.mjFrom === undefined || ui.mjFrom === null) {
+          ui.mjFrom = index;
+          return render();
+        }
+        const from = ui.mjFrom;
+        ui.mjFrom = null;
+        if (from === index) return render();
+        await request('game:action', { type: 'merge', from, into: index });
+        return render();
       }
       case 'whoami-pick':
       case 'whoami-guess': {
@@ -597,6 +622,13 @@
         chips('fool', '바보 모드', [[false, '끄기'], [true, '켜기']], s.fool, enabled, '켜면 라이어도 비슷한 다른 단어를 받아서, 자기가 라이어인지 모르고 시작해요.'),
       ].join('');
     }
+    if (key === 'majority') {
+      return [
+        chips('count', '문제 수', [[5, '5문제'], [8, '8문제'], [12, '12문제']], s.count, enabled),
+        chips('category', '주제', [['random', '랜덤'], ...state.catalog.majority.categories.map(c => [c, c])], s.category, enabled),
+        chips('seconds', '쓰는 시간', [[20, '20초'], [30, '30초'], [45, '45초']], s.seconds, enabled, '혼자만 다른 답을 쓰면 짝짝이 양말 🧦을 받아요. 끝날 때 양말을 가진 사람이 벌칙!'),
+      ].join('');
+    }
     if (key === 'mafia') {
       return [
         chips('rounds', '판 수', [[1, '1판'], [3, '3판'], [5, '5판']], s.rounds, enabled),
@@ -638,7 +670,7 @@
   function gamePage() {
     const g = state.game;
     const info = state.catalog.games.find(x => x.key === g.key);
-    const pages = { liar: liarPage, mafia: mafiaPage, balance: balancePage, chosung: chosungPage, telepathy: telepathyPage, weknow: weknowPage, whoami: whoamiPage };
+    const pages = { liar: liarPage, mafia: mafiaPage, majority: majorityPage, balance: balancePage, chosung: chosungPage, telepathy: telepathyPage, weknow: weknowPage, whoami: whoamiPage };
     const body = pages[g.key](g);
     const screen = route.view === 'screen';
     return `
@@ -794,6 +826,69 @@
         <button class="btn primary big" ${gameAct('next')}>${g.lastRound ? '최종 결과 보기' : '다음 라운드'}</button>
         ${g.guess ? `<button class="btn ghost" ${gameAct('flipJudge')}>판정 바꾸기 (${g.guessCorrect ? '오답으로' : '정답으로'})</button>` : ''}
       </div>` : waitingHost()}`;
+  }
+
+  // ------------------------------------------------------------ majority
+
+  function majorityPage(g) {
+    if (g.phase === 'final') {
+      const sock = g.sock ? `<div class="banner">벌칙 당첨! 🧦<small>${esc(person(g.sock).name)}님이 짝짝이 양말을 들고 끝났어요</small></div>` : '';
+      return finalBlock(g, '대세를 따르라 한 번 더', sock);
+    }
+    const me = g.me;
+    const sockNow = g.sock ? ` · 🧦 ${esc(person(g.sock).name)}` : '';
+    const head = `<div class="phase-head"><div class="step">${g.index + 1}/${g.total}번째 문제 · ${esc(g.category)}${sockNow}</div><h2>${esc(g.question)}</h2></div>`;
+
+    if (g.phase === 'answer') {
+      ui.mjFrom = null;
+      let body;
+      if (me && me.inRound) {
+        body = `
+          <form class="card" data-act="majority-answer">
+            <div class="label">다들 쓸 것 같은 답을 쓰세요</div>
+            <div class="row">
+              <input id="mj-answer" maxlength="15" placeholder="${me.answer ? '바꾸려면 다시 쓰기' : '내 답'}" autocomplete="off">
+              <button class="btn primary" type="submit">${me.answer ? '바꾸기' : '내기'}</button>
+            </div>
+            ${me.answer ? `<p class="hint">내 답: <b>${esc(me.answer)}</b> · 시간 안에는 바꿀 수 있어요</p>` : ''}
+          </form>`;
+      } else if (me) {
+        body = '<section class="card center"><p class="big-text">이번 문제는 구경해요</p></section>';
+      } else {
+        body = '<section class="card center"><p class="big-text">폰에 답을 쓰는 중이에요</p><p class="hint">다들 쓸 것 같은 답을 맞혀야 점수!</p></section>';
+      }
+      return `
+        ${head}
+        ${timer(g.deadline)}
+        ${body}
+        <div class="progress">${g.answeredCount}/${g.answerTotal}명 답 완료</div>
+        ${hostBtn('바로 공개', gameAct('close'), 'ghost')}`;
+    }
+
+    // 공개: 같은 답끼리 묶어서, 대세 묶음을 강조한다.
+    const host = isHost();
+    const groups = g.groups.map(gr => `
+      <button class="mj-group ${gr.majority ? 'majority' : ''} ${ui.mjFrom === gr.index ? 'picked' : ''}" data-act="mj-group" data-index="${gr.index}" ${host ? '' : 'disabled'}>
+        <span class="mj-label">${esc(gr.label)}${gr.merged.length ? `<small> + ${gr.merged.map(esc).join(', ')}</small>` : ''}</span>
+        <span class="mj-count">${gr.ids.length}명${gr.majority ? ' · 대세!' : ''}</span>
+        <span class="players">${gr.ids.map(id => pchip(id)).join('')}</span>
+      </button>`).join('');
+    const sockBanner = g.sockTo
+      ? `<div class="banner">🧦 짝짝이 양말!<small>${esc(person(g.sockTo).name)}님만 혼자 다른 답을 썼어요</small></div>`
+      : '';
+    const noMajority = g.groups.every(gr => !gr.majority) ? '<p class="hint" style="text-align:center">겹친 답이 없어서 이번 문제는 점수가 없어요</p>' : '';
+    return `
+      ${head}
+      ${sockBanner}
+      <section class="card">
+        <div class="label">모두의 답</div>
+        <div class="mj-groups">${groups}</div>
+        ${noMajority}
+        ${g.noAnswer.length ? `<p class="hint">답 안 씀: ${names(g.noAnswer)}</p>` : ''}
+        ${host ? `<p class="hint">${ui.mjFrom !== null && ui.mjFrom !== undefined ? '합칠 묶음을 하나 더 누르세요 (같은 걸 다시 누르면 취소)' : '같은 뜻의 답은 두 묶음을 차례로 눌러 합칠 수 있어요'}</p>` : ''}
+      </section>
+      <section class="card"><div class="label">점수</div>${rankingBlock(g.ranking, g.points)}</section>
+      ${host ? `<button class="btn primary big" ${gameAct('next')}>${g.last ? '최종 결과 보기' : '다음 문제'}</button>` : waitingHost()}`;
   }
 
   // ------------------------------------------------------------ mafia

@@ -569,6 +569,68 @@ async function main() {
       crew.forEach(p => p.socket.close());
     }
 
+    // ---------------- 대세를 따르라 (새 방, 4명)
+    const herd = ['하나', '두리', '세찬', '네오'].map(client);
+    try {
+      await Promise.all(herd.map(p => p.ready));
+      const [h1, h2, h3, h4] = herd;
+      const hroom = await h1.call('room:create', { name: h1.name, token: h1.token });
+      for (const p of [h2, h3, h4]) assert.ok((await p.call('room:join', { code: hroom.code, name: p.name, token: p.token })).ok);
+      await h1.until(s => s.players.length === 4, '4 players');
+      await h1.call('lobby:select', { gameKey: 'majority' });
+      await h1.call('lobby:settings', { settings: { count: 5, seconds: 45 } });
+      assert.ok((await h1.call('game:start')).ok, 'majority start');
+      await Promise.all(herd.map(p => p.until(s => s.game && s.game.phase === 'answer', 'answer')));
+      const hid = p => p.state.me.id;
+      const say = async (p, text) => assert.ok((await p.call('game:action', { type: 'answer', text })).ok);
+
+      // 1문제: 치킨 2명(띄어쓰기 달라도 같은 답), 피자 1, 콜라 1 → 치킨이 대세, 혼자가 둘이라 양말 없음
+      await say(h1, '치킨');
+      await h2.until(s => s.game.answeredCount === 1, 'count updates');
+      assert.equal(h2.state.game.groups, undefined, 'answers hidden until reveal');
+      await say(h2, ' 치 킨 ');
+      await say(h3, '피자');
+      await say(h4, '콜라');
+      const q1 = (await h1.until(s => s.game.phase === 'reveal', 'reveal 1')).game;
+      assert.deepEqual(q1.groups.map(g => g.ids.length), [2, 1, 1]);
+      assert.ok(q1.groups[0].majority && q1.points[hid(h1)] === 1 && q1.points[hid(h2)] === 1, 'majority scores');
+      assert.equal(q1.sockTo, null, 'two loners = no sock');
+      assert.ok(!(await h4.call('game:action', { type: 'answer', text: '늦은 답' })).ok, 'no answers after reveal');
+      // 방장이 콜라를 피자에 합치면 2:2 동률 → 둘 다 대세
+      const idxOf = label => q1.groups.find(g => g.label === label).index;
+      assert.ok(!(await h2.call('game:action', { type: 'merge', from: idxOf('콜라'), into: idxOf('피자') })).ok, 'only host merges');
+      assert.ok((await h1.call('game:action', { type: 'merge', from: idxOf('콜라'), into: idxOf('피자') })).ok);
+      const q1m = (await h1.until(s => s.game.groups.length === 2, 'merged')).game;
+      assert.ok(q1m.groups.every(g => g.majority), 'tie = both majority');
+      assert.equal(Object.keys(q1m.points).length, 4, 'everyone scores after merge');
+
+      // 2문제: 셋이 라면, 한 명만 우동 → 우동 쓴 사람이 양말
+      await h1.call('game:action', { type: 'next' });
+      await h1.until(s => s.game.phase === 'answer' && s.game.index === 1, 'q2');
+      for (const p of [h1, h2, h3]) await say(p, '라면');
+      await say(h4, '우동');
+      const q2 = (await h1.until(s => s.game.phase === 'reveal' && s.game.index === 1, 'reveal 2')).game;
+      assert.equal(q2.sockTo, hid(h4), 'lone answer gets the sock');
+      assert.equal(q2.sock, hid(h4));
+
+      // 남은 문제는 아무도 안 쓰고 넘김 → 점수·양말 변화 없음
+      for (let i = 2; i < 5; i++) {
+        await h1.call('game:action', { type: 'next' });
+        await h1.until(s => s.game.phase === 'answer' && s.game.index === i, `q${i + 1}`);
+        await h1.call('game:action', { type: 'close' });
+        await h1.until(s => s.game.phase === 'reveal' && s.game.index === i, `reveal ${i + 1}`);
+      }
+      await h1.call('game:action', { type: 'next' });
+      const hf = (await h1.until(phase('final'), 'majority final')).game;
+      assert.equal(hf.sock, hid(h4), 'sock holder at the end gets the penalty');
+      assert.equal(hf.ranking.find(r => r.id === hid(h1)).score, 2);
+      assert.equal(hf.ranking.find(r => r.id === hid(h4)).score, 1);
+      assert.ok(hf.titles.some(t => t.title === '대세왕'));
+      console.log('✓ 대세를 따르라: 같은 답 묶기, 대세 점수, 방장 합치기·동률, 짝짝이 양말, 최종 벌칙');
+    } finally {
+      herd.forEach(p => p.socket.close());
+    }
+
     again.socket.close();
 
     console.log('\n모든 테스트 통과');
