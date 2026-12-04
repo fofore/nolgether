@@ -725,6 +725,77 @@ async function main() {
       ghosts.forEach(p => p.socket.close());
     }
 
+    // ---------------- 유령 받아쓰기 팀전 (새 방, 4명 = 팀마다 유령 1 + 맞히는 사람 1)
+    const { startError: ghostStartError } = require('../games/ghost');
+    assert.ok(ghostStartError({ mode: 'team' }, 3), 'team mode needs 4+');
+    assert.equal(ghostStartError({ mode: 'solo' }, 3), null);
+    const squad = ['소라', '바람', '구름', '노을'].map(client);
+    try {
+      await Promise.all(squad.map(p => p.ready));
+      const [t1] = squad;
+      const troom = await t1.call('room:create', { name: t1.name, token: t1.token });
+      for (const p of squad.slice(1)) assert.ok((await p.call('room:join', { code: troom.code, name: p.name, token: p.token })).ok);
+      await t1.until(s => s.players.length === 4, '4 players');
+      await t1.call('lobby:select', { gameKey: 'ghost' });
+      await t1.call('lobby:settings', { settings: { mode: 'team', rounds: 1, level: 'normal' } });
+      assert.ok((await t1.call('game:start')).ok, 'team start');
+      await Promise.all(squad.map(p => p.until(s => s.game && s.game.phase === 'teams', 'teams')));
+      assert.ok(!(await squad[1].call('game:action', { type: 'shuffle' })).ok, 'only host shuffles');
+      assert.ok((await t1.call('game:action', { type: 'shuffle' })).ok);
+      await t1.call('game:action', { type: 'begin' });
+      await Promise.all(squad.map(p => p.until(s => s.game.phase === 'vote' && s.game.me && s.game.me.team, 'team vote')));
+      const tid = p => p.state.me.id;
+      const g0 = t1.state.game;
+      const inTeam = t => squad.filter(p => g0.teams[t].includes(tid(p)));
+      const ghostOf = t => squad.find(p => p.state.me.id === g0.ghosts[t]);
+      const guesserOf = t => inTeam(t).find(p => p !== ghostOf(t));
+      assert.equal(g0.qTeam, 'A', 'team A goes first in round 1');
+      const [aGhost, aGuess, bGhost, bGuess] = [ghostOf('A'), guesserOf('A'), ghostOf('B'), guesserOf('B')];
+      assert.equal(aGhost.state.game.me.word, bGhost.state.game.me.word, 'both ghosts share the word');
+      assert.equal(aGuess.state.game.me.word, undefined);
+      assert.equal(aGuess.state.game.category, null, 'normal: topic hidden');
+      assert.equal(aGuess.state.game.cards.length, 4, 'active team sees cards');
+      assert.equal(bGuess.state.game.cards, null, 'other team does not see cards');
+      assert.ok(!(await bGuess.call('game:action', { type: 'vote', index: 0 })).ok, 'other team cannot vote');
+
+      // 🟠 차례: 질문은 🟠만 알고, 획은 🔵도 본다. 🔵는 그만·정답 불가. 🟠가 틀리면 🔵 차례
+      await aGuess.call('game:action', { type: 'vote', index: 3 });
+      await aGuess.until(s => s.game.phase === 'ink' && s.game.question, 'A ink');
+      assert.equal((await bGuess.until(s => s.game.phase === 'ink', 'B sees ink')).game.question, null, 'question hidden from other team');
+      assert.ok(!(await bGhost.call('game:action', { type: 'jamo', text: 'ㅋ' })).ok, 'other ghost cannot write');
+      assert.ok((await aGhost.call('game:action', { type: 'jamo', text: 'ㅋ' })).ok);
+      await bGuess.until(s => s.game.ink === 'ㅋ', 'other team sees strokes');
+      assert.ok(!(await bGuess.call('game:action', { type: 'stop' })).ok, 'other team cannot stop');
+      assert.ok(!(await bGuess.call('game:action', { type: 'guess', text: '아무거나' })).ok, 'other team cannot guess now');
+      assert.ok((await aGuess.call('game:action', { type: 'stop' })).ok);
+      assert.equal((await aGuess.call('game:action', { type: 'guess', text: '절대아님' })).verdict, 'wrong');
+      const bTurn = (await bGuess.until(s => s.game.phase === 'vote' && s.game.qTeam === 'B', 'B turn')).game;
+      assert.equal(bTurn.asked[0].question, null, 'other team question stays secret');
+      assert.equal(bTurn.asked[0].shown, 'ㅋ', 'other team strokes stay visible');
+      assert.ok((await aGuess.until(s => s.game.asked && s.game.asked.length === 1, 'A log')).game.asked[0].question, 'own team sees its question');
+
+      // 🔵 차례: 유령은 비밀 단어를 못 씀, 🔵가 맞혀서 승리
+      await bGuess.call('game:action', { type: 'vote', index: 0 });
+      await bGhost.until(s => s.game.phase === 'ink' && s.game.writing && s.game.qTeam === 'B', 'B ink');
+      const secretWord = bGhost.state.game.me.word;
+      let stopped = false;
+      for (const j of toJamo(secretWord)) {
+        if (!(await bGhost.call('game:action', { type: 'jamo', text: j })).ok) { stopped = true; break; }
+      }
+      assert.ok(stopped, 'ghost cannot write the secret word in team mode');
+      assert.equal((await bGuess.call('game:action', { type: 'guess', text: secretWord })).verdict, 'correct');
+      const tr = (await t1.until(s => s.game.phase === 'result', 'team result')).game;
+      assert.equal(tr.winnerTeam, 'B');
+      assert.deepEqual(Object.keys(tr.points).sort(), [tid(bGhost), tid(bGuess)].sort(), 'whole winning team scores');
+      assert.ok(tr.asked.every(a => a.question), 'all questions revealed after the round');
+      await t1.call('game:action', { type: 'next' });
+      const tf = (await t1.until(phase('final'), 'team final')).game;
+      assert.deepEqual(tf.wins, { A: 0, B: 1 });
+      console.log('✓ 유령 받아쓰기 팀전: 팀 나누기·섞기, 팀별 유령, 상대 팀은 질문 비밀·획 보임, 차례마다 팀 정답 한 번, 이긴 팀 모두 점수');
+    } finally {
+      squad.forEach(p => p.socket.close());
+    }
+
     again.socket.close();
 
     console.log('\n모든 테스트 통과');

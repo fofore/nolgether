@@ -633,6 +633,7 @@
     }
     if (key === 'ghost') {
       return [
+        chips('mode', '방식', [['solo', '개인전'], ['team', '팀전 (6명 이상 추천)']], s.mode, enabled, s.mode === 'team' ? '두 팀이 번갈아 물어요. 상대 팀은 질문은 모르고 획만 봐요.' : ''),
         chips('level', '난이도', [['easy', '쉬움 (주제 알려 줌)'], ['normal', '일반 (주제 비밀)']], s.level, enabled),
         chips('rounds', '판 수', [[1, '1판'], [3, '3판'], [5, '5판']], s.rounds, enabled, '판마다 한 명씩 돌아가며 유령이 돼요. 맞힌 사람 +2, 유령 +1.'),
       ].join('');
@@ -869,7 +870,112 @@
       </section>`;
   }
 
+  // 팀전 화면 ------------------------------------------------------
+  const TEAM_NAME = { A: '🟠팀', B: '🔵팀' };
+
+  function teamColumns(g) {
+    return `<div class="team-cols">${['A', 'B'].map(t => `
+      <div class="team-col team-${t}">
+        <div class="team-name">${TEAM_NAME[t]}${g.wins ? ` · ${g.wins[t]}승` : ''}</div>
+        ${g.teams[t].map(id => `<div>${pchip(id)}${g.ghosts && g.ghosts[t] === id ? ' 👻' : ''}</div>`).join('')}
+      </div>`).join('')}</div>`;
+  }
+
+  // 지난 차례들: 상대 팀 질문은 🔒, 획은 모두 보인다.
+  function teamAsked(g) {
+    if (!g.asked || !g.asked.length) return '';
+    return `<div class="team-cols">${['A', 'B'].map(t => `
+      <div class="team-col team-${t}">
+        <div class="team-name">${TEAM_NAME[t]} 기록</div>
+        ${g.asked.filter(a => a.team === t).map(a => `
+          <div class="team-log">
+            <div class="muted">${a.question ? esc(a.question) : '🔒 비밀 질문'}</div>
+            <div class="quote">${a.shown ? esc(a.shown) : '(답 없음)'}</div>
+            ${a.guess ? `<div class="muted">답: "${esc(a.guess)}"</div>` : ''}
+          </div>`).join('') || '<div class="muted">아직 없음</div>'}
+      </div>`).join('')}</div>`;
+  }
+
+  function ghostTeamPage(g) {
+    const me = g.me || {};
+    if (g.phase === 'final') {
+      const w = g.wins;
+      const extra = `<section class="card center"><div class="big-text">${TEAM_NAME.A} ${w.A}승 · ${TEAM_NAME.B} ${w.B}승</div></section>`;
+      return finalBlock(g, '유령 받아쓰기 한 번 더', extra);
+    }
+    if (g.phase === 'teams') {
+      return `
+        <div class="phase-head"><div class="step">팀전 · ${g.rounds}판</div><h2>팀을 확인하세요</h2></div>
+        ${teamColumns(g)}
+        <p class="hint" style="text-align:center">판마다 팀에서 한 명씩 돌아가며 유령(👻)이 돼요</p>
+        ${isHost() ? `<div class="actions"><button class="btn primary big" ${gameAct('begin')}>시작</button><button class="btn" ${gameAct('shuffle')}>팀 섞기</button></div>` : waitingHost('방장이 팀을 확인하는 중...')}`;
+    }
+    if (g.phase === 'result') {
+      const banner = g.winnerTeam
+        ? `<div class="banner ${g.winnerTeam === 'B' ? 'blue' : ''}">${TEAM_NAME[g.winnerTeam]} 정답!<small>비밀 단어는 "${esc(g.word)}"(${esc(g.category)})</small></div>`
+        : `<div class="banner">무승부<small>비밀 단어는 "${esc(g.word)}"(${esc(g.category)})</small></div>`;
+      return `
+        ${banner}
+        ${teamAsked(g)}
+        <section class="card"><div class="label">점수</div>${rankingBlock(g.ranking, g.points)}</section>
+        ${isHost() ? `<button class="btn primary big" ${gameAct('next')}>${g.lastRound ? '최종 결과 보기' : '다음 판'}</button>` : waitingHost()}`;
+    }
+
+    const turnName = TEAM_NAME[g.qTeam];
+    const myTurn = me.team === g.qTeam;
+    const head = `<div class="phase-head"><div class="step">${g.round}/${g.rounds}판 · ${g.category ? `주제 ${esc(g.category)}` : '주제 비밀'} · 🟠 ${g.turns.A}/${g.maxTurns} · 🔵 ${g.turns.B}/${g.maxTurns}</div>`;
+    const secret = me.isGhost ? `<div class="ghost-secret">👻 비밀 단어 <b>${esc(me.word)}</b> · 유령만 보여요</div>` : '';
+
+    if (g.phase === 'vote') {
+      const body = me.isActive
+        ? `<div class="option-list">${g.cards.map((c, i) => `<button class="option-btn ${me.vote === i ? 'on' : ''}" ${gameAct('vote', `data-index="${i}"`)}>${esc(c)}</button>`).join('')}</div>`
+        : `<section class="card center"><p class="big-text">${turnName}이 질문을 고르는 중</p><p class="hint">${myTurn ? '우리 팀 유령에게 물을 질문이에요' : '상대 팀 질문은 비밀이에요. 획만 볼 수 있어요'}</p></section>`;
+      return `
+        ${head}<h2>${turnName} 차례</h2></div>
+        ${timer(g.deadline)}
+        ${secret}
+        ${body}
+        <div class="progress">${g.votedCount}/${g.voterCount}명 투표</div>
+        ${teamAsked(g)}
+        ${hostBtn('바로 정하기', gameAct('skip'), 'ghost')}`;
+    }
+
+    let status;
+    if (g.writing) status = `${turnName} 유령이 쓰는 중…`;
+    else if (g.stopped) status = `${esc(person(g.stoppedBy).name)}님이 그만! ${turnName}이 15초 안에 맞혀요`;
+    else status = `${turnName}이 15초 안에 맞혀요`;
+
+    let action = '';
+    if (me.isActiveGhost) {
+      action = g.writing
+        ? `<section class="card"><div class="label">자음·모음을 한 개씩 누르세요 · 상대 팀도 획을 봐요</div>${ghostKeypad()}</section>`
+        : '<div class="waiting">우리 팀이 맞히는 중이에요</div>';
+    } else if (me.isActive) {
+      const stopBtn = g.writing && g.strokes > 0 ? `<button class="btn big ghost-stop" ${gameAct('stop')}>그만!</button>` : '';
+      action = stopBtn + `
+        <form class="card" data-act="ghost-guess">
+          <div class="label">팀 정답은 이번 차례에 한 번! 상의해서 쓰세요</div>
+          <div class="row"><input id="gh-guess" maxlength="20" placeholder="비밀 단어는?" autocomplete="off"><button class="btn primary" type="submit">맞히기</button></div>
+        </form>`;
+    } else if (me.team) {
+      action = `<div class="waiting">${myTurn ? '우리 팀이 맞히는 중' : `${turnName} 차례 · 획을 보고 추리해 두세요`}</div>`;
+    }
+
+    return `
+      ${head}<h2>${g.question ? esc(g.question) : `🔒 ${turnName}의 비밀 질문`}</h2></div>
+      ${timer(g.deadline)}
+      ${secret}
+      <section class="card center ink-card team-${g.qTeam}">
+        <div class="ink">${g.ink ? esc(g.ink) : '<span class="muted">…</span>'}</div>
+        <div class="hint">${status}</div>
+      </section>
+      ${action}
+      ${teamAsked(g)}
+      ${hostBtn('이 차례 넘기기', gameAct('skip'), 'ghost')}`;
+  }
+
   function ghostPage(g) {
+    if (g.mode === 'team') return ghostTeamPage(g);
     const me = g.me;
     const ghostName = esc(person(g.ghost).name);
     if (g.phase === 'final') return finalBlock(g, '유령 받아쓰기 한 번 더');

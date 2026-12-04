@@ -23,12 +23,13 @@ const info = {
 };
 
 const catalog = {};
-const defaultSettings = { rounds: 3, level: 'easy' };
+const defaultSettings = { mode: 'solo', rounds: 3, level: 'easy' };
 
 function normalizeSettings(s) {
   return {
     rounds: oneOf(Number(s.rounds), [1, 3, 5], 3),
     level: oneOf(s.level, ['easy', 'normal'], 'easy'), // 쉬움: 주제를 알려 줌, 일반: 주제 비밀
+    mode: oneOf(s.mode, ['solo', 'team'], 'solo'), // 개인전 / 팀전
   };
 }
 
@@ -99,8 +100,11 @@ function composeJamo(list) {
 // ---------------------------------------------------------------- 진행
 
 function create(ctx, settings) {
+  const s = normalizeSettings(settings);
+  if (s.mode === 'team') return createTeam(ctx, s);
   const game = {
-    settings: normalizeSettings(settings),
+    mode: 'solo',
+    settings: s,
     order: shuffle(ctx.connected().map(p => p.id)),
     round: 0,
     usedWords: [],
@@ -225,6 +229,7 @@ function titlesOf(game) {
 }
 
 function action(game, ctx, pid, msg, isHost) {
+  if (game.mode === 'team') return teamAction(game, ctx, pid, msg, isHost);
   const r = game.r;
   const q = r.q;
   const hostDenied = { ok: false, error: '방장만 할 수 있어요.' };
@@ -298,10 +303,15 @@ function action(game, ctx, pid, msg, isHost) {
 }
 
 function onPresence(game, ctx) {
+  if (game.mode === 'team') {
+    if (game.phase === 'vote') checkTeamVotes(game, ctx);
+    return;
+  }
   if (game.phase === 'vote') checkVotes(game, ctx);
 }
 
 function view(game, ctx, pid) {
+  if (game.mode === 'team') return teamView(game, ctx, pid);
   const r = game.r;
   const q = r.q;
   const done = game.phase === 'result' || game.phase === 'final';
@@ -357,4 +367,313 @@ function dispose(game) {
   clearTimeout(game.timer);
 }
 
-module.exports = { info, catalog, defaultSettings, normalizeSettings, create, action, onPresence, view, dispose, _test: { composeJamo, inkOf } };
+// ================================================================ 팀전
+// 두 팀(A=🟠, B=🔵)이 번갈아 묻는다. 팀마다 유령이 한 명씩 있고 둘 다 같은 비밀 단어를 안다.
+// 차례인 팀만 질문을 알고, 상대 팀은 질문은 모른 채 유령이 쓰는 획만 본다.
+// 정답은 차례인 팀이 한 번(팀원 누구든 먼저 쓴 답이 팀 답). 먼저 맞힌 팀의 팀원 모두 +1.
+
+const TEAM_KEYS = ['A', 'B'];
+const TEAM_TURNS = 6; // 팀마다 차례 수. 둘 다 다 쓰면 무승부
+const TEAM_MIN = 4;
+
+function splitTeams(ids) {
+  const order = shuffle(ids);
+  const half = Math.ceil(order.length / 2);
+  return { A: order.slice(0, half), B: order.slice(half) };
+}
+
+function teamOf(game, id) {
+  return TEAM_KEYS.find(t => game.teams[t].includes(id)) || null;
+}
+
+function createTeam(ctx, settings) {
+  const game = {
+    mode: 'team',
+    settings,
+    teams: splitTeams(ctx.connected().map(p => p.id)),
+    round: 0,
+    usedWords: [],
+    history: [],
+    phase: null,
+    deadline: null,
+    timer: null,
+    r: null,
+  };
+  // 시작 전에 팀을 보여 주고, 방장이 섞거나 시작한다.
+  setPhase(game, ctx, 'teams');
+  return game;
+}
+
+function teamGhost(game, team, ctx) {
+  const list = game.teams[team];
+  for (let i = 0; i < list.length; i++) {
+    const id = list[(game.round - 1 + i) % list.length];
+    if (ctx.isConnected(id)) return id;
+  }
+  return list[0];
+}
+
+function startTeamRound(game, ctx) {
+  const pool = WORD_POOL.filter(w => !game.usedWords.includes(w.main));
+  const word = pick(pool.length ? pool : WORD_POOL);
+  game.usedWords.push(word.main);
+  game.round += 1;
+  game.r = {
+    word,
+    ghosts: { A: teamGhost(game, 'A', ctx), B: teamGhost(game, 'B', ctx) },
+    members: { A: [...game.teams.A], B: [...game.teams.B] },
+    turnTeam: game.round % 2 ? 'A' : 'B', // 판마다 먼저 하는 팀을 바꾼다
+    turns: { A: 0, B: 0 },
+    usedCards: [],
+    asked: [], // { team, question, shown, guess, correct }
+    q: null,
+    winnerTeam: null,
+  };
+  startTeamTurn(game, ctx);
+}
+
+// 차례인 팀에서 유령을 뺀 사람들
+function teamGuessers(game, team, ctx) {
+  const r = game.r;
+  return r.members[team].filter(id => id !== r.ghosts[team] && ctx.isConnected(id));
+}
+
+function startTeamTurn(game, ctx) {
+  const r = game.r;
+  if (r.turns.A >= TEAM_TURNS && r.turns.B >= TEAM_TURNS) return finishTeamRound(game, ctx);
+  const team = r.turnTeam;
+  r.turns[team] += 1;
+  let pool = DATA.questions.filter(q => !r.usedCards.includes(q));
+  if (pool.length < CARD_COUNT) pool = DATA.questions;
+  r.q = {
+    team,
+    cards: shuffle(pool).slice(0, CARD_COUNT),
+    votes: {},
+    question: null,
+    jamo: [],
+    writing: false,
+    stopped: false,
+    stoppedBy: null,
+    done: false,
+    guess: null,
+    guessBy: null,
+  };
+  setPhase(game, ctx, 'vote', VOTE_MS, () => closeTeamVote(game, ctx));
+}
+
+function checkTeamVotes(game, ctx) {
+  const q = game.r.q;
+  const list = teamGuessers(game, q.team, ctx);
+  if (list.length && list.every(id => q.votes[id] !== undefined)) closeTeamVote(game, ctx);
+}
+
+function closeTeamVote(game, ctx) {
+  const q = game.r.q;
+  const counts = {};
+  for (const i of Object.values(q.votes)) counts[i] = (counts[i] || 0) + 1;
+  const top = topOf(counts);
+  q.question = q.cards[top.length ? Number(pick(top)) : 0];
+  game.r.usedCards.push(q.question);
+  q.writing = true;
+  setPhase(game, ctx, 'ink', WRITE_MS, () => openTeamGuess(game, ctx));
+}
+
+function openTeamGuess(game, ctx) {
+  game.r.q.writing = false;
+  setPhase(game, ctx, 'ink', GUESS_MS, () => endTeamTurn(game, ctx));
+}
+
+function endTeamTurn(game, ctx) {
+  const r = game.r;
+  const q = r.q;
+  if (q.question) {
+    r.asked.push({ team: q.team, question: q.question, shown: inkOf(q.jamo), guess: q.guess, correct: Boolean(r.winnerTeam) && q.guess !== null });
+  }
+  if (r.winnerTeam) return finishTeamRound(game, ctx);
+  r.turnTeam = q.team === 'A' ? 'B' : 'A';
+  if (r.turns[r.turnTeam] >= TEAM_TURNS) r.turnTeam = q.team; // 한 팀만 차례가 남은 경우
+  startTeamTurn(game, ctx);
+}
+
+function finishTeamRound(game, ctx) {
+  game.history.push(game.r);
+  setPhase(game, ctx, 'result');
+}
+
+function teamRoundPoints(r) {
+  if (!r.winnerTeam) return {};
+  return Object.fromEntries(r.members[r.winnerTeam].map(id => [id, 1]));
+}
+
+function teamScoresOf(game) {
+  const scores = {};
+  for (const r of game.history) {
+    for (const [id, pts] of Object.entries(teamRoundPoints(r))) scores[id] = (scores[id] || 0) + pts;
+  }
+  return scores;
+}
+
+function teamWins(game) {
+  const wins = { A: 0, B: 0 };
+  for (const r of game.history) if (r.winnerTeam) wins[r.winnerTeam] += 1;
+  return wins;
+}
+
+function teamTitles(game) {
+  const guessed = {};
+  for (const r of game.history) {
+    for (const a of r.asked) if (a.correct && a.guessBy) guessed[a.guessBy] = (guessed[a.guessBy] || 0) + 1;
+  }
+  return [{ title: '받아쓰기 달인', desc: '팀 정답을 가장 많이 맞힘', ids: topOf(guessed) }].filter(t => t.ids.length);
+}
+
+function teamAction(game, ctx, pid, msg, isHost) {
+  const r = game.r;
+  const q = r && r.q;
+  const hostDenied = { ok: false, error: '방장만 할 수 있어요.' };
+  const active = q ? teamGuessers(game, q.team, ctx).includes(pid) : false;
+  switch (msg.type) {
+    case 'shuffle':
+      if (!isHost) return hostDenied;
+      if (game.phase !== 'teams') return { ok: false };
+      game.teams = splitTeams(ctx.connected().map(p => p.id));
+      return { ok: true };
+
+    case 'begin':
+      if (!isHost) return hostDenied;
+      if (game.phase !== 'teams') return { ok: false };
+      if (TEAM_KEYS.some(t => game.teams[t].filter(ctx.isConnected).length < 2)) return { ok: false, error: '팀마다 2명 이상 있어야 해요. 팀을 섞어 주세요.' };
+      return startTeamRound(game, ctx);
+
+    case 'vote': {
+      if (game.phase !== 'vote' || !active) return { ok: false };
+      const i = Number(msg.index);
+      if (!(i >= 0 && i < q.cards.length)) return { ok: false };
+      q.votes[pid] = i;
+      return checkTeamVotes(game, ctx);
+    }
+
+    case 'jamo': {
+      if (game.phase !== 'ink' || pid !== r.ghosts[q.team] || !q.writing) return { ok: false };
+      const j = String(msg.text || '');
+      if (!KEYS.has(j)) return { ok: false };
+      if (q.jamo.length >= MAX_STROKES) return { ok: false, error: '더 쓸 수 없어요.' };
+      const said = normalizeAnswer(composeJamo([...q.jamo, j]));
+      if (r.word.answers.some(a => said.includes(normalizeAnswer(a)))) return { ok: false, error: '비밀 단어는 쓸 수 없어요.' };
+      q.jamo.push(j);
+      return { ok: true };
+    }
+
+    case 'done':
+      if (game.phase !== 'ink' || pid !== r.ghosts[q.team] || !q.writing || !q.jamo.length) return { ok: false };
+      q.done = true;
+      return openTeamGuess(game, ctx);
+
+    case 'stop':
+      if (game.phase !== 'ink' || !active || !q.writing || !q.jamo.length) return { ok: false };
+      q.stopped = true;
+      q.stoppedBy = pid;
+      return openTeamGuess(game, ctx);
+
+    // 팀 정답은 차례마다 한 번. 팀원 중 먼저 쓴 사람의 답이 팀 답.
+    case 'guess': {
+      if (game.phase !== 'ink' || !active) return { ok: false };
+      if (q.guess !== null) return { ok: false, error: '이번 차례 팀 정답은 이미 썼어요.' };
+      const text = String(msg.text || '').normalize('NFC').trim().slice(0, 20);
+      if (!normalizeAnswer(text)) return { ok: false, error: '정답을 써 주세요.' };
+      q.guess = text;
+      q.guessBy = pid;
+      const correct = r.word.answers.some(a => normalizeAnswer(a) === normalizeAnswer(text));
+      if (correct) r.winnerTeam = q.team;
+      endTeamTurn(game, ctx);
+      if (correct) r.asked[r.asked.length - 1].guessBy = pid;
+      return { ok: true, verdict: correct ? 'correct' : 'wrong' };
+    }
+
+    case 'skip':
+      if (!isHost) return hostDenied;
+      if (game.phase === 'vote') return closeTeamVote(game, ctx);
+      if (game.phase === 'ink') return endTeamTurn(game, ctx);
+      return { ok: false };
+
+    case 'next':
+      if (!isHost) return hostDenied;
+      if (game.phase !== 'result') return { ok: false };
+      if (game.round >= game.settings.rounds) return setPhase(game, ctx, 'final');
+      return startTeamRound(game, ctx);
+
+    default:
+      return { ok: false };
+  }
+}
+
+function teamView(game, ctx, pid) {
+  const r = game.r;
+  const q = r && r.q;
+  const done = game.phase === 'result' || game.phase === 'final';
+  const myTeam = pid ? teamOf(game, pid) : null;
+  const v = {
+    mode: 'team',
+    phase: game.phase,
+    round: game.round,
+    rounds: game.settings.rounds,
+    level: game.settings.level,
+    teams: game.teams,
+    wins: teamWins(game),
+    deadline: game.deadline,
+    ranking: ranking(teamScoresOf(game), ctx.room),
+    maxTurns: TEAM_TURNS,
+  };
+  if (pid) v.me = { team: myTeam };
+  if (!r) return v;
+  const isGhost = pid && (r.ghosts.A === pid || r.ghosts.B === pid);
+  Object.assign(v, {
+    ghosts: r.ghosts,
+    turnTeam: r.turnTeam,
+    turns: r.turns,
+    category: game.settings.level === 'easy' || isGhost || done ? r.word.category : null,
+    // 상대 팀 질문은 판이 끝날 때까지 비밀
+    asked: r.asked.map(a => ({ team: a.team, question: done || a.team === myTeam ? a.question : null, shown: a.shown, guess: a.guess })),
+  });
+  if (!done && q) {
+    const mine = q.team === myTeam;
+    Object.assign(v, {
+      qTeam: q.team,
+      cards: mine ? q.cards : null,
+      votedCount: Object.keys(q.votes).length,
+      voterCount: teamGuessers(game, q.team, ctx).length,
+      question: mine ? q.question : null,
+      ink: inkOf(q.jamo),
+      strokes: q.jamo.length,
+      writing: q.writing,
+      stopped: q.stopped,
+      stoppedBy: q.stoppedBy,
+      finished: q.done,
+      teamGuess: q.guess,
+    });
+  }
+  if (pid) {
+    Object.assign(v.me, {
+      isGhost: Boolean(isGhost),
+      isActiveGhost: Boolean(q && pid === r.ghosts[q.team]),
+      isActive: Boolean(q && !done && teamGuessers(game, q.team, ctx).includes(pid)),
+      vote: q && q.votes[pid] !== undefined ? q.votes[pid] : null,
+    });
+    if (isGhost) v.me.word = r.word.main;
+  }
+  if (done) {
+    v.word = r.word.main;
+    v.winnerTeam = r.winnerTeam;
+    v.points = teamRoundPoints(r);
+    v.lastRound = game.round >= game.settings.rounds;
+  }
+  if (game.phase === 'final') v.titles = teamTitles(game);
+  return v;
+}
+
+function startError(settings, count) {
+  if (settings.mode === 'team' && count < TEAM_MIN) return `팀전은 최소 ${TEAM_MIN}명이 필요해요. (6명 이상 추천)`;
+  return null;
+}
+
+module.exports = { info, catalog, defaultSettings, normalizeSettings, create, action, onPresence, view, dispose, startError, _test: { composeJamo, inkOf } };

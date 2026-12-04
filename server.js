@@ -484,6 +484,10 @@ io.on('connection', socket => {
     const count = activePlayers(room).filter(p => p.connected).length;
     if (count < info.minPlayers) return { ok: false, error: `${info.title}은(는) 최소 ${info.minPlayers}명이 필요해요.` };
     if (info.maxPlayers && count > info.maxPlayers) return { ok: false, error: `${info.title}은(는) ${info.maxPlayers}명만 할 수 있어요.` };
+    // 설정에 따라 인원 조건이 달라지는 게임(예: 유령 받아쓰기 팀전)
+    const mod = GAMES[room.gameKey];
+    const settingError = mod.startError && mod.startError(mod.normalizeSettings(room.settings[room.gameKey] || {}), count);
+    if (settingError) return { ok: false, error: settingError };
     startGame(room);
   }));
 

@@ -459,6 +459,16 @@ body.screen .ink { font-size: 96px; min-height: 116px; }
 .gk:active { transform: scale(0.94); }
 .ghost-stop { width: 100%; background: var(--bad); color: #fff; font-size: 26px; }
 
+.team-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.team-col { background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow); padding: 12px; display: flex; flex-direction: column; gap: 6px; border-top: 5px solid var(--primary); min-width: 0; }
+.team-col.team-B { border-top-color: #2F80ED; }
+.team-name { font-weight: 700; font-size: 15px; }
+.team-log { border-bottom: 1px solid var(--line); padding-bottom: 6px; font-size: 14px; word-break: keep-all; }
+.team-log:last-child { border-bottom: 0; }
+.team-log .quote { font-family: var(--display); font-size: 18px; }
+.ink-card.team-A { border-top: 5px solid var(--primary); }
+.ink-card.team-B { border-top: 5px solid #2F80ED; }
+
 /* ---------- 대세를 따르라 */
 
 .mj-groups { display: flex; flex-direction: column; gap: 8px; }
