@@ -249,6 +249,15 @@
         if (res.ok) ui.values['wa-ask'] = '';
         return;
       }
+      case 'ghost-guess': {
+        const text = (ui.values['gh-guess'] || '').trim();
+        if (!text) return toast('정답을 써 주세요.');
+        const res = await request('game:action', { type: 'guess', text });
+        if (!res.ok) return;
+        ui.values['gh-guess'] = '';
+        render();
+        return toast(res.verdict === 'correct' ? '정답!' : `땡! "${text}" 아니에요`);
+      }
       case 'majority-answer': {
         const text = (ui.values['mj-answer'] || '').trim();
         if (!text) return toast('답을 써 주세요.');
@@ -622,6 +631,12 @@
         chips('fool', '바보 모드', [[false, '끄기'], [true, '켜기']], s.fool, enabled, '켜면 라이어도 비슷한 다른 단어를 받아서, 자기가 라이어인지 모르고 시작해요.'),
       ].join('');
     }
+    if (key === 'ghost') {
+      return [
+        chips('level', '난이도', [['easy', '쉬움 (주제 알려 줌)'], ['normal', '일반 (주제 비밀)']], s.level, enabled),
+        chips('rounds', '판 수', [[1, '1판'], [3, '3판'], [5, '5판']], s.rounds, enabled, '판마다 한 명씩 돌아가며 유령이 돼요. 맞힌 사람 +2, 유령 +1.'),
+      ].join('');
+    }
     if (key === 'majority') {
       return [
         chips('count', '문제 수', [[5, '5문제'], [8, '8문제'], [12, '12문제']], s.count, enabled),
@@ -670,7 +685,7 @@
   function gamePage() {
     const g = state.game;
     const info = state.catalog.games.find(x => x.key === g.key);
-    const pages = { liar: liarPage, mafia: mafiaPage, majority: majorityPage, balance: balancePage, chosung: chosungPage, telepathy: telepathyPage, weknow: weknowPage, whoami: whoamiPage };
+    const pages = { liar: liarPage, mafia: mafiaPage, majority: majorityPage, ghost: ghostPage, balance: balancePage, chosung: chosungPage, telepathy: telepathyPage, weknow: weknowPage, whoami: whoamiPage };
     const body = pages[g.key](g);
     const screen = route.view === 'screen';
     return `
@@ -826,6 +841,104 @@
         <button class="btn primary big" ${gameAct('next')}>${g.lastRound ? '최종 결과 보기' : '다음 라운드'}</button>
         ${g.guess ? `<button class="btn ghost" ${gameAct('flipJudge')}>판정 바꾸기 (${g.guessCorrect ? '오답으로' : '정답으로'})</button>` : ''}
       </div>` : waitingHost()}`;
+  }
+
+  // ------------------------------------------------------------ ghost
+
+  const GHOST_CONSONANTS = ['ㄱ', 'ㄴ', 'ㄷ', 'ㄹ', 'ㅁ', 'ㅂ', 'ㅅ', 'ㅇ', 'ㅈ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ', 'ㄲ', 'ㄸ', 'ㅃ', 'ㅆ', 'ㅉ'];
+  const GHOST_VOWELS = ['ㅏ', 'ㅑ', 'ㅓ', 'ㅕ', 'ㅗ', 'ㅛ', 'ㅜ', 'ㅠ', 'ㅡ', 'ㅣ', 'ㅐ', 'ㅒ', 'ㅔ', 'ㅖ'];
+
+  // 유령 자판: 자음·모음을 한 개씩 누르면 바로 모두에게 보인다.
+  function ghostKeypad() {
+    const key = j => `<button class="gk ${GHOST_VOWELS.includes(j) ? 'v' : ''}" ${gameAct('jamo', `data-text="${j}"`)}>${j}</button>`;
+    return `
+      <div class="ghost-keys">${GHOST_CONSONANTS.map(key).join('')}</div>
+      <div class="ghost-keys">${GHOST_VOWELS.map(key).join('')}</div>
+      <div class="row">
+        <button class="btn" style="flex:1" ${gameAct('jamo', 'data-text=" "')}>띄어쓰기</button>
+        <button class="btn primary" style="flex:1" ${gameAct('done')}>다 썼어요</button>
+      </div>`;
+  }
+
+  function ghostAsked(g) {
+    if (!g.asked.length) return '';
+    return `
+      <section class="card">
+        <div class="label">지난 질문</div>
+        ${g.asked.map(a => `<div class="line"><span class="muted">${esc(a.question)}</span><span class="quote">${a.shown ? esc(a.shown) : '(답 없음)'}</span></div>`).join('')}
+      </section>`;
+  }
+
+  function ghostPage(g) {
+    const me = g.me;
+    const ghostName = esc(person(g.ghost).name);
+    if (g.phase === 'final') return finalBlock(g, '유령 받아쓰기 한 번 더');
+    if (g.phase === 'result') {
+      const banner = g.winner
+        ? `<div class="banner blue">${esc(person(g.winner).name)}님 정답!<small>비밀 단어는 "${esc(g.word)}"(${esc(g.category)}) · 유령 ${ghostName}님도 +1</small></div>`
+        : `<div class="banner">아무도 못 맞혔어요<small>비밀 단어는 "${esc(g.word)}"(${esc(g.category)})</small></div>`;
+      return `
+        ${banner}
+        ${ghostAsked(g)}
+        <section class="card"><div class="label">점수</div>${rankingBlock(g.ranking, g.points)}</section>
+        ${isHost() ? `<button class="btn primary big" ${gameAct('next')}>${g.lastRound ? '최종 결과 보기' : '다음 판'}</button>` : waitingHost()}`;
+    }
+
+    const head = `<div class="phase-head"><div class="step">${g.round}/${g.rounds}판 · 유령 ${ghostName} · ${g.category ? `주제 ${esc(g.category)}` : '주제 비밀'} · 질문 ${g.qNumber}/${g.qMax}</div>`;
+    const secret = me && me.isGhost ? `<div class="ghost-secret">🤫 비밀 단어 <b>${esc(me.word)}</b> · 나만 보여요${g.level === 'normal' ? ' · 주제도 비밀' : ''}</div>` : '';
+
+    if (g.phase === 'vote') {
+      const canVote = me && me.isGuesser;
+      return `
+        ${head}<h2>유령에게 물을 질문을 골라요</h2></div>
+        ${timer(g.deadline)}
+        ${secret}
+        <div class="option-list">${g.cards.map((c, i) => `<button class="option-btn ${me && me.vote === i ? 'on' : ''}" ${canVote ? gameAct('vote', `data-index="${i}"`) : 'disabled'}>${esc(c)}</button>`).join('')}</div>
+        ${me && me.isGhost ? '<p class="hint" style="text-align:center">다른 사람들이 질문을 고르는 중이에요</p>' : ''}
+        <div class="progress">${g.votedCount}/${g.voterCount}명 투표</div>
+        ${ghostAsked(g)}
+        ${hostBtn('바로 정하기', gameAct('skip'), 'ghost')}`;
+    }
+
+    // ink: 유령이 쓰는 중이거나, 멈춘 뒤 정답 쓸 시간
+    let status;
+    if (g.writing) status = `${ghostName}님이 쓰는 중…`;
+    else if (g.stopped) status = `${esc(person(g.stoppedBy).name)}님이 그만! 15초 안에 맞혀요`;
+    else if (g.finished) status = '유령이 다 썼어요! 15초 안에 맞혀요';
+    else status = '시간 끝! 15초 안에 맞혀요';
+
+    const guessesLine = Object.keys(g.guessed).length
+      ? `<p class="hint">땡: ${Object.entries(g.guessed).map(([id, t]) => `${esc(person(id).name)} "${esc(t)}"`).join(', ')}</p>`
+      : '';
+
+    let action = '';
+    if (me && me.isGhost) {
+      action = g.writing
+        ? `<section class="card"><div class="label">자음·모음을 한 개씩 누르세요 · 지울 수 없어요</div>${ghostKeypad()}</section>`
+        : '<div class="waiting">다들 맞히는 중이에요</div>';
+    } else if (me && me.isGuesser) {
+      const stopBtn = g.writing && g.strokes > 0 ? `<button class="btn big ghost-stop" ${gameAct('stop')}>그만!</button>` : '';
+      const guessForm = me.guess === null
+        ? `<form class="card" data-act="ghost-guess">
+            <div class="label">정답은 질문마다 한 번만 쓸 수 있어요</div>
+            <div class="row"><input id="gh-guess" maxlength="20" placeholder="비밀 단어는?" autocomplete="off"><button class="btn primary" type="submit">맞히기</button></div>
+          </form>`
+        : `<div class="waiting">"${esc(me.guess)}" 땡! 다음 질문에서 다시 맞혀요</div>`;
+      action = stopBtn + guessForm;
+    }
+
+    return `
+      ${head}<h2>${esc(g.question)}</h2></div>
+      ${timer(g.deadline)}
+      ${secret}
+      <section class="card center ink-card">
+        <div class="ink">${g.ink ? esc(g.ink) : '<span class="muted">…</span>'}</div>
+        <div class="hint">${status}</div>
+      </section>
+      ${action}
+      ${guessesLine}
+      ${ghostAsked(g)}
+      ${hostBtn('이 질문 넘기기', gameAct('skip'), 'ghost')}`;
   }
 
   // ------------------------------------------------------------ majority

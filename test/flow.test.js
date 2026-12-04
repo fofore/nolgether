@@ -631,6 +631,100 @@ async function main() {
       herd.forEach(p => p.socket.close());
     }
 
+    // ---------------- 유령 받아쓰기 (새 방, 3명: 유령 1 + 맞히는 사람 2)
+    const { composeJamo } = require('../games/ghost')._test;
+    assert.equal(composeJamo([...'ㅃㅏㄹㄱㅏㅇ']), '빨강');
+    assert.equal(composeJamo([...'ㄷㅏㄹㄱ']), '닭');
+    assert.equal(composeJamo([...'ㄱㅗㅏㅇ']), '광');
+    // 글자를 자음·모음으로 나눈다 (테스트에서 비밀 단어를 쳐 보려고)
+    const JAMO_CHO = ['ㄱ', 'ㄲ', 'ㄴ', 'ㄷ', 'ㄸ', 'ㄹ', 'ㅁ', 'ㅂ', 'ㅃ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅉ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ'];
+    const JAMO_JUNG = ['ㅏ', 'ㅐ', 'ㅑ', 'ㅒ', 'ㅓ', 'ㅔ', 'ㅕ', 'ㅖ', 'ㅗ', 'ㅗㅏ', 'ㅗㅐ', 'ㅗㅣ', 'ㅛ', 'ㅜ', 'ㅜㅓ', 'ㅜㅔ', 'ㅜㅣ', 'ㅠ', 'ㅡ', 'ㅡㅣ', 'ㅣ'];
+    const JAMO_JONG = ['', 'ㄱ', 'ㄲ', 'ㄱㅅ', 'ㄴ', 'ㄴㅈ', 'ㄴㅎ', 'ㄷ', 'ㄹ', 'ㄹㄱ', 'ㄹㅁ', 'ㄹㅂ', 'ㄹㅅ', 'ㄹㅌ', 'ㄹㅍ', 'ㄹㅎ', 'ㅁ', 'ㅂ', 'ㅂㅅ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ'];
+    const toJamo = word => [...word].flatMap(ch => {
+      const c = ch.charCodeAt(0) - 0xac00;
+      if (c < 0 || c > 11171) return [ch];
+      return [...(JAMO_CHO[Math.floor(c / 588)] + JAMO_JUNG[Math.floor((c % 588) / 28)] + JAMO_JONG[c % 28])];
+    });
+    assert.equal(composeJamo(toJamo('바다 색')), '바다 색');
+    const { inkOf } = require('../games/ghost')._test;
+    assert.equal(inkOf([...'ㅂㅏㄹ ㄱㅏ']), 'ㅂ ㅏ ㄹ / ㄱ ㅏ', 'answer shows raw strokes');
+
+    const ghosts = ['유나', '진우', '하늘'].map(client);
+    try {
+      await Promise.all(ghosts.map(p => p.ready));
+      const [g1] = ghosts;
+      const groom = await g1.call('room:create', { name: g1.name, token: g1.token });
+      for (const p of ghosts.slice(1)) assert.ok((await p.call('room:join', { code: groom.code, name: p.name, token: p.token })).ok);
+      await g1.until(s => s.players.length === 3, '3 players');
+      await g1.call('lobby:select', { gameKey: 'ghost' });
+      await g1.call('lobby:settings', { settings: { rounds: 1 } });
+      assert.ok((await g1.call('game:start')).ok, 'ghost start');
+      await Promise.all(ghosts.map(p => p.until(s => s.game && s.game.phase === 'vote' && s.game.me, 'vote')));
+      const gid = p => p.state.me.id;
+      const spirit = ghosts.find(p => p.state.game.me.isGhost);
+      const [a, b] = ghosts.filter(p => p !== spirit);
+      const word = spirit.state.game.me.word;
+      assert.ok(word, 'ghost sees the secret word');
+      assert.equal(a.state.game.me.word, undefined, 'others do not');
+      assert.equal(a.state.game.cards.length, 4, '4 question cards');
+      assert.ok(a.state.game.category, 'easy mode shows the topic');
+      assert.ok(!(await spirit.call('game:action', { type: 'vote', index: 0 })).ok, 'ghost does not vote');
+
+      // 1번 질문: 유령이 "ㅋ" 한 획 쓰고 다 씀 → 둘 다 틀림 → 다음 질문
+      await a.call('game:action', { type: 'vote', index: 1 });
+      await b.call('game:action', { type: 'vote', index: 1 });
+      const q1 = (await a.until(s => s.game.phase === 'ink' && s.game.writing, 'ink 1')).game;
+      assert.equal(q1.question, q1.cards[1], 'most voted card');
+      assert.ok(!(await a.call('game:action', { type: 'jamo', text: 'ㄱ' })).ok, 'only ghost writes');
+      assert.ok(!(await a.call('game:action', { type: 'stop' })).ok, 'cannot stop before any stroke');
+      assert.ok((await spirit.call('game:action', { type: 'jamo', text: 'ㅋ' })).ok);
+      await a.until(s => s.game.ink === 'ㅋ' && s.game.strokes === 1, 'stroke shows to everyone');
+      await spirit.call('game:action', { type: 'done' });
+      await a.until(s => !s.game.writing && s.game.finished, 'ghost done');
+      assert.equal((await a.call('game:action', { type: 'guess', text: '절대아님' })).verdict, 'wrong');
+      assert.ok(!(await a.call('game:action', { type: 'guess', text: '또아님' })).ok, 'one guess per question');
+      await b.call('game:action', { type: 'guess', text: '역시아님' });
+      const v2 = (await a.until(s => s.game.phase === 'vote' && s.game.qNumber === 2, 'next question')).game;
+      assert.deepEqual(v2.asked.map(x => x.shown), ['ㅋ'], 'old answers stay visible');
+      assert.equal(v2.me.guess, null, 'guess resets each question');
+
+      // 2번 질문: 유령이 비밀 단어를 쓰려 하면 막힘. 한 명이 [그만!] → 유령은 더 못 씀 → 다른 사람이 정답
+      await a.call('game:action', { type: 'vote', index: 0 });
+      await b.call('game:action', { type: 'vote', index: 2 });
+      await spirit.until(s => s.game.phase === 'ink' && s.game.writing, 'ink 2');
+      const strokes = toJamo(word);
+      let blocked = false;
+      for (const j of strokes) {
+        const res = await spirit.call('game:action', { type: 'jamo', text: j });
+        if (!res.ok) { blocked = true; break; }
+      }
+      assert.ok(blocked, 'ghost cannot write the secret word');
+      assert.ok((await a.call('game:action', { type: 'stop' })).ok);
+      await b.until(s => s.game.stopped && s.game.stoppedBy === gid(a) && !s.game.writing, 'stopped');
+      assert.ok(!(await spirit.call('game:action', { type: 'jamo', text: 'ㅋ' })).ok, 'no writing after stop');
+      assert.equal((await b.call('game:action', { type: 'guess', text: ` ${word} ` })).verdict, 'correct');
+      const gr = (await a.until(s => s.game.phase === 'result', 'ghost result')).game;
+      assert.equal(gr.winner, gid(b));
+      assert.deepEqual(gr.points, { [gid(b)]: 2, [gid(spirit)]: 1 }, 'winner +2, ghost +1');
+      assert.equal(gr.word, word);
+      await g1.call('game:action', { type: 'next' });
+      const gf = (await g1.until(phase('final'), 'ghost final')).game;
+      assert.ok(gf.titles.some(t => t.title === '받아쓰기 달인'));
+      // 일반 난이도: 주제는 유령만 안다
+      await g1.call('game:end');
+      await g1.call('lobby:settings', { settings: { level: 'normal' } });
+      assert.ok((await g1.call('game:start')).ok, 'ghost normal start');
+      await Promise.all(ghosts.map(p => p.until(s => s.game && s.game.phase === 'vote' && s.game.me, 'vote normal')));
+      const spirit2 = ghosts.find(p => p.state.game.me.isGhost);
+      const other2 = ghosts.find(p => p !== spirit2);
+      assert.equal(other2.state.game.category, null, 'normal mode hides the topic');
+      assert.ok(spirit2.state.game.category, 'ghost still sees the topic');
+      await g1.call('game:end');
+      console.log('✓ 유령 받아쓰기: 질문 4장 투표, 유령만 한 획씩 쓰기(자모 그대로 보임), 비밀 단어 금지, 그만, 질문마다 정답 한 번, 점수, 쉬움·일반 주제 공개');
+    } finally {
+      ghosts.forEach(p => p.socket.close());
+    }
+
     again.socket.close();
 
     console.log('\n모든 테스트 통과');

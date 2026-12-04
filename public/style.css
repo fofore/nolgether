@@ -436,6 +436,29 @@ body.screen .wa-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 body.screen .wa-word { font-size: 40px; }
 body.screen .wa-name { font-size: 20px; }
 
+/* ---------- 유령 받아쓰기 */
+
+.ink-card { gap: 6px; }
+.ink { font-family: var(--display); font-size: 40px; line-height: 1.25; min-height: 50px; word-spacing: 4px; }
+body.screen .ink { font-size: 96px; min-height: 116px; }
+.ghost-secret { text-align: center; background: var(--ink); color: #fff; border-radius: 999px; padding: 8px 16px; font-size: 15px; }
+.ghost-secret b { font-family: var(--display); font-size: 22px; color: #FFB38F; margin: 0 4px; font-weight: 400; }
+.ghost-keys { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; margin-bottom: 6px; }
+.gk {
+  border: 2px solid var(--line);
+  background: var(--surface);
+  border-radius: 12px;
+  padding: 7px 0;
+  font-family: var(--display);
+  font-size: 20px;
+  color: var(--ink);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.gk.v { background: var(--primary-soft); }
+.gk:active { transform: scale(0.94); }
+.ghost-stop { width: 100%; background: var(--bad); color: #fff; font-size: 26px; }
+
 /* ---------- 대세를 따르라 */
 
 .mj-groups { display: flex; flex-direction: column; gap: 8px; }
