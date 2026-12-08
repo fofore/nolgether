@@ -4,7 +4,7 @@ const { shuffle, pick, oneOf, normalizeAnswer, setPhase, ranking, topOf } = requ
 const WORDS = require('../data/whoami.json');
 const DATA = require('../data/ghost.json');
 
-const VOTE_MS = 10000;
+const VOTE_MS = 20000; // 질문 카드 4장을 읽고 고를 시간. 모두 투표하면 바로 넘어간다
 const WRITE_MS = 45000; // 유령이 답을 쓰는 시간
 const GUESS_MS = 15000; // [그만!] 또는 다 쓴 뒤 정답을 쓸 시간
 const MAX_QUESTIONS = 8;
