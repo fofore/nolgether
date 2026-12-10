@@ -50,6 +50,9 @@
     mjFrom: null, // 대세를 따르라: 방장이 합치려고 먼저 누른 답 묶음
     error: '',
     confirm: null, // { message, okLabel, onOk }
+    homeMode: null, // 첫 화면: null(고르기) | 'create'(방 만들기) | 'join'(초대받았어요)
+    roomInfo: null, // 초대 링크 화면: { code, status: 'loading'|'ok'|'missing'|'error', data }
+    showQr: false, // 대기실: QR 크게 보기
   };
 
   // 카카오톡 인앱 브라우저 등에서는 window.confirm이 막혀 있어서 화면 안에 직접 띄운다.
@@ -113,18 +116,45 @@
   function leaveRoom() {
     store.del(KEY.room);
     state = null;
+    ui.homeMode = null;
+    ui.showQr = false;
     history.replaceState(null, '', `/${location.search}`);
     route.view = 'home';
     route.code = null;
     render();
   }
 
+  // 초대 링크 화면에서 보여줄 방 정보(방장 이름, 인원, 고른 게임)를 서버에서 한 번 받아 온다.
+  function loadRoomInfo(code) {
+    ui.roomInfo = { code, status: 'loading', data: null };
+    fetch(`/api/room/${code}`, { cache: 'no-store' })
+      .then(async res => {
+        if (res.status === 404) return { status: 'missing', data: null };
+        if (!res.ok) throw new Error(String(res.status));
+        return { status: 'ok', data: await res.json() };
+      })
+      .catch(() => ({ status: 'error', data: null }))
+      .then(result => {
+        if (!ui.roomInfo || ui.roomInfo.code !== code) return;
+        ui.roomInfo = { code, ...result };
+        render();
+      });
+  }
+
+  // 카카오톡 공유 버튼을 붙일 자리.
+  // 나중에 카카오 SDK(Kakao.Share.sendDefault)를 넣으면 여기서 보내고 true를 돌려준다.
+  // 지금은 SDK가 없어서 항상 false (아래의 기본 공유를 쓴다).
+  function shareKakao(/* url */) {
+    return false;
+  }
+
   async function share() {
     const url = state.joinUrl;
-    const text = '놀게더 하자, 들어와!';
+    if (shareKakao(url)) return;
     if (navigator.share) {
       try {
-        await navigator.share({ title: '놀게더', text, url });
+        // 글(text)을 같이 보내면 카카오톡이 미리보기 카드 없이 주소만 보여줘서, 주소만 보낸다.
+        await navigator.share({ title: '놀게더', url });
         return;
       } catch (err) {
         if (err && err.name === 'AbortError') return;
@@ -185,6 +215,24 @@
         store.set(KEY.name, name);
         const res = await request('room:join', { code, name, token });
         if (res.ok) enterRoom(res.code);
+        return;
+      }
+      case 'home-mode': {
+        ui.homeMode = data.mode || null;
+        render();
+        // 비어 있는 첫 칸에 바로 입력할 수 있게 한다.
+        const input = ui.homeMode && document.getElementById(ui.homeMode === 'join' ? 'code' : 'name');
+        if (input && !input.value) input.focus();
+        return;
+      }
+      case 'go-home':
+        return leaveRoom();
+      case 'toggle-qr':
+        ui.showQr = !ui.showQr;
+        return render();
+      case 'scroll-to': {
+        const target = document.getElementById(data.target);
+        if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
         return;
       }
       case 'confirm-ok': {
@@ -392,6 +440,8 @@
     }
     tick();
     renderDock();
+    // 대기실의 [게임 시작] 버튼이 화면 아래에 붙어 있으면 알림(toast)을 그 위로 올린다.
+    document.body.classList.toggle('has-startbar', Boolean(root.querySelector('.start-bar')));
   }
 
   // 초성 배틀 입력창은 화면 아래에 고정하고, 다시 그리지 않는다.
@@ -490,35 +540,85 @@
         <header class="brand">
           <div class="logo">놀게더<small>링크 하나로 다 같이, 설치 없이 바로 시작하는 파티게임</small></div>
         </header>
-        <form class="card" data-act="create">
-          <label class="label" for="name">닉네임</label>
-          <input id="name" maxlength="10" placeholder="예) 김대리" autocomplete="off">
-          <button class="btn primary big" type="submit">방 만들기</button>
-        </form>
-        <form class="card" data-act="join">
-          <label class="label" for="code">초대받았나요? 방 코드로 입장</label>
-          <div class="row">
-            <input id="code" inputmode="numeric" maxlength="4" placeholder="4자리 숫자" autocomplete="off">
-            <button class="btn" type="submit">입장</button>
-          </div>
-          <p class="hint">입장할 때도 위의 닉네임을 사용해요.</p>
-        </form>
+        ${homeBody()}
         ${ui.error ? `<p class="error">${esc(ui.error)}</p>` : ''}
       </main>`;
   }
 
+  // 첫 화면: 먼저 [방 만들기]와 [초대받았어요] 중 하나를 고르고, 고른 쪽 입력칸만 보여준다.
+  function homeBody() {
+    const back = '<button class="btn ghost small back" type="button" data-act="home-mode" data-mode="">← 뒤로</button>';
+    if (ui.homeMode === 'create') {
+      return `
+        <form class="card" data-act="create">
+          <div class="form-title">방 만들기</div>
+          <label class="label" for="name">내 닉네임</label>
+          <input id="name" maxlength="10" placeholder="예) 김대리" autocomplete="off" enterkeyhint="go">
+          <button class="btn primary big" type="submit">만들기</button>
+        </form>
+        ${back}`;
+    }
+    if (ui.homeMode === 'join') {
+      return `
+        <form class="card" data-act="join">
+          <div class="form-title">초대받았어요</div>
+          <label class="label" for="code">방 코드</label>
+          <input id="code" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="4자리 숫자" autocomplete="off" enterkeyhint="next">
+          <label class="label" for="name">내 닉네임</label>
+          <input id="name" maxlength="10" placeholder="다른 사람에게 보일 이름" autocomplete="off" enterkeyhint="go">
+          <button class="btn primary big" type="submit">입장</button>
+        </form>
+        ${back}`;
+    }
+    return `
+      <div class="home-choices">
+        <button class="choice primary" data-act="home-mode" data-mode="create">
+          <span class="t">방 만들기</span><span class="d">내가 방장, 친구를 불러요</span>
+        </button>
+        <button class="choice" data-act="home-mode" data-mode="join">
+          <span class="t">초대받았어요</span><span class="d">방 코드로 들어가요</span>
+        </button>
+      </div>`;
+  }
+
+  // 초대 링크(/r/코드)로 들어왔지만 아직 방에 없는 사람이 보는 화면.
   function joinPage() {
+    if (!ui.roomInfo || ui.roomInfo.code !== route.code) loadRoomInfo(route.code);
+    const info = ui.roomInfo;
+    if (info.status === 'missing') {
+      return `
+        <main class="page">
+          <header class="brand"><div class="logo">놀게더</div></header>
+          <section class="card center">
+            <p class="big-text">방을 찾을 수 없어요</p>
+            <p class="hint">방이 끝났거나 링크가 틀렸어요.<br>방 코드 ${esc(route.code)}</p>
+            <button class="btn primary big" data-act="go-home">처음 화면으로</button>
+          </section>
+        </main>`;
+    }
+    let about = '';
+    if (info.status === 'loading') about = '<p class="room-about muted">방 정보를 불러오는 중...</p>';
+    if (info.status === 'ok') {
+      const d = info.data;
+      const parts = [
+        d.hostName ? `<b>${esc(d.hostName)}</b>님의 방` : `방 ${esc(route.code)}`,
+        `지금 ${Number(d.count) || 0}명`,
+        `${d.playing ? '하는 게임' : '고른 게임'}: ${esc(d.gameTitle)}`,
+      ];
+      about = `<p class="room-about">${parts.join(' · ')}</p>`;
+    }
     return `
       <main class="page">
         <header class="brand">
           <div class="logo">놀게더<small>방 <b>${esc(route.code)}</b>에 초대받았어요</small></div>
         </header>
         <form class="card" data-act="join">
-          <label class="label" for="name">닉네임</label>
-          <input id="name" maxlength="10" placeholder="다른 사람에게 보일 이름" autocomplete="off">
-          <button class="btn primary big" type="submit">나두 낄래!</button>
+          ${about}
+          <label class="label" for="name">내 닉네임</label>
+          <input id="name" maxlength="10" placeholder="다른 사람에게 보일 이름" autocomplete="off" enterkeyhint="go">
+          <button class="btn primary big" type="submit">들어가기</button>
         </form>
-        <a class="btn ghost" href="/" style="text-align:center;text-decoration:none">처음 화면으로</a>
+        <button class="btn ghost" data-act="go-home">처음 화면으로</button>
         ${ui.error ? `<p class="error">${esc(ui.error)}</p>` : ''}
       </main>`;
   }
@@ -533,55 +633,99 @@
   }
 
   function lobbyPage() {
-    const host = isHost();
     const selected = state.catalog.games.find(g => g.key === state.gameKey);
+    const topbar = `
+        <div class="topbar">
+          <div><div class="title">대기실</div><div class="sub">${esc(state.me.name)}님으로 참여 중</div></div>
+          <button class="btn ghost small" data-act="leave">나가기</button>
+        </div>`;
+    const gameAbout = `
+          <div class="picked-name">${esc(selected.title)}</div>
+          <p class="hint">${esc(selected.tagline)}</p>
+          <div class="picked-meta">${esc(selected.recommended)} · 약 ${esc(selected.minutes)}</div>`;
+
+    // 참가자: 방장이 고른 게임, 참가자, 기다리는 중. 게임 목록은 보여주지 않는다.
+    if (!isHost()) {
+      return `
+      <main class="page">
+        ${topbar}
+        <section class="card picked">
+          <div class="label">방장이 고른 게임</div>
+          ${gameAbout}
+        </section>
+        <section class="card">
+          <div class="label">참가자 ${state.players.length}명</div>
+          ${playersBlock(false)}
+          <button class="btn ghost small invite-more" data-act="share">친구 더 부르기</button>
+        </section>
+        <div class="waiting">방장이 게임을 시작하길 기다리는 중...</div>
+      </main>`;
+    }
+
+    // 방장: ① 친구 부르기 → ② 게임 고르기 → ③ 시작. [게임 시작]은 화면 아래에 붙어 있다.
     const connected = state.players.filter(p => p.connected).length;
     const tooFew = connected < selected.minPlayers;
     const tooMany = Boolean(selected.maxPlayers) && connected > selected.maxPlayers;
     const enough = !tooFew && !tooMany;
+    let startLabel = '게임 시작';
+    if (tooFew) startLabel = `${selected.minPlayers - connected}명 더 필요해요`;
+    else if (tooMany) startLabel = `${selected.maxPlayers}명까지 할 수 있어요`;
     let notice = '';
-    if (tooFew) notice = `${esc(selected.title)}은(는) 최소 ${selected.minPlayers}명이 필요해요. 친구를 초대해 주세요!`;
-    else if (tooMany) notice = `${esc(selected.title)}은(는) ${selected.maxPlayers}명만 할 수 있어요. 다른 게임을 골라주세요.`;
-    else if (state.gameKey === 'balance' && connected === 2) notice = '2명이면 텔레파시가 더 재밌어요!';
-    return `
-      <main class="page">
-        <div class="topbar">
-          <div><div class="title">대기실</div><div class="sub">${esc(state.me.name)}님으로 참여 중</div></div>
-          <button class="btn ghost small" data-act="leave">나가기</button>
-        </div>
+    if (state.gameKey === 'balance' && connected === 2) notice = '2명이면 텔레파시가 더 재밌어요!';
 
-        <section class="card center">
-          <div class="label">방 코드</div>
-          <div class="room-code">${esc(state.code)}</div>
-          ${host ? `<img class="qr" src="/qr/${esc(state.code)}.svg" alt="입장 QR 코드">` : ''}
-          <div class="link-text">${esc(state.joinUrl)}</div>
+    const current = tooFew ? 1 : tooMany ? 2 : 3;
+    const step = (n, label, target) => {
+      const cls = n === current ? 'on' : n < current ? 'done' : '';
+      const mark = n < current ? '✓' : ['①', '②', '③'][n - 1];
+      return target
+        ? `<button class="step ${cls}" type="button" data-act="scroll-to" data-target="${target}">${mark} ${label}</button>`
+        : `<span class="step ${cls}">${mark} ${label}</span>`;
+    };
+
+    return `
+      <main class="page has-startbar">
+        ${topbar}
+
+        <nav class="steps" aria-label="진행 순서">
+          ${step(1, '친구 부르기', 'invite')}<span class="arrow">→</span>${step(2, '게임 고르기', 'games')}<span class="arrow">→</span>${step(3, '시작')}
+        </nav>
+
+        <section class="card center invite" id="invite">
+          <div class="invite-code"><span class="label">방 코드</span><span class="room-code">${esc(state.code)}</span></div>
           <div class="row" style="width:100%">
             <button class="btn primary" style="flex:1" data-act="share">초대 링크 보내기</button>
             <button class="btn" data-act="copy">복사</button>
           </div>
-          ${host ? `<a class="hint" href="${esc(state.screenUrl)}" target="_blank" rel="noopener">📺 TV·노트북에 큰 화면 띄우기</a>` : ''}
+          ${ui.showQr ? `
+          <img class="qr" src="/qr/${esc(state.code)}.svg" alt="입장 QR 코드">
+          <div class="link-text">${esc(state.joinUrl)}</div>` : ''}
+          <div class="invite-links">
+            <button class="btn ghost small" data-act="toggle-qr">${ui.showQr ? 'QR 접기' : 'QR 크게 보기'}</button>
+            <a class="hint" href="${esc(state.screenUrl)}" target="_blank" rel="noopener">📺 TV 화면</a>
+          </div>
         </section>
 
         <section class="card">
           <div class="label">참가자 ${state.players.length}명</div>
-          ${playersBlock(host)}
+          ${playersBlock(true)}
+          ${state.players.length === 1 ? '<p class="hint">초대 링크를 보내면 친구가 바로 들어와요.</p>' : ''}
         </section>
 
-        <section class="card">
-          <div class="label">${host ? '게임 고르기' : '방장이 고른 게임'}</div>
+        <section class="card" id="games">
+          <div class="label">게임 고르기</div>
           <div class="games">${state.catalog.games.map(g => `
-            <button class="game-card ${g.key === state.gameKey ? 'on' : ''}" data-act="select-game" data-game="${g.key}" ${host ? '' : 'disabled'}>
+            <button class="game-tile ${g.key === state.gameKey ? 'on' : ''}" data-act="select-game" data-game="${g.key}" aria-pressed="${g.key === state.gameKey}">
               <span class="name">${esc(g.title)}</span>
-              <span class="desc">${esc(g.tagline)}</span>
-              <span class="meta">${esc(g.recommended)} · 약 ${esc(g.minutes)}</span>
+              <span class="meta">${esc(g.recommended)}</span>
             </button>`).join('')}</div>
-          ${settingsBlock(state.gameKey, state.settings, host)}
+          <div class="picked">${gameAbout}</div>
+          ${settingsBlock(state.gameKey, state.settings, true)}
+          ${notice ? `<p class="hint">${notice}</p>` : ''}
         </section>
 
-        ${host
-          ? `<button class="btn primary big" data-act="start" ${enough ? '' : 'disabled'}>게임 시작</button>
-             ${notice ? `<p class="hint" style="text-align:center">${notice}</p>` : ''}`
-          : '<div class="waiting">방장이 게임을 시작하길 기다리는 중...</div>'}
+        <div class="start-bar">
+          <button class="btn primary big" data-act="start" ${enough ? '' : 'disabled'}>${startLabel}</button>
+        </div>
       </main>`;
   }
 

@@ -115,6 +115,22 @@ function renderIndex(req, res) {
 app.disable('x-powered-by');
 app.get('/healthz', (req, res) => res.json({ ok: true, rooms: rooms.size }));
 app.get(['/', '/index.html', '/r/:code', '/screen/:code'], renderIndex);
+// 초대 링크로 들어온 사람에게 보여줄 방 정보. 누구나 볼 수 있는 내용(방장 이름, 인원, 게임)만 준다.
+app.get('/api/room/:code', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const code = req.params.code;
+  const room = /^\d{4}$/.test(code) ? rooms.get(code) : null;
+  if (!room) return res.status(404).json({ exists: false });
+  const host = activePlayers(room).find(p => p.id === room.hostId);
+  const game = GAMES[room.game ? room.game.key : room.gameKey];
+  res.json({
+    exists: true,
+    hostName: host ? host.name : null,
+    count: activePlayers(room).length,
+    gameTitle: game.info.title,
+    playing: Boolean(room.game),
+  });
+});
 app.use(express.static(PUBLIC_DIR, { index: false }));
 app.get('/qr/:code.svg', async (req, res) => {
   if (!/^\d{4}$/.test(req.params.code)) return res.sendStatus(404);

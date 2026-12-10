@@ -260,6 +260,16 @@ async function main() {
     assert.equal(tpf.game.summary.percent, 20, '1 match out of 5');
     const page = await fetch(`${URL}/r/${code}`).then(r => r.text());
     assert.ok(page.includes(`${again.name}님이 놀게더에 초대했어요`) && page.includes('og-image.png'), 'room link preview');
+    const roomInfo = await fetch(`${URL}/api/room/${code}`).then(r => r.json());
+    assert.deepEqual(
+      { exists: roomInfo.exists, hostName: roomInfo.hostName, count: roomInfo.count, gameTitle: roomInfo.gameTitle },
+      { exists: true, hostName: again.name, count: 2, gameTitle: '텔레파시' },
+      'room info for invite page',
+    );
+    const missing = await fetch(`${URL}/api/room/0000`);
+    assert.equal(missing.status, 404);
+    assert.equal((await missing.json()).exists, false, 'unknown room info');
+    assert.equal((await fetch(`${URL}/api/room/abc`)).status, 404, 'bad room code');
     console.log('✓ 텔레파시: 2명 제한, 같은 선택이면 통함, 텔레파시 지수 / 방 링크 미리보기');
 
     // ---------------- 초성 배틀
