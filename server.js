@@ -56,8 +56,11 @@ const DEPLOYED_URL = process.env.PUBLIC_URL
   || null;
 const PUBLIC_URL = (DEPLOYED_URL || `http://${lanAddresses()[0] || 'localhost'}:${PORT}`).replace(/\/$/, '');
 
+// 잠시 숨긴 게임 (2026-12-19 사용자: 손볼 때까지 목록에서 뺌). 다시 보이려면 여기서 지우면 된다.
+const HIDDEN_GAMES = new Set(['mafia', 'ghost']);
+
 const CATALOG = {
-  games: Object.values(GAMES).map(g => g.info),
+  games: Object.entries(GAMES).filter(([key]) => !HIDDEN_GAMES.has(key)).map(([, g]) => g.info),
   ...Object.fromEntries(Object.entries(GAMES).map(([key, g]) => [key, g.catalog])),
 };
 
@@ -70,7 +73,7 @@ const PUBLIC_DIR = path.join(__dirname, 'public');
 const INDEX_TEMPLATE = fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8');
 const DEFAULT_PREVIEW = {
   title: '놀게더 - 링크 하나로 다 같이 하는 파티게임',
-  description: '초성 배틀, 라이어 게임, 하룻밤 마피아, 나는 누구게?, 밸런스 게임, 대세를 따르라, 이미지 게임, 유령 받아쓰기, 텔레파시, 우리 얼마나 알까. 앱 설치 없이 링크로 바로 시작해요.',
+  description: '초성 배틀, 라이어 게임, 나는 누구게?, 밸런스 게임, 대세를 따르라, 이미지 게임, 텔레파시, 우리 얼마나 알까. 앱 설치 없이 링크로 바로 시작해요.',
 };
 
 function escapeAttr(text) {
