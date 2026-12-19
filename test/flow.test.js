@@ -58,6 +58,320 @@ async function solveChosung(player, s) {
   throw new Error('could not solve chosung question');
 }
 
+// ---------------- 비밀결사: 서버 없이 게임 규칙만 (역할·더미·대표를 정해 두고 확인)
+async function societyUnitTests() {
+  const society = require('../games/society');
+  const { rolesFor, rig, setTimes, DECK } = society._test;
+
+  for (const [n, members] of [[5, 1], [6, 1], [7, 2], [8, 2], [9, 3], [10, 3]]) {
+    const r = rolesFor(n);
+    assert.equal(r.length, n);
+    assert.equal(r.filter(x => x === 'leader').length, 1, `${n}명: 수장 1`);
+    assert.equal(r.filter(x => x === 'member').length, members, `${n}명: 결사원 ${members}`);
+    assert.equal(r.filter(x => x === 'citizen').length, n - 1 - members, `${n}명: 나머지 시민`);
+  }
+  assert.deepEqual(DECK, { peace: 6, society: 11 }, '평화 6 + 결사 11');
+  assert.deepEqual(society.normalizeSettings({}), { penalty: 'none', penaltyText: '' }, '벌칙 기본 없음');
+
+  const fakeCtx = ids => {
+    const present = new Set(ids);
+    const room = { players: ids.map(id => ({ id, name: id })) };
+    return { room, present, connected: () => room.players.filter(p => present.has(p.id)), isConnected: id => present.has(id), sync: () => {} };
+  };
+  const P5 = ['p1', 'p2', 'p3', 'p4', 'p5'];
+  const ROLES5 = { p1: 'leader', p2: 'member', p3: 'citizen', p4: 'citizen', p5: 'citizen' };
+  const games = [];
+  const setup = (ids, opts, settings = {}) => {
+    const ctx = fakeCtx(ids);
+    const game = society.create(ctx, settings);
+    games.push(game);
+    rig(game, ctx, opts);
+    const t = { ctx, game, act: (pid, msg) => society.action(game, ctx, pid, msg) || { ok: true }, view: pid => society.view(game, ctx, pid) };
+    // 지목 → 모두 투표 (yesIds 만 찬성)
+    t.elect = (pres, nominee, yesIds) => {
+      assert.equal(game.president, pres, `president should be ${pres}`);
+      assert.ok(t.act(pres, { type: 'nominate', target: nominee }).ok, 'nominate');
+      for (const id of ids.filter(x => !game.dead.includes(x) && ctx.isConnected(x))) {
+        if (game.phase === 'vote') t.act(id, { type: 'vote', value: yesIds.includes(id) ? 'yes' : 'no' });
+      }
+    };
+    // 지목 → 모두 찬성 → 대표·부대표가 첫 장을 버림
+    t.govern = (pres, nominee) => {
+      t.elect(pres, nominee, ids);
+      assert.equal(game.phase, 'pres');
+      assert.ok(t.act(pres, { type: 'discard', index: 0 }).ok);
+      assert.ok(t.act(nominee, { type: 'discard', index: 0 }).ok);
+    };
+    return t;
+  };
+  const deckOf = (...cards) => [...cards, ...Array(17 - cards.length).fill('peace')];
+
+  try {
+    // 처음: 모두 지목 단계, 첫 대표는 앉은 사람 중 하나
+    const fresh = setup(P5, {});
+    assert.ok(P5.includes(fresh.game.president) && fresh.game.phase === 'nominate');
+    assert.equal(fresh.game.deck.length + fresh.game.discard.length, 17);
+
+    // 역할 보기: 결사원은 수장 포함 동료를 알고, 수장·시민은 아무도 모름. 남의 역할은 안 보냄.
+    const t = setup(P5, { roles: ROLES5, president: 'p1', deck: deckOf('peace', 'society', 'society', 'peace') });
+    assert.deepEqual(t.view('p2').me.secret, { role: 'member', mates: [{ id: 'p1', leader: true }] }, '결사원: 수장 포함 동료');
+    assert.deepEqual(t.view('p1').me.secret, { role: 'leader' }, '수장: 동료 모름');
+    assert.deepEqual(t.view('p3').me.secret, { role: 'citizen' }, '시민: 아무것도 모름');
+    for (const pid of [...P5, null]) {
+      const v = t.view(pid);
+      const json = JSON.stringify(v);
+      assert.equal(v.roles, undefined, 'roles hidden during the game');
+      const own = pid ? ROLES5[pid] : null;
+      for (const role of ['leader', 'member']) {
+        if (role !== own && !(own === 'member' && role === 'leader')) assert.ok(!json.includes(`"${role}"`), `${pid} view must not contain ${role}`);
+      }
+      if (own === 'member') assert.ok(!json.includes('"role":"leader"'), 'member view does not leak role field of others');
+    }
+    assert.equal(t.view('p3').me.hand, null);
+
+    // 지목 제한: 대표만, 나 말고, 직전 부대표 말고
+    const lim = setup(P5, { roles: ROLES5, president: 'p1', lastDeputy: 'p3' });
+    assert.ok(!lim.act('p2', { type: 'nominate', target: 'p4' }).ok, 'only 대표 nominates');
+    assert.ok(!lim.act('p1', { type: 'nominate', target: 'p1' }).ok, 'cannot nominate self');
+    assert.ok(!lim.act('p1', { type: 'nominate', target: 'p3' }).ok, 'cannot nominate previous 부대표');
+    assert.deepEqual(lim.view('p2').eligible, ['p2', 'p4', 'p5']);
+    assert.ok(lim.act('p1', { type: 'nominate', target: 'p4' }).ok);
+    assert.equal(lim.game.phase, 'vote');
+
+    // 투표: 다 하기 전엔 누가 했는지만, 끝나면 누가 뭘 골랐는지 공개. 과반(5명 중 3) 미만 → 부결
+    assert.ok(!lim.act('p1', { type: 'vote', value: 'maybe' }).ok);
+    lim.act('p1', { type: 'vote', value: 'yes' });
+    const mid = lim.view('p2');
+    assert.deepEqual(mid.votedIds, ['p1']);
+    assert.equal(mid.lastVote, null, 'no vote details before everyone votes');
+    assert.equal(mid.me.vote, null);
+    assert.equal(lim.view('p1').me.vote, 'yes', 'I see my own vote');
+    lim.act('p2', { type: 'vote', value: 'yes' });
+    for (const id of ['p3', 'p4', 'p5']) lim.act(id, { type: 'vote', value: 'no' });
+    const failed = lim.view('p5');
+    assert.equal(failed.phase, 'nominate');
+    assert.equal(failed.tracker, 1);
+    assert.equal(failed.lastVote.passed, false);
+    assert.deepEqual(failed.lastVote.votes, { p1: 'yes', p2: 'yes', p3: 'no', p4: 'no', p5: 'no' }, 'votes revealed after the vote');
+    assert.equal(failed.president, 'p2', '대표가 다음 자리로');
+    assert.equal(failed.lastDeputy, 'p3', 'failed vote keeps the old 부대표 restriction');
+
+    // 6명: 3 대 3은 과반 아님
+    const six = setup([...P5, 'p6'], { roles: { ...ROLES5, p6: 'citizen' }, president: 'p1' });
+    six.elect('p1', 'p2', ['p1', 'p2', 'p3']);
+    assert.equal(six.game.phase, 'nominate', 'exactly half is not a majority');
+    // 기권(투표 안 함) = 찬성 아님: 4명 찬성이면 통과
+    six.elect('p2', 'p3', ['p1', 'p2', 'p3', 'p4']);
+    assert.equal(six.game.phase, 'pres', '4 of 6 passes');
+
+    // 3번 연속 부결 → 맨 위 법안이 그냥 붙음, 부결 수·부대표 제한 초기화, 🔴 4번째여도 처형 없음
+    const auto = setup(P5, { roles: ROLES5, president: 'p1', tracker: 2, lastDeputy: 'p4', board: { peace: 0, society: 3 }, deck: deckOf('society', 'peace') });
+    auto.elect('p1', 'p2', []);
+    const av = auto.view('p3');
+    assert.equal(av.board.society, 4, 'top card auto-enacted');
+    assert.equal(av.tracker, 0);
+    assert.equal(av.lastDeputy, null, '부대표 제한 초기화');
+    assert.equal(av.phase, 'nominate', 'auto-enacted 4th 결사 법안 → no execution');
+    assert.ok(av.news.some(n => n.type === 'auto' && n.card === 'society'));
+    assert.equal(av.deckCount, 16);
+
+    // 입법: 대표만 3장, 부대표만 2장, 남은 1장이 붙음
+    const law = setup(P5, { roles: ROLES5, president: 'p1', deck: deckOf('peace', 'society', 'society', 'peace') });
+    law.elect('p1', 'p3', P5);
+    assert.equal(law.game.phase, 'pres');
+    assert.deepEqual(law.view('p1').me.hand, ['peace', 'society', 'society'], '대표 sees 3');
+    for (const id of ['p2', 'p3', 'p4', 'p5', null]) assert.ok(!law.view(id).me || law.view(id).me.hand === null, `${id} sees no cards`);
+    assert.ok(!JSON.stringify(law.view('p3')).includes('"hand":['), 'no hand for others');
+    assert.ok(!law.act('p3', { type: 'discard', index: 0 }).ok, '부대표 waits for 대표');
+    assert.ok(!law.act('p1', { type: 'discard', index: 3 }).ok, 'bad index');
+    assert.ok(law.act('p1', { type: 'discard', index: 1 }).ok);
+    assert.equal(law.game.phase, 'deputy');
+    assert.equal(law.view('p1').me.hand, null, '대표 no longer sees cards');
+    assert.deepEqual(law.view('p3').me.hand, ['peace', 'society'], '부대표 sees 2');
+    assert.ok(!law.act('p1', { type: 'discard', index: 0 }).ok, '대표 cannot pick for 부대표');
+    assert.ok(law.act('p3', { type: 'discard', index: 1 }).ok);
+    const lv = law.view('p4');
+    assert.deepEqual(lv.board, { peace: 1, society: 0 }, 'remaining card enacted');
+    assert.equal(lv.discardCount, 2);
+    assert.equal(lv.deckCount, 14);
+    assert.equal(lv.phase, 'nominate');
+    assert.equal(lv.president, 'p2');
+    assert.equal(lv.lastDeputy, 'p3');
+    assert.ok(lv.news.some(n => n.type === 'enact' && n.card === 'peace' && n.president === 'p1' && n.deputy === 'p3'));
+
+    // 처형: 정부가 붙인 🔴 4번째·5번째 → 대표가 한 명 처형. 역할은 비밀, 처형된 사람은 투표·지목·대표 불가
+    const ex = setup(P5, { roles: ROLES5, president: 'p1', board: { peace: 0, society: 3 }, deck: deckOf(...Array(6).fill('society')) });
+    ex.govern('p1', 'p3');
+    assert.equal(ex.game.board.society, 4);
+    assert.equal(ex.game.phase, 'execute', '4th 결사 법안 by government → execution');
+    assert.ok(!ex.act('p2', { type: 'execute', target: 'p4' }).ok, 'only 대표 executes');
+    assert.ok(!ex.act('p1', { type: 'execute', target: 'p1' }).ok, 'cannot execute self');
+    assert.ok(ex.act('p1', { type: 'execute', target: 'p4' }).ok);
+    const ev = ex.view('p4');
+    assert.deepEqual(ev.dead, ['p4']);
+    assert.equal(ev.me.alive, false);
+    assert.equal(ev.roles, undefined, 'executed role stays secret');
+    assert.ok(!JSON.stringify(ex.view('p2')).includes('"citizen"'), 'no role of the executed in others view');
+    assert.equal(ev.phase, 'nominate');
+    assert.equal(ev.president, 'p2');
+    assert.ok(!ex.view('p2').eligible.includes('p4'), 'executed cannot be nominated');
+    assert.ok(ex.act('p2', { type: 'nominate', target: 'p5' }).ok);
+    assert.ok(!ex.act('p4', { type: 'vote', value: 'yes' }).ok, 'executed cannot vote');
+    for (const id of ['p1', 'p2', 'p3']) ex.act(id, { type: 'vote', value: 'yes' });
+    ex.act('p5', { type: 'vote', value: 'no' });
+    assert.equal(ex.game.phase, 'pres', '3 of 4 alive pass');
+    ex.act('p2', { type: 'discard', index: 0 });
+    ex.act('p5', { type: 'discard', index: 0 });
+    assert.equal(ex.game.board.society, 5);
+    assert.equal(ex.game.phase, 'execute', '5th 결사 법안 → execution again');
+    ex.act('p2', { type: 'execute', target: 'p3' });
+    assert.equal(ex.game.president, 'p5', 'rotation skips the executed p4');
+
+    // 수장 처형 → 시민 승리, 모든 역할 공개
+    const kill = setup(P5, { roles: ROLES5, president: 'p3', board: { peace: 0, society: 4 }, deck: deckOf('society', 'society', 'society') });
+    kill.govern('p3', 'p4');
+    assert.equal(kill.game.phase, 'execute');
+    kill.act('p3', { type: 'execute', target: 'p1' });
+    const kv = kill.view('p2');
+    assert.equal(kv.phase, 'end');
+    assert.equal(kv.winner, 'citizens');
+    assert.equal(kv.reason, 'leaderExecuted');
+    assert.deepEqual(kv.roles, ROLES5, 'all roles revealed at the end');
+    assert.deepEqual(kv.losers, ['p1', 'p2']);
+    assert.strictEqual(kv.penalty, null, '벌칙 없음 → null');
+
+    // 🔴 3장 이상 + 수장이 부대표로 통과 → 결사 승리 (2장일 땐 그냥 진행)
+    const early = setup(P5, { roles: ROLES5, president: 'p3', board: { peace: 0, society: 2 } });
+    early.elect('p3', 'p1', P5);
+    assert.equal(early.game.phase, 'pres', '결사 법안 2장: 수장 부대표여도 계속');
+    const elected = setup(P5, { roles: ROLES5, president: 'p3', board: { peace: 1, society: 3 } }, { penalty: 'set', penaltyText: ' 원샷 ' });
+    elected.elect('p3', 'p1', ['p1', 'p2', 'p3']);
+    const elv = elected.view('p4');
+    assert.equal(elv.phase, 'end');
+    assert.equal(elv.winner, 'society');
+    assert.equal(elv.reason, 'leaderElected');
+    assert.deepEqual(elv.losers, ['p3', 'p4', 'p5']);
+    assert.equal(elv.penalty, '원샷', '벌칙 정하기 → 글 다듬어서');
+    assert.equal(elv.lastVote.passed, true);
+    // 반대로 시민이 부대표면 통과해도 계속
+    const notLeader = setup(P5, { roles: ROLES5, president: 'p3', board: { peace: 0, society: 3 } });
+    notLeader.elect('p3', 'p2', P5);
+    assert.equal(notLeader.game.phase, 'pres', '결사원(수장 아님)이 부대표면 계속');
+
+    // 🔵 5장 → 시민 승리 / 🔴 6장 → 결사 승리 (6번째는 처형 없이 바로 끝)
+    const peace = setup(P5, { roles: ROLES5, president: 'p1', board: { peace: 4, society: 2 }, deck: deckOf('peace', 'peace', 'peace') });
+    peace.govern('p1', 'p2');
+    assert.deepEqual([peace.game.phase, peace.game.winner, peace.game.reason], ['end', 'citizens', 'peace']);
+    const red = setup(P5, { roles: ROLES5, president: 'p1', board: { peace: 4, society: 5 }, deck: deckOf('society', 'society', 'society') });
+    red.govern('p1', 'p2');
+    assert.deepEqual([red.game.phase, red.game.winner, red.game.reason], ['end', 'society', 'society']);
+    assert.deepEqual(red.view('p3').losers, ['p3', 'p4', 'p5']);
+
+    // 더미가 3장보다 적으면 버린 법안을 다시 섞음
+    const re = setup(P5, { roles: ROLES5, president: 'p1', deck: ['peace', 'peace'] });
+    re.game.discard = ['society', 'society', 'society', 'society', 'society'];
+    re.elect('p1', 'p2', P5);
+    assert.equal(re.game.phase, 'pres');
+    assert.equal(re.game.hand.length, 3);
+    assert.equal(re.game.deck.length + re.game.hand.length, 7, 'discards shuffled back in');
+    assert.equal(re.game.discard.length, 0);
+    assert.ok(re.view('p3').news.some(n => n.type === 'reshuffle'));
+
+    // 자리 비움: 대표가 비우면 다음 대표로, 투표는 비운 사람을 기다리지 않음(기권)
+    const away = setup(P5, { roles: ROLES5, president: 'p1' });
+    away.ctx.present.delete('p1');
+    society.onPresence(away.game, away.ctx);
+    assert.equal(away.game.president, 'p2', 'away 대표 skipped');
+    assert.ok(away.view('p3').news.some(n => n.type === 'skip' && n.id === 'p1'));
+    assert.deepEqual(away.view('p3').away, ['p1']);
+    away.act('p2', { type: 'nominate', target: 'p3' });
+    for (const id of ['p2', 'p3', 'p4']) away.act(id, { type: 'vote', value: 'yes' });
+    assert.equal(away.game.phase, 'vote', 'waiting for p5');
+    away.ctx.present.delete('p5');
+    society.onPresence(away.game, away.ctx);
+    assert.equal(away.game.phase, 'pres', 'away voter not awaited; 3 of 5 alive = pass');
+    assert.equal(away.game.lastVote.votes.p5, undefined, 'away voter = 기권');
+
+    // 시간 끝: 투표 안 하면 부결, 법안은 아무거나 버림, 처형은 대표 말고 아무나
+    setTimes({ vote: 40, pick: 40, exec: 40 });
+    const slow = setup(P5, { roles: ROLES5, president: 'p1', board: { peace: 0, society: 3 }, deck: deckOf('society', 'society', 'society') });
+    slow.act('p1', { type: 'nominate', target: 'p2' });
+    await sleep(120);
+    assert.equal(slow.game.phase, 'nominate', 'vote timeout');
+    assert.equal(slow.game.tracker, 1, 'nobody voted = fail');
+    slow.elect('p2', 'p3', P5);
+    await sleep(200);
+    assert.equal(slow.game.board.society, 4, 'pick timeouts discard at random and enact');
+    assert.ok(slow.game.phase === 'nominate' || slow.game.reason === 'leaderExecuted', 'exec timeout executes someone');
+    assert.equal(slow.game.dead.length, 1);
+    assert.notEqual(slow.game.dead[0], 'p2', 'never the 대표');
+    assert.ok(slow.game.news.some(n => n.type === 'execute' && n.timedOut));
+  } finally {
+    setTimes({ vote: 60000, pick: 60000, exec: 90000 });
+    games.forEach(g => society.dispose(g));
+  }
+  console.log('✓ 비밀결사 규칙: 인원별 역할, 결사원만 동료(수장 포함)를 앎, 남의 역할 비공개, 지목 제한, 과반 투표·공개, 3번 부결 자동 법안(처형 없음), 대표 3장·부대표 2장, 4·5번째 처형, 수장 처형/수장 부대표, 5·6장 승리, 다시 섞기, 자리 비움, 시간 끝');
+}
+
+// ---------------- 비밀결사: 실제 서버 (인원 5~10명, 시작 화면의 비밀 정보)
+async function societySocketTests() {
+  const crowd = ['일', '이', '삼', '사', '오', '육', '칠', '팔', '구', '십', '십일'].map(n => client(`결사${n}`));
+  try {
+    await Promise.all(crowd.map(p => p.ready));
+    const [boss] = crowd;
+    const sroom = await boss.call('room:create', { name: boss.name, token: boss.token });
+    assert.ok(sroom.ok);
+    for (const p of crowd.slice(1, 4)) assert.ok((await p.call('room:join', { code: sroom.code, name: p.name, token: p.token })).ok);
+    await boss.until(s => s.players.length === 4, '4 players');
+    await boss.call('lobby:select', { gameKey: 'society' });
+    assert.deepEqual(boss.state.settings, { penalty: 'none', penaltyText: '' }, 'society defaults: 벌칙 없음');
+    assert.ok(boss.state.catalog.games.some(g => g.key === 'society' && g.minPlayers === 5 && g.maxPlayers === 10), 'listed in lobby');
+    const few = await boss.call('game:start');
+    assert.ok(!few.ok && few.error.includes('최소 5명'), '4 players rejected');
+    for (const p of crowd.slice(4)) assert.ok((await p.call('room:join', { code: sroom.code, name: p.name, token: p.token })).ok);
+    await boss.until(s => s.players.length === 11, '11 players');
+    const many = await boss.call('game:start');
+    assert.ok(!many.ok && many.error.includes('10명만'), '11 players rejected');
+    for (const p of crowd.slice(5)) await p.call('room:leave');
+    await boss.until(s => s.players.length === 5, 'back to 5');
+    assert.ok((await boss.call('game:start')).ok, 'society start with 5');
+    const five = crowd.slice(0, 5);
+    await Promise.all(five.map(p => p.until(s => s.game && s.game.phase === 'nominate' && s.game.me && s.game.me.secret, 'society nominate')));
+    const sid = p => p.state.me.id;
+    const roleOf = p => p.state.game.me.secret.role;
+    const leader = five.find(p => roleOf(p) === 'leader');
+    const member = five.find(p => roleOf(p) === 'member');
+    assert.equal(five.filter(p => roleOf(p) === 'citizen').length, 3, '5명: 시민 3');
+    assert.ok(leader && member);
+    assert.deepEqual(member.state.game.me.secret.mates, [{ id: sid(leader), leader: true }], '결사원 sees 수장');
+    assert.equal(leader.state.game.me.secret.mates, undefined, '수장 sees nobody');
+    for (const p of five) assert.equal(p.state.game.roles, undefined, 'no roles in anyone view');
+
+    // 한 번 정부를 꾸려 법안까지: 대표만 3장
+    const pres = five.find(p => sid(p) === p.state.game.president);
+    const nominee = five.find(p => p !== pres);
+    assert.ok((await pres.call('game:action', { type: 'nominate', target: sid(nominee) })).ok);
+    await Promise.all(five.map(p => p.until(s => s.game.phase === 'vote', 'society vote')));
+    for (const p of five) assert.ok((await p.call('game:action', { type: 'vote', value: 'yes' })).ok);
+    await pres.until(s => s.game.phase === 'pres' && s.game.me.hand, 'pres hand');
+    assert.equal(pres.state.game.me.hand.length, 3);
+    for (const p of five.filter(x => x !== pres)) {
+      const s = await p.until(st => st.game.phase === 'pres', 'others in pres');
+      assert.equal(s.game.me.hand, null, 'others see no cards');
+    }
+    assert.equal(pres.state.game.lastVote.yes, 5);
+    assert.ok((await pres.call('game:action', { type: 'discard', index: 0 })).ok);
+    await nominee.until(s => s.game.phase === 'deputy' && s.game.me.hand && s.game.me.hand.length === 2, 'deputy hand');
+    assert.ok((await nominee.call('game:action', { type: 'discard', index: 0 })).ok);
+    const after = await boss.until(s => s.game.phase === 'nominate' && s.game.board.peace + s.game.board.society === 1, 'enacted');
+    assert.equal(after.game.lastDeputy, sid(nominee));
+    assert.ok((await boss.call('game:end')).ok);
+    console.log('✓ 비밀결사 서버: 5명 미만·10명 초과 시작 막기, 시작 때 역할·동료 비밀 정보, 투표·대표 3장·부대표 2장·법안 붙이기');
+  } finally {
+    crowd.forEach(p => p.socket.close());
+  }
+}
+
 async function main() {
   const server = await startServer();
   const players = ['방장', '철수', '영희', '민수'].map(client);
@@ -1024,6 +1338,9 @@ async function main() {
     }
 
     again.socket.close();
+
+    await societyUnitTests();
+    await societySocketTests();
 
     console.log('\n모든 테스트 통과');
   } finally {

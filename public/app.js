@@ -198,7 +198,7 @@
   // 벌칙 글(이미지 게임, 눈치 게임). 입력 중에는 ui.values 에만 두고(다시 그려도 글자·커서 유지),
   // 다 쓰면(blur·엔터·게임 시작) 서버에 보낸다. 서버가 다듬은 값이 대기실 모두에게 간다.
   const PENALTY_INPUT = 'img-penalty';
-  const PENALTY_GAMES = ['image', 'nunchi'];
+  const PENALTY_GAMES = ['image', 'nunchi', 'society'];
   let savingPenalty = null;
   async function savePenaltyText() {
     const text = ui.values[PENALTY_INPUT];
@@ -353,6 +353,15 @@
         await request('game:action', { type: 'merge', from, into: index });
         return render();
       }
+      // 비밀결사: 버릴 법안·지목·처형할 사람을 먼저 고르고(다시 누르면 취소) 아래 버튼으로 확정
+      case 'sc-sel': {
+        const g = state && state.game;
+        if (!g || g.key !== 'society') return;
+        const key = scSelKey(g);
+        const current = ui.scSel && ui.scSel.key === key ? ui.scSel.value : null;
+        ui.scSel = { key, value: current === data.value ? null : data.value };
+        return render();
+      }
       case 'whoami-pick':
       case 'whoami-guess': {
         const text = act === 'whoami-pick' ? data.text : (ui.values['wa-guess'] || '').trim();
@@ -398,6 +407,38 @@
   window.addEventListener('pointerup', () => ui.holding && setHolding(false));
   window.addEventListener('pointercancel', () => ui.holding && setHolding(false));
   root.addEventListener('contextmenu', e => { if (e.target.closest('[data-hold]')) e.preventDefault(); });
+
+  // 비밀결사 역할 카드: [꾹 눌러서 보기] 버튼을 누르고 있는 동안만 보인다.
+  // 손 떼기·버튼 밖으로 나가기·취소·키 떼기·다른 창/앱으로 가면 바로 숨긴다.
+  function scShow(on) {
+    if (Boolean(ui.scHold) === on) return;
+    ui.scHold = on;
+    const card = root.querySelector('.sc-rolecard');
+    if (card) card.classList.toggle('show', on);
+    const btn = root.querySelector('[data-sc-hold]');
+    if (btn) btn.classList.toggle('on', on);
+  }
+  const SC_KEYS = [' ', 'Enter', 'Spacebar'];
+  root.addEventListener('pointerdown', e => {
+    if (e.button > 0 || !e.target.closest('[data-sc-hold]')) return;
+    e.preventDefault();
+    scShow(true);
+  });
+  window.addEventListener('pointerup', () => scShow(false));
+  window.addEventListener('pointercancel', () => scShow(false));
+  root.addEventListener('pointerout', e => {
+    const btn = e.target.closest && e.target.closest('[data-sc-hold]');
+    if (btn && btn.isConnected && !(e.relatedTarget && btn.contains(e.relatedTarget))) scShow(false);
+  });
+  root.addEventListener('keydown', e => {
+    if (!SC_KEYS.includes(e.key) || !e.target.closest('[data-sc-hold]')) return;
+    e.preventDefault();
+    scShow(true);
+  });
+  window.addEventListener('keyup', e => { if (SC_KEYS.includes(e.key)) scShow(false); });
+  window.addEventListener('blur', () => scShow(false));
+  document.addEventListener('visibilitychange', () => scShow(false));
+  root.addEventListener('contextmenu', e => { if (e.target.closest('[data-sc-hold]')) e.preventDefault(); });
 
   // 눈치 게임 [일어나기]: click(손을 뗄 때)까지 기다리지 않고 손가락이 닿는 순간(pointerdown) 보낸다.
   // 서버 확인 전에 내 버튼·캐릭터를 바로 일어난 모습으로 바꾼다. 키보드(Enter·Space)는 click으로 들어온다.
@@ -883,6 +924,12 @@
         penaltySetting(s, enabled, '많이 걸린 횟수만 세요.'),
       ].join('');
     }
+    if (key === 'society') {
+      return [
+        penaltySetting(s, enabled, '이긴 편·진 편만 보여줘요.'),
+        '<p class="hint">5~6명 결사원 1·수장 1 · 7~8명 결사원 2·수장 1 · 9~10명 결사원 3·수장 1 · 나머지는 시민</p>',
+      ].join('');
+    }
     if (key === 'mafia') {
       return [
         chips('rounds', '판 수', [[1, '1판'], [3, '3판'], [5, '5판']], s.rounds, enabled),
@@ -924,7 +971,7 @@
   function gamePage() {
     const g = state.game;
     const info = state.catalog.games.find(x => x.key === g.key);
-    const pages = { liar: liarPage, mafia: mafiaPage, majority: majorityPage, image: imagePage, nunchi: nunchiPage, ghost: ghostPage, balance: balancePage, chosung: chosungPage, telepathy: telepathyPage, weknow: weknowPage, whoami: whoamiPage };
+    const pages = { liar: liarPage, mafia: mafiaPage, majority: majorityPage, image: imagePage, nunchi: nunchiPage, society: societyPage, ghost: ghostPage, balance: balancePage, chosung: chosungPage, telepathy: telepathyPage, weknow: weknowPage, whoami: whoamiPage };
     const body = pages[g.key](g);
     const screen = route.view === 'screen';
     return `
@@ -1631,6 +1678,293 @@
       ${ncOrder(g)}
       ${g.tally.some(r => r.count) ? `<section class="card"><div class="label">${penalty ? '지금까지 벌칙' : '지금까지 많이 걸린 순'}</div>${ncTally(g, g.tally.filter(r => r.count))}</section>` : ''}
       ${isHost() ? `<button class="btn primary big" ${gameAct('next')}>${g.lastRound ? '최종 결과 보기' : '다음 판'}</button>` : waitingHost()}`;
+  }
+
+  // ------------------------------------------------------------ 비밀결사
+
+  const SC_CARD = { peace: '평화 법안', society: '결사 법안' };
+  const SC_ICON = { peace: '🔵', society: '🔴' };
+  const SC_ROLE = { citizen: '시민', member: '결사원', leader: '결사 수장' };
+  const scName = id => esc(person(id).name);
+  const scHasPenalty = g => typeof g.penalty === 'string';
+  // 고르기(버릴 법안, 처형할 사람)는 누르고 [확인]까지 두 번. 단계가 바뀌면 고른 것도 지운다.
+  const scSelKey = g => `${g.phase}:${g.log.length}`;
+  const scSel = g => (ui.scSel && ui.scSel.key === scSelKey(g) ? ui.scSel.value : null);
+
+  // 두건 쓴 젤리빈. 끝나면 두건 색으로 편을 보여준다(결사원·수장 = 붉은 두건).
+  function scBean(color, face, hood = '') {
+    const ink = '#2B2118';
+    const eyes = face === 'dead'
+      ? ['M23 32l6 6M29 32l-6 6', 'M35 32l6 6M41 32l-6 6'].map(d => `<path d="${d}" stroke="${ink}" stroke-width="2.2" stroke-linecap="round"/>`).join('')
+      : `<circle cx="26" cy="35" r="3.1" fill="${ink}"/><circle cx="38" cy="35" r="3.1" fill="${ink}"/>`;
+    const mouth = face === 'dead'
+      ? `<path d="M28 44h8" stroke="${ink}" stroke-width="2" stroke-linecap="round"/>`
+      : `<path d="M28 42q4 3.5 8 0" stroke="${ink}" stroke-width="2.2" fill="none" stroke-linecap="round"/>`;
+    return `<svg viewBox="0 -12 64 90" aria-hidden="true">
+      <g class="sc-bean">
+        <rect x="12" y="22" width="40" height="54" rx="20" fill="${esc(color)}"/>
+        <circle cx="19" cy="66" r="3" fill="#fff" opacity=".22"/><circle cx="45" cy="66" r="3" fill="#fff" opacity=".22"/>
+        <path class="sc-hood ${hood}" d="M8 64C6 32 17 5 32-8C47 5 58 32 56 64C50 55 42 52 32 52S14 55 8 64Z"/>
+        <ellipse cx="32" cy="36" rx="14" ry="13" fill="${esc(color)}"/>
+        <ellipse cx="25" cy="30" rx="3.5" ry="4.5" fill="#fff" opacity=".35"/>
+        ${eyes}${mouth}
+      </g>
+    </svg>`;
+  }
+
+  // 참가자 줄: 대표 📜, 부대표 ✒️, 처형 💀, 투표함 ✓. 7명부터 두 줄.
+  function scStage(g, tags = {}) {
+    const seats = g.seats.map(id => {
+      const p = person(id);
+      const dead = g.dead.includes(id);
+      let badge = '';
+      if (dead) badge = '💀';
+      else if (id === g.president && g.phase !== 'end') badge = '📜';
+      else if (id === g.nominee && g.phase !== 'end') badge = '✒️';
+      const voted = g.phase === 'vote' && g.votedIds.includes(id);
+      const hood = g.roles ? (g.roles[id] === 'citizen' ? 'citizen' : 'society') : '';
+      const tag = tags[id] ? `<span class="sc-tag ${tags[id].cls}">${tags[id].text}</span>` : '';
+      return `<div class="sc-seat ${dead ? 'dead' : ''} ${g.away.includes(id) && !dead ? 'away' : ''} ${id === meId() ? 'me' : ''}">
+        ${badge ? `<span class="sc-badge">${badge}</span>` : ''}
+        ${voted ? '<span class="sc-voted" title="투표함">✓</span>' : ''}
+        ${scBean(p.color, dead ? 'dead' : '', hood)}
+        <span class="sc-name">${esc(p.name)}</span>${tag}
+      </div>`;
+    }).join('');
+    const cols = g.seats.length > 6 ? Math.ceil(g.seats.length / 2) : g.seats.length; // 큰 화면(TV)은 한 줄
+    return `<section class="card sc-stage-card"><div class="sc-stage" style="--cols:${cols};--n:${g.seats.length}">${seats}</div>
+      <div class="sc-legend">📜 대표 · ✒️ 부대표 · 💀 처형</div></section>`;
+  }
+
+  // 법안 판: 🔵 5칸, 🔴 6칸(4·5번째 칸 🗡️ 처형), 연속 부결 3칸, 더미·버린 법안 수
+  function scBoard(g) {
+    const slots = (kind, total) => Array.from({ length: total }, (_, i) => {
+      const n = i + 1;
+      const on = n <= g.board[kind];
+      let mark = '';
+      if (kind === 'society' && g.goals.execute.includes(n)) mark = '<i class="sc-mark">🗡️</i>';
+      if (n === total) mark = '<i class="sc-mark win">승</i>';
+      const danger = kind === 'society' && n >= g.goals.danger && n < total ? 'danger' : '';
+      return `<span class="sc-slot ${kind} ${on ? 'on' : ''} ${danger}">${on ? `<b class="sc-seal ${kind}"></b>` : `<em>${n}</em>`}${mark}</span>`;
+    }).join('');
+    const fails = Array.from({ length: g.goals.fails }, (_, i) => `<i class="${i < g.tracker ? 'on' : ''}"></i>`).join('');
+    return `
+      <section class="card sc-board">
+        <div class="sc-track">
+          <div class="sc-track-head"><span>🔵 평화 법안</span><b>${g.board.peace}/${g.goals.peace}</b></div>
+          <div class="sc-slots">${slots('peace', g.goals.peace)}</div>
+        </div>
+        <div class="sc-track">
+          <div class="sc-track-head"><span>🔴 결사 법안</span><b>${g.board.society}/${g.goals.society}</b></div>
+          <div class="sc-slots">${slots('society', g.goals.society)}</div>
+          <p class="sc-warn ${g.board.society >= g.goals.danger ? 'hot' : ''}">⚠️ ${g.goals.danger}장부터: 수장이 부대표 되면 결사 승 · 🗡️ 처형</p>
+        </div>
+        <div class="sc-meta">
+          <span class="sc-fails">부결 ${fails}</span>
+          <span>더미 ${g.deckCount} · 버린 법안 ${g.discardCount}</span>
+        </div>
+      </section>`;
+  }
+
+  // 내 역할 카드. 시민·결사원·수장 모두 같은 크기·같은 줄 수 (흘끗 봐서 티 나지 않게).
+  function scRoleCard(g) {
+    const s = g.me.secret;
+    let line1;
+    let line2;
+    let goal;
+    if (s.role === 'citizen') {
+      line1 = '평화를 지키는 편이에요';
+      line2 = '누가 결사원인지는 몰라요';
+      goal = '목표: 평화 법안 5장 · 또는 수장 처형';
+    } else if (s.role === 'member') {
+      line1 = `동료: ${s.mates.map(m => `${scName(m.id)}${m.leader ? '(👑수장)' : ''}`).join(', ')}`;
+      line2 = '수장은 동료가 누군지 몰라요';
+      goal = '목표: 결사 법안 6장 · 또는 수장을 부대표로';
+    } else {
+      line1 = '같은 편이 누군지 모르지만';
+      line2 = '그들은 당신을 알아요';
+      goal = '목표: 결사 법안 6장 · 또는 수장을 부대표로';
+    }
+    return `
+      <div class="sc-rolecard ${ui.scHold ? 'show' : ''}" aria-hidden="true">
+        <div class="sc-rc-kicker">내 역할</div>
+        <div class="sc-rc-title">${s.role === 'leader' ? '👑 ' : ''}${SC_ROLE[s.role]}</div>
+        <div class="sc-rc-line">${line1}</div>
+        <div class="sc-rc-line">${line2}</div>
+        <div class="sc-rc-goal">${goal}</div>
+      </div>`;
+  }
+
+  function scRoleBar(g) {
+    if (!g.me || !g.me.inGame || g.phase === 'end') return '';
+    return `
+      <div class="sc-rolebar">
+        <button type="button" id="sc-hold" class="sc-hold ${ui.scHold ? 'on' : ''}" data-sc-hold>🔒 내 역할 · 꾹 눌러서 보기</button>
+        ${g.me.alive ? '' : '<span class="sc-deadnote">💀 처형됨 · 구경 중</span>'}
+      </div>
+      ${scRoleCard(g)}`;
+  }
+
+  // 방금 일어난 일 (공개 정보만)
+  function scNews(g) {
+    const lines = g.news.map(n => {
+      switch (n.type) {
+        case 'pass': return `<div class="sc-news ok">✅ 통과! 찬성 ${n.yes}/${n.total} · 📜${scName(n.president)} ✒️${scName(n.deputy)}</div>`;
+        case 'fail': return `<div class="sc-news">❌ 부결 (찬성 ${n.yes}/${n.total}) · 연속 부결 ${n.tracker}/${g.goals.fails}</div>`;
+        case 'auto': return `<div class="sc-news ${n.card}">3번 연속 부결! 맨 위 법안이 그냥 붙었어요: ${SC_ICON[n.card]} ${SC_CARD[n.card]}</div>`;
+        case 'enact': return `<div class="sc-news ${n.card}">${SC_ICON[n.card]} ${SC_CARD[n.card]}이 붙었어요 · 📜${scName(n.president)} ✒️${scName(n.deputy)}</div>`;
+        case 'execute': return `<div class="sc-news dead">💀 ${scName(n.id)}님이 처형됐어요${n.timedOut ? ' (시간 끝, 무작위)' : ''} · 역할은 비밀</div>`;
+        case 'skip': return `<div class="sc-news">💤 ${scName(n.id)}님이 자리를 비워서 대표를 넘겨요</div>`;
+        case 'reshuffle': return '<div class="sc-news">🔄 더미가 모자라 버린 법안을 다시 섞었어요</div>';
+        default: return '';
+      }
+    }).join('');
+    return lines ? `<div class="sc-news-list">${lines}</div>` : '';
+  }
+
+  function scLastVote(g) {
+    const lv = g.lastVote;
+    if (!lv) return '';
+    const rows = lv.voters.map(id => {
+      const v = lv.votes[id];
+      const text = v === 'yes' ? '찬성' : v === 'no' ? '반대' : '기권';
+      return `<span class="sc-vote-chip ${v || 'none'}">${pchip(id)}<b>${text}</b></span>`;
+    }).join('');
+    return `
+      <section class="card sc-lastvote">
+        <div class="label">지난 투표 · 📜${scName(lv.president)} ✒️${scName(lv.nominee)} → <span class="${lv.passed ? 'sc-pass' : 'sc-fail'}">${lv.passed ? '통과' : '부결'}</span> (찬성 ${lv.yes}/${lv.voters.length})</div>
+        <div class="sc-vote-chips">${rows}</div>
+      </section>`;
+  }
+
+  // 사람 고르기(부대표 지목, 처형): 누르고 [확인]
+  function scPeopleGrid(g, ids, actType, labelOf, emptyLabel) {
+    const sel = scSel(g);
+    return `<div class="vote-grid ${ids.length > 6 ? 'sc-many' : ''}">${ids.map(id => {
+      const p = person(id);
+      return `<button class="vote-btn ${sel === id ? 'on' : ''}" data-act="sc-sel" data-value="${id}" aria-pressed="${sel === id}"><span class="dot" style="background:${esc(p.color)}"></span><span class="n">${esc(p.name)}</span></button>`;
+    }).join('')}</div>
+    <button class="btn primary big" ${sel ? gameAct(actType, `data-target="${sel}"`) : 'disabled'}>${sel ? labelOf(scName(sel)) : emptyLabel}</button>`;
+  }
+
+  // 법안 고르기: 버릴 1장을 누르고 [버리기]
+  function scHand(g, who) {
+    const sel = scSel(g);
+    const cards = g.me.hand.map((card, i) => `
+      <button class="sc-card ${card} ${sel === String(i) ? 'on' : ''}" data-act="sc-sel" data-value="${i}" aria-pressed="${sel === String(i)}">
+        <b class="sc-seal ${card}"></b><span>${SC_CARD[card]}</span>${sel === String(i) ? '<em>버림</em>' : ''}
+      </button>`).join('');
+    const label = who === 'pres' ? '버릴 1장을 누르세요 · 남은 2장은 부대표에게' : '버릴 1장을 누르세요 · 남은 1장이 붙어요';
+    const btn = who === 'pres' ? '버리고 부대표에게 넘기기' : '버리고 남은 1장 붙이기';
+    return `
+      <section class="card sc-handcard">
+        <div class="label">${label}</div>
+        <div class="sc-hand n${g.me.hand.length}">${cards}</div>
+        <button class="btn primary big" ${sel !== null ? gameAct('discard', `data-index="${sel}"`) : 'disabled'}>${sel !== null ? btn : '버릴 카드를 누르세요'}</button>
+        <p class="hint">고른 법안은 아무에게도 공개되지 않아요. 말은 자유!</p>
+      </section>`;
+  }
+
+  const scWait = (big, small = '') => `<section class="card center sc-wait"><p class="big-text">${big}</p>${small ? `<p class="hint">${small}</p>` : ''}</section>`;
+
+  function scEnd(g) {
+    const citizensWon = g.winner === 'citizens';
+    const leader = g.seats.find(id => g.roles[id] === 'leader');
+    const reason = {
+      peace: '🔵 평화 법안 5장이 붙었어요',
+      society: '🔴 결사 법안 6장이 붙었어요',
+      leaderExecuted: `결사 수장 ${scName(leader)}님을 처형했어요`,
+      leaderElected: `결사 수장 ${scName(leader)}님이 부대표로 뽑혔어요`,
+    }[g.reason];
+    const tags = Object.fromEntries(g.seats.map(id => [id, { cls: g.roles[id], text: g.roles[id] === 'leader' ? '👑수장' : SC_ROLE[g.roles[id]] }]));
+    const byRole = role => g.seats.filter(id => g.roles[id] === role).map(id => pchip(id, g.dead.includes(id) ? 'off' : '')).join('');
+    const penalty = scHasPenalty(g) && g.losers.length
+      ? `<div class="banner img-banner sc-penalty">${g.penalty ? `🍺 벌칙: ${esc(g.penalty)}` : '🍺 벌칙!'}<small>${citizensWon ? '결사' : '시민'} 편 · ${nims(g.losers)}</small></div>`
+      : '';
+    return `
+      <div class="banner sc-win ${citizensWon ? 'citizens' : 'society'}">${citizensWon ? '🔵 시민 승리!' : '🔴 결사 승리!'}<small>${reason}</small></div>
+      ${penalty}
+      ${scStage(g, tags)}
+      <section class="card sc-roles">
+        <div class="label">모든 역할 공개</div>
+        <dl class="kv">
+          <dt>👑 수장</dt><dd>${byRole('leader')}</dd>
+          <dt>결사원</dt><dd>${byRole('member')}</dd>
+          <dt>시민</dt><dd>${byRole('citizen')}</dd>
+        </dl>
+      </section>
+      ${scBoard(g)}
+      ${scLastVote(g)}
+      ${isHost() ? `<div class="actions">
+        <button class="btn primary big" data-act="restart">비밀결사 한 번 더</button>
+        <button class="btn big" data-act="to-lobby">다른 게임 고르기</button>
+      </div>` : waitingHost('방장이 다음 게임을 고르는 중...')}`;
+  }
+
+  function societyPage(g) {
+    if (g.phase === 'end') return scEnd(g);
+    const me = g.me;
+    const playing = me && me.inGame && me.alive;
+    const pres = scName(g.president);
+    const head = (h2, extra = '') => `<div class="phase-head sc-head"><div class="step">${g.seats.length}명 · 결사원 ${g.memberCount}명 + 수장 1명</div><h2>${h2}</h2>${extra}</div>`;
+    const watching = me && !me.inGame ? '<p class="hint" style="text-align:center">이번 게임은 구경해요. 다음 게임부터 함께할 수 있어요.</p>' : '';
+    let body;
+
+    if (g.phase === 'nominate') {
+      const blocked = g.lastDeputy && g.lastDeputy !== g.president && !g.dead.includes(g.lastDeputy) ? `직전 부대표 ${scName(g.lastDeputy)}님은 못 골라요` : '';
+      const danger = g.board.society >= g.goals.danger ? '<p class="sc-warn hot sc-alert">⚠️ 지금 수장이 부대표로 통과하면 결사 승리!</p>' : '';
+      body = meId() === g.president
+        ? `${head('부대표를 지목하세요')}
+          <section class="card">
+            <div class="label">📜 내가 대표예요 · 함께할 ✒️ 부대표 한 명</div>
+            ${scPeopleGrid(g, g.eligible, 'nominate', n => `${n}님 지목하기`, '부대표로 지목할 사람을 누르세요')}
+            ${blocked ? `<p class="hint">${blocked}</p>` : ''}
+            ${danger}
+          </section>`
+        : `${head(`📜 ${pres}님이 부대표를 고르는 중…`)}
+          ${scWait('누가 좋을까요?', `말로 추천하고 의심해 보세요.${blocked ? ` ${blocked}.` : ''}`)}
+          ${danger}`;
+    } else if (g.phase === 'vote') {
+      const canVote = playing;
+      body = `${head(`📜 ${pres} · ✒️ ${scName(g.nominee)}`, '<div class="sc-sub">이 둘에게 법안을 맡길까요?</div>')}
+        ${timer(g.deadline)}
+        ${canVote
+          ? `<div class="sc-vote-btns">
+              <button class="sc-vote yes ${me.vote === 'yes' ? 'on' : ''}" ${gameAct('vote', 'data-value="yes"')} aria-pressed="${me.vote === 'yes'}">👍 찬성</button>
+              <button class="sc-vote no ${me.vote === 'no' ? 'on' : ''}" ${gameAct('vote', 'data-value="no"')} aria-pressed="${me.vote === 'no'}">👎 반대</button>
+            </div>
+            <p class="hint" style="text-align:center">${me.vote ? '모두 투표하면 누가 뭘 골랐는지 공개돼요. 그 전엔 바꿀 수 있어요.' : '살아 있는 사람 과반이 찬성하면 통과. 안 하면 기권(찬성 아님).'}</p>`
+          : scWait('투표 중이에요', me && me.inGame ? '처형된 사람은 투표할 수 없어요.' : '살아 있는 사람 과반이 찬성하면 통과')}
+        ${g.board.society >= g.goals.danger ? '<p class="sc-warn hot sc-alert">⚠️ 부대표가 수장이면 통과 즉시 결사 승리!</p>' : ''}
+        <div class="progress">${g.votedIds.length}/${g.voterCount}명 투표</div>`;
+    } else if (g.phase === 'pres' || g.phase === 'deputy') {
+      const holder = g.phase === 'pres' ? g.president : g.nominee;
+      const icon = g.phase === 'pres' ? '📜' : '✒️';
+      const role = g.phase === 'pres' ? '대표' : '부대표';
+      body = me && me.hand
+        ? `${head(`${icon} ${me.hand.length}장 중 1장 버리기`)}${timer(g.deadline)}${scHand(g, g.phase)}`
+        : `${head(`${icon} ${role}가 고르는 중…`)}${timer(g.deadline)}
+          ${scWait(`${scName(holder)}님이 법안을 고르는 중…`, g.phase === 'pres' ? '대표가 3장 중 1장을 버리고 2장을 부대표에게 넘겨요.' : '부대표가 2장 중 1장을 버리고 남은 1장이 붙어요.')}`;
+    } else if (g.phase === 'execute') {
+      body = meId() === g.president
+        ? `${head('🗡️ 처형할 사람을 고르세요')}${timer(g.deadline)}
+          <section class="card">
+            <div class="label">역할은 비밀 · 수장이면 시민 승리</div>
+            ${scPeopleGrid(g, g.seats.filter(id => id !== g.president && !g.dead.includes(id)), 'execute', n => `${n}님 처형하기`, '처형할 사람을 누르세요')}
+            <p class="hint">시간이 끝나면 무작위로 한 명이 처형돼요.</p>
+          </section>`
+        : `${head(`🗡️ ${pres}님이 처형할 사람을 고르는 중…`)}${timer(g.deadline)}
+          ${scWait('결사 법안의 대가', '대표가 한 명을 처형해요. 역할은 공개되지 않아요.')}`;
+    }
+
+    return `
+      ${scRoleBar(g)}
+      ${scNews(g)}
+      ${body}
+      ${watching}
+      ${scStage(g)}
+      ${scBoard(g)}
+      ${scLastVote(g)}`;
   }
 
   // ------------------------------------------------------------ mafia

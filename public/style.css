@@ -850,6 +850,305 @@ body.screen .big-score { font-size: 120px; }
   z-index: 20;
 }
 
+/* ---------- 비밀결사: 촛불·두건·밀랍 봉인·양피지 */
+
+:root {
+  --sc-night: #2B2118;
+  --sc-night-2: #4A3428;
+  --sc-candle: #F2C46D;
+  --sc-parch: #F6E8C8;
+  --sc-parch-2: #EAD3A2;
+  --sc-parch-ink: #4A3428;
+  --sc-red: #B3261E;
+  --sc-blue: #2F6FD6;
+}
+
+/* 내 역할: 작은 버튼(모두 같은 모양), 누르고 있는 동안만 가운데에 카드 */
+.sc-rolebar { display: flex; align-items: center; gap: 8px; }
+.sc-hold {
+  flex: 1;
+  min-height: 46px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--sc-night);
+  color: var(--sc-candle);
+  font-family: var(--display);
+  font-size: 18px;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: none;
+}
+.sc-hold.on { background: var(--sc-night-2); }
+.sc-hold:focus-visible { outline: 3px solid var(--sc-candle); outline-offset: 2px; }
+.sc-deadnote { flex: none; font-size: 13px; font-weight: 700; color: var(--muted); }
+.sc-rolecard {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 30;
+  width: min(320px, calc(100vw - 40px));
+  height: 236px;
+  padding: 18px 18px 16px;
+  border-radius: 20px;
+  background: linear-gradient(160deg, var(--sc-parch), var(--sc-parch-2));
+  color: var(--sc-parch-ink);
+  box-shadow: 0 0 0 4px var(--sc-night), 0 18px 50px rgba(0, 0, 0, 0.45);
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  text-align: center;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.sc-rolecard.show { display: flex; }
+.sc-rc-kicker { font-size: 13px; font-weight: 700; opacity: 0.7; }
+.sc-rc-title { font-family: var(--display); font-size: 38px; line-height: 1.1; color: var(--sc-night); }
+.sc-rc-line { font-size: 15px; font-weight: 700; line-height: 1.35; word-break: keep-all; max-width: 100%; }
+.sc-rc-goal { margin-top: 6px; font-size: 13px; opacity: 0.75; word-break: keep-all; }
+
+.sc-sub { color: var(--muted); font-weight: 600; }
+.sc-head h2 { font-size: 26px; }
+.sc-roles dl { margin: 0; }
+.vote-grid.sc-many { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.vote-grid.sc-many .vote-btn { padding: 12px 6px; gap: 6px; }
+
+/* 소식 */
+.sc-news-list { display: flex; flex-direction: column; gap: 6px; }
+.sc-news {
+  border-radius: 12px;
+  padding: 9px 12px;
+  background: var(--sc-parch);
+  color: var(--sc-parch-ink);
+  font-weight: 700;
+  font-size: 14px;
+  word-break: keep-all;
+  border-left: 5px solid var(--sc-parch-2);
+}
+.sc-news.ok { border-left-color: var(--good); }
+.sc-news.peace { border-left-color: var(--sc-blue); }
+.sc-news.society { border-left-color: var(--sc-red); }
+.sc-news.dead { background: var(--sc-night); color: #F6E7CF; border-left-color: var(--sc-red); }
+
+/* 참가자 줄: 촛불 켠 어두운 방, 두건 쓴 젤리빈 */
+.sc-stage-card {
+  padding: 12px 8px 8px;
+  gap: 6px;
+  background: radial-gradient(ellipse 70% 90% at 50% 0%, #6B4A30 0%, var(--sc-night) 75%);
+}
+.sc-stage { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: 8px 2px; }
+.sc-seat {
+  position: relative;
+  min-width: 0;
+  width: 100%;
+  max-width: 72px;
+  justify-self: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  container-type: inline-size;
+  padding-top: 4px;
+}
+.sc-seat svg { display: block; width: 100%; height: auto; overflow: visible; }
+.sc-hood { fill: #4F3626; stroke: #C9A27A; stroke-width: 1.4; }
+.sc-hood.society { fill: #8E2119; stroke: #F2C46D; }
+.sc-hood.citizen { fill: #2C4E7E; stroke: #A9C6EE; }
+.sc-name {
+  max-width: 100%;
+  font-size: clamp(10px, 21cqw, 14px);
+  font-weight: 700;
+  line-height: 1.3;
+  color: #F6E7CF;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sc-seat.me .sc-name { color: var(--sc-candle); }
+.sc-badge {
+  position: absolute;
+  top: -6px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1;
+  font-size: clamp(13px, 34cqw, 22px);
+  line-height: 1;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6));
+}
+.sc-voted {
+  position: absolute;
+  right: 0;
+  top: 38%;
+  z-index: 1;
+  width: clamp(14px, 32cqw, 20px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--good);
+  color: #fff;
+  font-size: clamp(9px, 22cqw, 13px);
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.sc-seat.away svg { opacity: 0.4; }
+.sc-seat.dead svg { filter: grayscale(1); opacity: 0.45; transform: rotate(-78deg) translate(-12%, 6%); }
+.sc-seat.dead .sc-name { opacity: 0.5; text-decoration: line-through; }
+.sc-tag {
+  margin-top: 2px;
+  max-width: 100%;
+  padding: 1px 5px;
+  border-radius: 999px;
+  font-size: clamp(9px, 18cqw, 12px);
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sc-tag.citizen { background: #2C4E7E; color: #fff; }
+.sc-tag.member, .sc-tag.leader { background: var(--sc-red); color: #fff; }
+.sc-tag.leader { box-shadow: 0 0 0 1.5px var(--sc-candle); }
+.sc-legend { text-align: center; font-size: 11px; color: rgba(246, 231, 207, 0.6); }
+
+/* 법안 판: 양피지 + 밀랍 봉인 */
+.sc-board {
+  background: linear-gradient(170deg, var(--sc-parch), var(--sc-parch-2));
+  color: var(--sc-parch-ink);
+  box-shadow: inset 0 0 0 2px #D9BC86, var(--shadow);
+  gap: 10px;
+  padding: 14px;
+}
+.sc-track { display: flex; flex-direction: column; gap: 6px; }
+.sc-track-head { display: flex; justify-content: space-between; font-family: var(--display); font-size: 17px; }
+.sc-slots { display: flex; gap: 5px; }
+.sc-slot {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 44px;
+  border-radius: 8px;
+  border: 2px dashed #C2A06C;
+  background: rgba(255, 255, 255, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.sc-slot em { font-style: normal; font-family: var(--display); color: #C2A06C; font-size: 16px; }
+.sc-slot.danger { background: rgba(179, 38, 30, 0.08); }
+.sc-slot.on { border-style: solid; border-color: transparent; }
+.sc-slot.on.peace { background: #DCE8FB; }
+.sc-slot.on.society { background: #F6D6D2; }
+.sc-mark { position: absolute; right: -4px; bottom: -6px; font-style: normal; font-size: 13px; line-height: 1; }
+.sc-mark.win {
+  font-family: var(--display);
+  font-size: 11px;
+  background: var(--sc-night);
+  color: var(--sc-candle);
+  border-radius: 6px;
+  padding: 2px 3px;
+}
+.sc-seal {
+  display: block;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.25), inset 0 -3px 0 rgba(0, 0, 0, 0.2), inset 0 2px 0 rgba(255, 255, 255, 0.25);
+}
+.sc-seal.peace { background: radial-gradient(circle at 35% 35%, #6FA2F2, var(--sc-blue) 60%, #1F4FA0); }
+.sc-seal.society { background: radial-gradient(circle at 35% 35%, #E2574D, var(--sc-red) 60%, #7A140E); }
+.sc-warn { margin: 0; font-size: 12px; font-weight: 700; color: #8A6A44; word-break: keep-all; }
+.sc-warn.hot { color: var(--sc-red); }
+.sc-alert { text-align: center; font-size: 14px; }
+.sc-meta { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: #8A6A44; flex-wrap: wrap; }
+.sc-fails { display: inline-flex; align-items: center; gap: 4px; }
+.sc-fails i { width: 12px; height: 12px; border-radius: 50%; border: 2px solid #A88456; }
+.sc-fails i.on { background: var(--sc-red); border-color: var(--sc-red); }
+
+/* 찬성·반대 */
+.sc-vote-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.sc-vote {
+  border: 3px solid transparent;
+  border-radius: var(--radius);
+  padding: 22px 8px;
+  font-family: var(--display);
+  font-size: 26px;
+  cursor: pointer;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.sc-vote.yes.on { border-color: var(--good); background: #DDF3E5; }
+.sc-vote.no.on { border-color: var(--bad); background: #FBE1E1; }
+.sc-vote:active { transform: scale(0.97); }
+
+/* 법안 카드 고르기 */
+.sc-handcard { background: var(--sc-night); color: #F6E7CF; }
+.sc-handcard .label, .sc-handcard .hint { color: rgba(246, 231, 207, 0.75); }
+.sc-hand { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.sc-hand.n2 { grid-template-columns: repeat(2, minmax(0, 120px)); justify-content: center; }
+.sc-card {
+  position: relative;
+  border: 3px solid transparent;
+  border-radius: 12px;
+  aspect-ratio: 3 / 4;
+  background: linear-gradient(170deg, var(--sc-parch), var(--sc-parch-2));
+  color: var(--sc-parch-ink);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-family: var(--display);
+  font-size: 17px;
+  cursor: pointer;
+  padding: 6px;
+  word-break: keep-all;
+}
+.sc-card .sc-seal { width: 40px; height: 40px; }
+.sc-card.peace span { color: var(--sc-blue); }
+.sc-card.society span { color: var(--sc-red); }
+.sc-card.on { border-color: var(--sc-candle); transform: translateY(-4px) rotate(-3deg); opacity: 0.7; }
+.sc-card em {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  font-style: normal;
+  font-size: 12px;
+  background: var(--sc-night);
+  color: var(--sc-candle);
+  border-radius: 6px;
+  padding: 1px 6px;
+}
+
+.sc-wait .big-text { font-size: 24px; }
+
+/* 지난 투표 공개 */
+.sc-vote-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.sc-vote-chip { display: inline-flex; align-items: center; gap: 4px; }
+.sc-vote-chip b { font-size: 13px; padding: 2px 8px; border-radius: 999px; background: #EEE6DC; color: var(--muted); }
+.sc-vote-chip.yes b { background: #DDF3E5; color: #1E8449; }
+.sc-vote-chip.no b { background: #FBE1E1; color: var(--bad); }
+.sc-pass { color: var(--good); }
+.sc-fail { color: var(--bad); }
+
+.sc-win.citizens { background: var(--sc-blue); }
+.sc-win.society { background: var(--sc-red); }
+
+body.screen .sc-stage { grid-template-columns: repeat(var(--n), minmax(0, 1fr)); }
+body.screen .sc-seat { max-width: 110px; }
+body.screen .sc-name { font-size: 22px; }
+body.screen .sc-badge { font-size: 36px; }
+body.screen .sc-legend { font-size: 18px; }
+body.screen .sc-track-head { font-size: 28px; }
+body.screen .sc-slot { height: 80px; }
+body.screen .sc-seal { width: 48px; height: 48px; }
+body.screen .sc-warn, body.screen .sc-meta { font-size: 20px; }
+body.screen .sc-news { font-size: 22px; }
+
 /* ---------- big screen (TV / 노트북) */
 
 body.screen .page { max-width: 1100px; padding: 32px 40px; gap: 20px; }
