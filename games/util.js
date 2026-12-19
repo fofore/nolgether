@@ -65,6 +65,14 @@ function topOf(counts) {
   return Object.keys(counts).filter(id => counts[id] === max);
 }
 
+// 방장이 직접 쓰는 벌칙 글(이미지 게임, 눈치 게임). 보이지 않는 글자(줄바꿈·제어 문자·방향 바꾸기 문자)는 빼고 20글자까지.
+const PENALTY_MAX = 20;
+function cleanPenaltyText(raw) {
+  if (typeof raw !== 'string') return '';
+  const text = raw.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, '').trim();
+  return [...text].slice(0, PENALTY_MAX).join('').trim();
+}
+
 const CHOSUNG = ['ㄱ', 'ㄲ', 'ㄴ', 'ㄷ', 'ㄸ', 'ㄹ', 'ㅁ', 'ㅂ', 'ㅃ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅉ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ'];
 
 // 한글 음절을 초성으로 바꾼다. 한글이 아닌 글자는 그대로 둔다.
@@ -75,4 +83,4 @@ function chosungOf(text) {
   }).join('');
 }
 
-module.exports = { shuffle, pick, oneOf, normalizeAnswer, pairLabel, setPhase, ranking, topOf, chosungOf };
+module.exports = { shuffle, pick, oneOf, normalizeAnswer, pairLabel, setPhase, ranking, topOf, chosungOf, cleanPenaltyText };

@@ -620,6 +620,157 @@ body.screen .img-banner.many { font-size: 44px; }
 .setting-text .hint { margin: 0; }
 .picked-penalty { margin-top: 6px; font-weight: 700; font-size: 15px; color: var(--primary); word-break: keep-all; overflow-wrap: anywhere; }
 
+/* ---------- 눈치 게임 */
+
+/* 무대: 의자에 앉은 젤리빈 캐릭터 한 줄 (10명까지, 사람이 많으면 작아짐) */
+.nc-stage-card { padding: 10px 8px 8px; }
+.nc-stage { display: flex; justify-content: center; align-items: flex-end; gap: 2px; }
+.nc-seat {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 68px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  container-type: inline-size;
+}
+.nc-seat svg { display: block; width: 100%; height: auto; overflow: visible; }
+.nc-chair rect { fill: #B88A5E; }
+.nc-chair rect.top { fill: #D7A979; }
+.nc-name {
+  max-width: 100%;
+  font-size: clamp(10px, 21cqw, 14px);
+  font-weight: 700;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nc-seat.me .nc-name { color: var(--primary); }
+.nc-badge {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1;
+  width: 44cqw;
+  min-width: 16px;
+  max-width: 28px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--ink);
+  color: #fff;
+  font-family: var(--display);
+  font-size: clamp(10px, 26cqw, 17px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+.nc-badge.pending { background: var(--muted); }
+.nc-burst { position: absolute; top: 0; left: 50%; transform: translateX(-50%); font-size: clamp(14px, 40cqw, 30px); line-height: 1; z-index: 1; }
+
+.nc-bean { transform-box: fill-box; transform-origin: 50% 100%; }
+.nc-sweat { transform-box: fill-box; transform-origin: 50% 50%; }
+.pose-stand .nc-bean, .pose-crash .nc-bean { transform: translateY(-18px); }
+.pose-false .nc-bean { transform: translate(-14px, 4px) rotate(80deg); }
+.pose-away { opacity: 0.35; }
+.nc-stage.idle .pose-sit .nc-bean { animation: nc-bob 0.9s ease-in-out infinite alternate; }
+/* 모습이 막 바뀐 캐릭터만 한 번 움직인다. --t 는 다시 그렸을 때 이어서 재생하려는 음수 시간 */
+.nc-seat.anim.pose-stand .nc-bean { animation: nc-jump 0.5s ease-out var(--t, 0ms) both; }
+.nc-seat.anim.pose-crash .nc-bean { animation: nc-bump 0.6s ease-out var(--t, 0ms) both; }
+.nc-seat.anim.pose-crash .nc-burst { animation: nc-burst 0.6s ease-out var(--t, 0ms) both; }
+.nc-seat.anim.pose-false .nc-bean { animation: nc-tip 0.6s ease-in var(--t, 0ms) both; }
+.nc-seat.anim.pose-last .nc-sweat { animation: nc-sweat 0.5s ease-out var(--t, 0ms) both; }
+.nc-seat.anim .nc-badge { animation: nc-badge 0.4s ease-out var(--t, 0ms) both; }
+@keyframes nc-bob { to { transform: translateY(-1.5px); } }
+@keyframes nc-jump {
+  0% { transform: translateY(0); }
+  45% { transform: translateY(-28px); }
+  75% { transform: translateY(-15px); }
+  100% { transform: translateY(-18px); }
+}
+@keyframes nc-bump {
+  0% { transform: translate(0, 0); }
+  35% { transform: translate(0, -22px); }
+  55% { transform: translate(calc(var(--dir) * 9px), -18px); }
+  68% { transform: translate(calc(var(--dir) * -4px), -18px) rotate(calc(var(--dir) * -8deg)); }
+  84% { transform: translate(calc(var(--dir) * 2px), -18px) rotate(calc(var(--dir) * 5deg)); }
+  100% { transform: translate(0, -18px); }
+}
+@keyframes nc-burst {
+  0%, 45% { opacity: 0; transform: translateX(-50%) scale(0.2); }
+  70% { opacity: 1; transform: translateX(-50%) scale(1.4); }
+  100% { opacity: 1; transform: translateX(-50%) scale(1); }
+}
+@keyframes nc-tip {
+  0% { transform: translate(0, 0) rotate(0); }
+  35% { transform: translate(0, -24px) rotate(0); }
+  60% { transform: translate(-4px, -8px) rotate(25deg); }
+  100% { transform: translate(-14px, 4px) rotate(80deg); }
+}
+@keyframes nc-sweat {
+  0% { opacity: 0; transform: translateY(-6px) scale(0.4); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes nc-badge {
+  0% { transform: translateX(-50%) scale(0); }
+  70% { transform: translateX(-50%) scale(1.25); }
+  100% { transform: translateX(-50%) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nc-seat *, .nc-count { animation: none !important; }
+}
+
+/* 카운트다운 숫자와 큰 [일어나기] 버튼 */
+.nc-count { text-align: center; font-family: var(--display); font-size: 64px; line-height: 1; color: var(--ink); min-height: 64px; }
+.nc-count.go { color: var(--primary); }
+.nc-count.pop { animation: nc-pop 0.35s ease-out; }
+@keyframes nc-pop { from { transform: scale(1.6); opacity: 0.3; } }
+.nc-btn-wrap { display: flex; justify-content: center; }
+.nc-btn {
+  width: min(64vw, 240px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 0;
+  background: var(--primary);
+  color: #fff;
+  font-family: var(--display);
+  font-size: 38px;
+  box-shadow: 0 8px 0 #D9532A, 0 14px 30px rgba(255, 107, 61, 0.35);
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  transition: transform 0.05s;
+}
+.nc-btn:active { transform: translateY(6px); box-shadow: 0 2px 0 #D9532A, 0 6px 16px rgba(255, 107, 61, 0.3); }
+.nc-btn.done { cursor: default; transform: translateY(6px); box-shadow: 0 2px 0 rgba(43, 33, 24, 0.15); }
+.nc-btn.done b { font-weight: 400; font-size: 72px; line-height: 1; }
+.nc-btn.done small { font-family: system-ui, sans-serif; font-size: 15px; font-weight: 700; }
+.nc-btn.wait { background: var(--ink); }
+.nc-btn.safe { background: var(--good); }
+.nc-btn.bad { background: var(--bad); }
+.nc-hint { text-align: center; }
+.nc-order .pos { width: auto; min-width: 36px; font-size: 18px; }
+.nc-order li.bad .pts { color: var(--bad); }
+.nc-order li.pending { opacity: 0.6; }
+.nc-order .who .dot + .dot { margin-left: -12px; box-shadow: 0 0 0 2px #fff; }
+body.screen .nc-seat { max-width: 130px; }
+body.screen .nc-stage { gap: 12px; }
+body.screen .nc-name { font-size: 22px; }
+body.screen .nc-badge { max-width: 44px; font-size: 26px; }
+body.screen .nc-burst { font-size: 44px; }
+body.screen .nc-count { font-size: 140px; min-height: 140px; }
+
 /* ---------- 선택지형 (우리 얼마나 알까) */
 
 .option-list { display: flex; flex-direction: column; gap: 8px; }

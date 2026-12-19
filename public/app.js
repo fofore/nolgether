@@ -195,13 +195,14 @@
     return raw;
   }
 
-  // 이미지 게임 벌칙 글. 입력 중에는 ui.values 에만 두고(다시 그려도 글자·커서 유지),
+  // 벌칙 글(이미지 게임, 눈치 게임). 입력 중에는 ui.values 에만 두고(다시 그려도 글자·커서 유지),
   // 다 쓰면(blur·엔터·게임 시작) 서버에 보낸다. 서버가 다듬은 값이 대기실 모두에게 간다.
   const PENALTY_INPUT = 'img-penalty';
+  const PENALTY_GAMES = ['image', 'nunchi'];
   let savingPenalty = null;
   async function savePenaltyText() {
     const text = ui.values[PENALTY_INPUT];
-    if (text === undefined || !state || state.game || state.gameKey !== 'image' || !isHost()) return null;
+    if (text === undefined || !state || state.game || !PENALTY_GAMES.includes(state.gameKey) || !isHost()) return null;
     if (text.trim() === (state.settings.penaltyText || '')) return null;
     if (savingPenalty) await savingPenalty; // 같은 글을 두 번 보내지 않게
     if (text.trim() === (state.settings.penaltyText || '')) return null;
@@ -382,7 +383,7 @@
     if (e.target.id) ui.values[e.target.id] = e.target.value;
   });
 
-  // 이미지 게임 벌칙 글: 글자마다 보내지 않고, 다 쓰고 나갈 때(blur) 한 번 보낸다.
+  // 벌칙 글: 글자마다 보내지 않고, 다 쓰고 나갈 때(blur) 한 번 보낸다.
   root.addEventListener('change', e => {
     if (e.target.id === PENALTY_INPUT) savePenaltyText();
   });
@@ -397,6 +398,29 @@
   window.addEventListener('pointerup', () => ui.holding && setHolding(false));
   window.addEventListener('pointercancel', () => ui.holding && setHolding(false));
   root.addEventListener('contextmenu', e => { if (e.target.closest('[data-hold]')) e.preventDefault(); });
+
+  // 눈치 게임 [일어나기]: click(손을 뗄 때)까지 기다리지 않고 손가락이 닿는 순간(pointerdown) 보낸다.
+  // 서버 확인 전에 내 버튼·캐릭터를 바로 일어난 모습으로 바꾼다. 키보드(Enter·Space)는 click으로 들어온다.
+  function nunchiPress() {
+    const g = state && state.game;
+    if (!g || g.key !== 'nunchi' || (g.phase !== 'count' && g.phase !== 'go') || !g.me || !g.me.inRound) return;
+    const key = nunchiKey(g);
+    if (ui.ncSent === key) return;
+    ui.ncSent = key;
+    render();
+    request('game:action', { type: 'press' }).then(res => {
+      if (!res.ok && ui.ncSent === key) {
+        ui.ncSent = null;
+        render();
+      }
+    });
+  }
+  root.addEventListener('pointerdown', e => {
+    if (e.button > 0 || !e.target.closest('[data-nunchi]')) return;
+    e.preventDefault();
+    nunchiPress();
+  });
+  root.addEventListener('click', e => { if (e.target.closest('[data-nunchi]')) nunchiPress(); });
 
   // ------------------------------------------------------------ socket
 
@@ -466,6 +490,7 @@
       }
     }
     tick();
+    tickCount();
     renderDock();
     // 대기실의 [게임 시작] 버튼이 화면 아래에 붙어 있으면 알림(toast)을 그 위로 올린다.
     document.body.classList.toggle('has-startbar', Boolean(root.querySelector('.start-bar')));
@@ -536,6 +561,20 @@
     }
   }
   setInterval(tick, 250);
+
+  // 눈치 게임 카운트다운 숫자 3 → 2 → 1. 서버가 정한 시작 시각(goAt)까지 남은 시간으로 계산한다.
+  function tickCount() {
+    const el = root.querySelector('[data-go-at]');
+    if (!el) return;
+    const left = Number(el.dataset.goAt) - (Date.now() + clockOffset);
+    const n = String(Math.min(3, Math.max(1, Math.ceil(left / Number(el.dataset.step)))));
+    if (el.textContent === n) return;
+    el.textContent = n;
+    el.classList.remove('pop');
+    void el.offsetWidth; // 같은 애니메이션을 다시 재생하기 위해 스타일을 다시 계산시킨다
+    el.classList.add('pop');
+  }
+  setInterval(tickCount, 50);
 
   function confirmDialog() {
     if (!ui.confirm) return '';
@@ -674,7 +713,7 @@
     // 참가자: 방장이 고른 게임, 참가자, 기다리는 중. 게임 목록은 보여주지 않는다.
     if (!isHost()) {
       const s = state.settings || {};
-      const penaltyNote = state.gameKey === 'image' && s.penalty === 'set'
+      const penaltyNote = PENALTY_GAMES.includes(state.gameKey) && s.penalty === 'set'
         ? `<div class="picked-penalty">🍺 벌칙: ${s.penaltyText ? esc(s.penaltyText) : '있음'}</div>`
         : '';
       return `
@@ -773,6 +812,15 @@
       </div>`;
   }
 
+  // 벌칙 [정하기]/[없음] + 정하기면 방장이 쓰는 벌칙 글 (이미지 게임, 눈치 게임)
+  function penaltySetting(s, enabled, noneHint) {
+    return chips('penalty', '벌칙', [['set', '정하기'], ['none', '없음']], s.penalty, enabled, s.penalty === 'set' ? '' : noneHint) + (s.penalty === 'set' ? `
+      <form class="setting-text" data-act="penalty-text">
+        <input id="${PENALTY_INPUT}" maxlength="20" placeholder="예) 원샷, 노래 한 곡" value="${esc(s.penaltyText)}" autocomplete="off" enterkeyhint="done" aria-label="벌칙" ${enabled ? '' : 'disabled'}>
+        <p class="hint">비우면 그냥 "벌칙!"이에요.</p>
+      </form>` : '');
+  }
+
   function settingsBlock(key, s, enabled) {
     if (key === 'whoami') {
       return [
@@ -826,12 +874,13 @@
       return [
         chips('rounds', '질문 수', [[5, '5개'], [10, '10개'], [15, '15개']], s.rounds, enabled),
         chips('spice', '맛', [['mild', '순한맛'], ['spicy', '매운맛']], s.spice, enabled, s.spice === 'spicy' ? '연애·술·흑역사·돈 질문이 나와요.' : '성격·습관 같은 가벼운 질문이 나와요.'),
-        chips('penalty', '벌칙', [['set', '정하기'], ['none', '없음']], s.penalty, enabled, s.penalty === 'set' ? '' : '많이 뽑힌 횟수만 세요.'),
-        s.penalty === 'set' ? `
-      <form class="setting-text" data-act="penalty-text">
-        <input id="${PENALTY_INPUT}" maxlength="20" placeholder="예) 원샷, 노래 한 곡" value="${esc(s.penaltyText)}" autocomplete="off" enterkeyhint="done" aria-label="벌칙" ${enabled ? '' : 'disabled'}>
-        <p class="hint">비우면 그냥 "벌칙!"이에요.</p>
-      </form>` : '',
+        penaltySetting(s, enabled, '많이 뽑힌 횟수만 세요.'),
+      ].join('');
+    }
+    if (key === 'nunchi') {
+      return [
+        chips('rounds', '판 수', [[5, '5판'], [10, '10판'], [15, '15판']], s.rounds, enabled),
+        penaltySetting(s, enabled, '많이 걸린 횟수만 세요.'),
       ].join('');
     }
     if (key === 'mafia') {
@@ -875,7 +924,7 @@
   function gamePage() {
     const g = state.game;
     const info = state.catalog.games.find(x => x.key === g.key);
-    const pages = { liar: liarPage, mafia: mafiaPage, majority: majorityPage, image: imagePage, ghost: ghostPage, balance: balancePage, chosung: chosungPage, telepathy: telepathyPage, weknow: weknowPage, whoami: whoamiPage };
+    const pages = { liar: liarPage, mafia: mafiaPage, majority: majorityPage, image: imagePage, nunchi: nunchiPage, ghost: ghostPage, balance: balancePage, chosung: chosungPage, telepathy: telepathyPage, weknow: weknowPage, whoami: whoamiPage };
     const body = pages[g.key](g);
     const screen = route.view === 'screen';
     return `
@@ -1394,6 +1443,194 @@
       </section>
       ${g.penalties.some(r => r.count) ? `<section class="card"><div class="label">${penalty ? '지금까지 벌칙' : '지금까지 많이 뽑힌 순'}</div>${imagePenalties(g, g.penalties.filter(r => r.count))}</section>` : ''}
       ${isHost() ? `<button class="btn primary big" ${gameAct('next')}>${g.last ? '최종 결과 보기' : '다음 질문'}</button>` : waitingHost()}`;
+  }
+
+  // ------------------------------------------------------------ nunchi
+
+  const nunchiKey = g => `${g.index}:${g.goAt}`;
+  const ncNames = ids => ids.map(id => esc(person(id).name)).join('·');
+  // 벌칙 모드(g.penalty 가 글자, 비어 있어도)면 벌칙 말투, 없음(null)이면 "걸림" 말투. 이미지 게임과 같다.
+  const ncHasPenalty = g => typeof g.penalty === 'string';
+  const ncCount = (g, n) => (ncHasPenalty(g) ? `🍺 벌칙 ${n}번` : `${n}번 걸림`);
+
+  // 캐릭터 모습: sit(앉음) stand(일어남) crash(동시) last(꼴찌) false(부정 출발) away(자리 비움)
+  function ncPoses(g) {
+    const poses = {};
+    const badges = {};
+    for (const id of g.players) poses[id] = 'sit';
+    for (const o of g.order) {
+      for (const id of o.ids) {
+        poses[id] = o.crash ? 'crash' : 'stand';
+        badges[id] = { n: o.n, pending: o.pending && !o.crash };
+      }
+    }
+    for (const id of g.falseStarts) poses[id] = 'false';
+    for (const id of g.last) poses[id] = 'last';
+    for (const id of g.away) poses[id] = 'away';
+    // 내가 방금 누름: 서버 확인 전에 바로 일어난다.
+    const me = meId();
+    if (me && poses[me] === 'sit' && ui.ncSent === nunchiKey(g) && g.phase !== 'reveal') {
+      poses[me] = 'stand';
+      badges[me] = { n: null, pending: true };
+    }
+    return { poses, badges };
+  }
+
+  // 다시 그려도(innerHTML) 애니메이션이 처음부터 다시 돌지 않도록, 모습이 바뀐 시각을 기억해 두고
+  // 그 뒤 다시 그릴 때는 지난 시간만큼 앞으로 당겨서(음수 delay) 이어서 재생한다.
+  const ncSeen = { key: null, at: {} };
+  function ncAnim(g, id, pose) {
+    const key = nunchiKey(g);
+    if (ncSeen.key !== key) {
+      ncSeen.key = key;
+      ncSeen.at = {};
+    }
+    const now = Date.now();
+    const prev = ncSeen.at[id];
+    // 처음 본 모습(새로 고침 등)은 애니메이션 없이 그 모습으로 바로 보여준다.
+    if (!prev) ncSeen.at[id] = { pose, at: 0 };
+    else if (prev.pose !== pose) ncSeen.at[id] = { pose, at: now };
+    const at = ncSeen.at[id].at;
+    const elapsed = now - at;
+    return at && elapsed < 900 ? { cls: 'anim', style: `--t:-${elapsed}ms;` } : { cls: '', style: '' };
+  }
+
+  function ncFace(pose) {
+    const ink = '#2B2118';
+    const eyes = (y = 44) => `<circle cx="25" cy="${y}" r="3.3" fill="${ink}"/><circle cx="39" cy="${y}" r="3.3" fill="${ink}"/>`;
+    const xEye = (x, y) => `<path d="M${x - 3} ${y - 3}l6 6M${x + 3} ${y - 3}l-6 6" stroke="${ink}" stroke-width="2.2" stroke-linecap="round"/>`;
+    const sadBrows = `<path d="M21 39l6-3M43 39l-6-3" stroke="${ink}" stroke-width="2" stroke-linecap="round"/>`;
+    const frown = `<path d="M27 58q5-5 10 0" stroke="${ink}" stroke-width="2.2" fill="none" stroke-linecap="round"/>`;
+    switch (pose) {
+      case 'stand':
+        return `${eyes()}<path d="M26 52q6 8 12 0z" fill="${ink}"/>`;
+      case 'crash':
+        return `${xEye(25, 44)}${xEye(39, 44)}<path d="M25 56q3.5-3 7 0t7 0" stroke="${ink}" stroke-width="2.2" fill="none" stroke-linecap="round"/>`;
+      case 'last':
+        return `${eyes(45)}${sadBrows}${frown}<path class="nc-sweat" d="M49 30q5 7 0 10q-5-3 0-10z" fill="#6EC1F0" stroke="#fff" stroke-width="1"/>`;
+      case 'false':
+        return `${eyes(45)}${sadBrows}${frown}`;
+      case 'away':
+        return `<path d="M22 45h6M36 45h6" stroke="${ink}" stroke-width="2.2" stroke-linecap="round"/><path d="M29 55h6" stroke="${ink}" stroke-width="2" stroke-linecap="round"/>`;
+      default:
+        return `${eyes()}<path d="M28 53q4 4 8 0" stroke="${ink}" stroke-width="2.2" fill="none" stroke-linecap="round"/>`;
+    }
+  }
+
+  // 위쪽 무대: 참가자마다 의자에 앉은 젤리빈 캐릭터 (한 줄, 10명까지)
+  function ncStage(g) {
+    const { poses, badges } = ncPoses(g);
+    const seatOf = Object.fromEntries(g.players.map((id, i) => [id, i]));
+    // 동시에 누른 사람끼리는 서로 쪽으로 머리를 부딪친다.
+    const dir = {};
+    for (const o of g.order.filter(x => x.crash)) {
+      const mid = o.ids.reduce((sum, id) => sum + seatOf[id], 0) / o.ids.length;
+      for (const id of o.ids) dir[id] = Math.sign(mid - seatOf[id]);
+    }
+    const seats = g.players.map(id => {
+      const p = person(id);
+      const pose = poses[id];
+      const anim = ncAnim(g, id, pose);
+      const badge = badges[id];
+      const badgeHtml = badge && pose === 'stand'
+        ? `<span class="nc-badge ${badge.pending ? 'pending' : ''}">${badge.n || '!'}</span>`
+        : '';
+      return `<div class="nc-seat pose-${pose} ${anim.cls} ${id === meId() ? 'me' : ''}" style="--c:${esc(p.color)};--dir:${dir[id] || 0};${anim.style}">
+        ${badgeHtml}${pose === 'crash' ? '<span class="nc-burst">💥</span>' : ''}
+        <svg viewBox="0 -26 64 122" aria-hidden="true">
+          <g class="nc-chair"><rect x="14" y="76" width="5" height="19" rx="2"/><rect x="45" y="76" width="5" height="19" rx="2"/><rect x="10" y="71" width="44" height="7" rx="3.5" class="top"/></g>
+          <g class="nc-bean">
+            <rect x="12" y="24" width="40" height="50" rx="20" fill="${esc(p.color)}"/>
+            <ellipse cx="22" cy="34" rx="5" ry="7" fill="#fff" opacity=".35"/>
+            <circle cx="19" cy="51" r="3.2" fill="#fff" opacity=".25"/><circle cx="45" cy="51" r="3.2" fill="#fff" opacity=".25"/>
+            ${ncFace(pose)}
+          </g>
+        </svg>
+        <span class="nc-name">${esc(p.name)}</span>
+      </div>`;
+    }).join('');
+    return `<section class="card nc-stage-card"><div class="nc-stage ${g.phase === 'count' ? 'idle' : ''}">${seats}</div></section>`;
+  }
+
+  // "1 가람 / 2 현우 / 3 💥 민수·지은 동시! / 꼴찌 수진 / 🚫 부정 출발"
+  function ncOrder(g) {
+    const who = ids => `<span class="who">${ids.map(id => `<span class="dot" style="background:${esc(person(id).color)}"></span>`).join('')}<span>${ncNames(ids)}</span></span>`;
+    const rows = g.order.map(o => `<li class="${o.crash ? 'bad' : ''} ${o.pending ? 'pending' : ''}"><span class="pos">${o.n}</span>${o.crash ? '<span>💥</span>' : ''}${who(o.ids)}<span class="pts">${o.crash ? '동시!' : o.pending ? '…' : ''}</span></li>`);
+    if (g.last.length) rows.push(`<li class="bad"><span class="pos">꼴찌</span>${who(g.last)}<span class="pts">😓</span></li>`);
+    if (g.falseStarts.length) rows.push(`<li class="bad"><span class="pos">🚫</span>${who(g.falseStarts)}<span class="pts">부정 출발</span></li>`);
+    if (!rows.length) return '';
+    return `<section class="card"><div class="label">일어난 순서</div><ol class="rank-list nc-order">${rows.join('')}</ol>
+      ${g.away.length ? `<p class="hint">자리 비움: ${ncNames(g.away)}</p>` : ''}</section>`;
+  }
+
+  function ncTally(g, rows) {
+    return `<ol class="rank-list">${rows.map(row => {
+      const p = person(row.id);
+      const zero = ncHasPenalty(g) ? '벌칙 없음' : '안 걸림';
+      return `<li><span class="pos">${row.count ? row.rank : '-'}</span><span class="who"><span class="dot" style="background:${esc(p.color)}"></span><span>${esc(p.name)}</span></span><span class="pts">${row.count ? ncCount(g, row.count) : zero}</span></li>`;
+    }).join('')}</ol>`;
+  }
+
+  // 큰 [일어나기] 버튼, 누른 뒤에는 같은 자리에 내 결과
+  function ncButton(g) {
+    const me = g.me;
+    if (!me) return '';
+    if (!me.inRound) return '<section class="card center"><p class="big-text">이번 판은 구경해요</p></section>';
+    const done = (big, small, cls) => `<div class="nc-btn done ${cls}" role="status"><b>${big}</b><small>${small}</small></div>`;
+    let body;
+    if (me.caught === 'falseStart') body = done('🚫', '부정 출발! 걸렸어요', 'bad');
+    else if (me.caught === 'crash') body = done('💥', '동시! 걸렸어요', 'bad');
+    else if (me.number && me.pending) body = done(me.number, '동시인지 보는 중…', 'wait');
+    else if (me.number) body = done(me.number, '성공! 살았어요', 'safe');
+    else if (ui.ncSent === nunchiKey(g)) body = done('!', '일어나는 중…', 'wait');
+    else body = '<button type="button" class="nc-btn" data-nunchi>일어나기</button>';
+    return `<div class="nc-btn-wrap">${body}</div>`;
+  }
+
+  function nunchiPage(g) {
+    const penalty = ncHasPenalty(g);
+    if (g.phase === 'final') {
+      const top = g.tally.find(r => r.count);
+      const king = g.kings.length
+        ? `<div class="banner">👑 오늘의 눈치 꽝<small>${nims(g.kings)} · ${penalty ? `벌칙 ${top.count}번` : `${top.count}번 걸림`}</small></div>`
+        : `<div class="banner blue">오늘은 눈치 꽝이 없어요<small>${penalty ? '아무도 벌칙을 받지 않았어요' : '아무도 안 걸렸어요'}</small></div>`;
+      const tally = `<section class="card"><div class="label">${penalty ? '벌칙 횟수 (많을수록 눈치 꽝)' : '많이 걸린 순'}</div>${ncTally(g, g.tally)}</section>`;
+      return finalBlock(g, '눈치 게임 한 번 더', king + tally);
+    }
+    const head = `<div class="phase-head"><div class="step">${g.index + 1}/${g.total}판${g.phase === 'go' && g.deadline ? ` · ⏱ <span data-deadline="${g.deadline}"></span>` : ''}</div></div>`;
+
+    if (g.phase === 'count' || g.phase === 'go') {
+      const count = g.phase === 'count'
+        ? `<div class="nc-count" data-go-at="${g.goAt}" data-step="${g.stepMs}">${Math.min(3, Math.max(1, Math.ceil((g.goAt - Date.now() - clockOffset) / g.stepMs)))}</div>`
+        : '<div class="nc-count go">시작!</div>';
+      const hint = g.phase === 'count'
+        ? '시작! 전에 누르면 부정 출발이에요'
+        : '0.5초 안에 같이 누르면 동시! 끝까지 남으면 꼴찌';
+      return `
+        ${head}
+        ${ncStage(g)}
+        ${count}
+        ${ncButton(g)}
+        <p class="hint nc-hint">${hint}</p>
+        ${ncOrder(g)}`;
+    }
+
+    // 판 결과
+    let banner;
+    if (!g.caught.length) {
+      banner = '<div class="banner blue">아무도 안 걸렸어요</div>';
+    } else if (penalty) {
+      banner = `<div class="banner img-banner">${g.penalty ? `🍺 벌칙: ${esc(g.penalty)}` : '🍺 벌칙!'}<small>${ncNames(g.caught)}</small></div>`;
+    } else {
+      banner = `<div class="banner img-banner">걸린 사람<small>${ncNames(g.caught)}</small></div>`;
+    }
+    return `
+      ${head}
+      ${ncStage(g)}
+      ${banner}
+      ${ncOrder(g)}
+      ${g.tally.some(r => r.count) ? `<section class="card"><div class="label">${penalty ? '지금까지 벌칙' : '지금까지 많이 걸린 순'}</div>${ncTally(g, g.tally.filter(r => r.count))}</section>` : ''}
+      ${isHost() ? `<button class="btn primary big" ${gameAct('next')}>${g.lastRound ? '최종 결과 보기' : '다음 판'}</button>` : waitingHost()}`;
   }
 
   // ------------------------------------------------------------ mafia

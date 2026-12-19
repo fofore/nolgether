@@ -1,6 +1,6 @@
 'use strict';
 
-const { shuffle, oneOf, setPhase, topOf } = require('./util');
+const { shuffle, oneOf, setPhase, topOf, cleanPenaltyText } = require('./util');
 const DATA = require('../data/image.json');
 
 const PICK_MS = 15000;
@@ -16,14 +16,6 @@ const info = {
 
 const catalog = {};
 const defaultSettings = { rounds: 10, spice: 'mild', penalty: 'none', penaltyText: '' };
-const PENALTY_MAX = 20;
-
-// 방장이 직접 쓰는 벌칙 글. 보이지 않는 글자(줄바꿈·제어 문자·방향 바꾸기 문자)는 빼고 20글자까지.
-function cleanPenaltyText(raw) {
-  if (typeof raw !== 'string') return '';
-  const text = raw.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, '').trim();
-  return [...text].slice(0, PENALTY_MAX).join('').trim();
-}
 
 function normalizeSettings(s) {
   return {

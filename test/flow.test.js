@@ -12,7 +12,7 @@ const URL = `http://localhost:${PORT}`;
 function startServer() {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
-      env: { ...process.env, PORT: String(PORT), PUBLIC_URL: URL, PRESENCE_GRACE_MS: '1500' },
+      env: { ...process.env, PORT: String(PORT), PUBLIC_URL: URL, PRESENCE_GRACE_MS: '1500', NUNCHI_COUNT_MS: '600', NUNCHI_LIMIT_MS: '2500' },
       stdio: ['ignore', 'pipe', 'inherit'],
     });
     child.stdout.on('data', d => { if (String(d).includes('서버 실행 중')) resolve(child); });
@@ -735,6 +735,127 @@ async function main() {
       console.log('✓ 이미지 게임: 동시 지목(비밀·바꾸기·셀프 가능), 공개 때 누가 누구를, 최다 득표·동점 모두·기권, 이미지왕, 벌칙 없음(기본)/정하기(글 다듬기·20글자)');
     } finally {
       imgs.forEach(p => p.socket.close());
+    }
+
+    // ---------------- 눈치 게임 (새 방, 4명). 테스트 서버는 카운트다운 0.6초, 제한 시간 2.5초. 동시 판정 0.5초는 그대로.
+    const ncs = ['가온', '누리', '다솜', '라온'].map(client);
+    try {
+      await Promise.all(ncs.map(p => p.ready));
+      const [na, nb, nc, nd] = ncs;
+      const nroom = await na.call('room:create', { name: na.name, token: na.token });
+      for (const p of [nb, nc, nd]) assert.ok((await p.call('room:join', { code: nroom.code, name: p.name, token: p.token })).ok);
+      await na.until(s => s.players.length === 4, '4 players');
+      await na.call('lobby:select', { gameKey: 'nunchi' });
+      assert.deepEqual(na.state.settings, { rounds: 10, penalty: 'none', penaltyText: '' }, 'nunchi defaults: 10판, 벌칙 없음');
+      await na.call('lobby:settings', { settings: { rounds: 5 } });
+      assert.ok((await na.call('game:start')).ok, 'nunchi start');
+      const nid = p => p.state.me.id;
+      const press = p => p.call('game:action', { type: 'press' });
+      const ids = (...ps) => ps.map(nid).sort();
+      const atGo = i => na.until(s => s.game.index === i && s.game.phase === 'go', `nunchi go ${i + 1}`);
+      const atReveal = i => na.until(s => s.game.index === i && s.game.phase === 'reveal', `nunchi reveal ${i + 1}`);
+      const next = async i => {
+        assert.ok((await na.call('game:action', { type: 'next' })).ok);
+        await na.until(s => s.game.index === i && s.game.phase === 'count', `nunchi count ${i + 1}`);
+      };
+
+      // 1판: 라온 부정 출발, 가온 1번, 누리·다솜 동시(0.5초 안) → 누리·다솜·라온 걸림
+      const c1 = (await nd.until(s => s.game && s.game.phase === 'count', 'countdown')).game;
+      assert.deepEqual([...c1.players].sort(), ids(...ncs), 'everyone sits in round 1');
+      assert.strictEqual(c1.penalty, null, '벌칙 없음 → view 에 벌칙 글 없음');
+      const fs1 = await press(nd);
+      assert.ok(fs1.ok && fs1.result === 'falseStart', 'press during countdown = 부정 출발');
+      assert.ok(!(await press(nd)).ok, 'false starter cannot press again');
+      assert.equal((await nd.until(s => s.game.me.caught === 'falseStart', 'false start view')).game.falseStarts[0], nid(nd));
+      await atGo(0);
+      assert.equal((await press(na)).number, 1);
+      const pend = (await na.until(s => s.game.me.number === 1, 'pending 1')).game;
+      assert.ok(pend.me.pending && pend.order[0].pending, 'a press is pending until 0.5초 passes');
+      await na.until(s => s.game.me.number === 1 && !s.game.me.pending, 'safe 1');
+      await sleep(150);
+      assert.ok(!(await press(na)).ok, 'cannot press twice');
+      await Promise.all([press(nb), press(nc)]);
+      const r1 = (await atReveal(0)).game;
+      assert.deepEqual(r1.order.map(o => [o.n, [...o.ids].sort(), o.crash]), [[1, [nid(na)], false], [2, ids(nb, nc), true]], 'two presses within 0.5초 = 동시, share number 2');
+      assert.deepEqual(r1.falseStarts, [nid(nd)]);
+      assert.deepEqual(r1.last, [], 'collision used up everyone → no 꼴찌');
+      assert.deepEqual([...r1.caught].sort(), ids(nb, nc, nd), 'collision + false start caught');
+      assert.equal(nb.state.game.me.caught, 'crash');
+      assert.ok(!(await press(nd)).ok, 'no press after reveal');
+      assert.ok(!(await nb.call('game:action', { type: 'next' })).ok, 'only host goes next');
+
+      // 2판: 0.5초보다 넉넉히 떨어져 누름 → 1·2·3번 안전, 남은 라온 꼴찌
+      await next(1);
+      await atGo(1);
+      await press(na);
+      await sleep(700);
+      await press(nb);
+      await sleep(700);
+      await press(nc);
+      const r2 = (await atReveal(1)).game;
+      assert.deepEqual(r2.order.map(o => [o.n, o.ids, o.crash]), [[1, [nid(na)], false], [2, [nid(nb)], false], [3, [nid(nc)], false]], 'presses > 0.5초 apart = safe numbers');
+      assert.deepEqual(r2.last, [nid(nd)], 'last remaining = 꼴찌');
+      assert.deepEqual(r2.caught, [nid(nd)]);
+
+      // 3판: 0.3초 간격으로 이어 누름 → 한 묶음(동시 3명), 라온 꼴찌
+      await next(2);
+      await atGo(2);
+      await press(na);
+      await sleep(300);
+      await press(nb);
+      await sleep(300);
+      await press(nc);
+      const r3 = (await atReveal(2)).game;
+      assert.equal(r3.order.length, 1, 'chain within 0.5초 grows one group');
+      assert.deepEqual([...r3.order[0].ids].sort(), ids(na, nb, nc));
+      assert.deepEqual(r3.last, [nid(nd)]);
+
+      // 4판: 아무도 안 누름 → 제한 시간에 모두 꼴찌
+      await next(3);
+      await atGo(3);
+      const r4 = (await atReveal(3)).game;
+      assert.deepEqual([...r4.last].sort(), ids(...ncs), 'time limit: everyone left is 꼴찌');
+
+      // 5판: 라온 연결 끊김 → 기다리다가 빠짐(꼴찌 아님), 다솜이 꼴찌
+      await next(4);
+      await atGo(4);
+      const ndId = nid(nd);
+      nd.socket.close();
+      await press(na);
+      await sleep(700);
+      await press(nb);
+      const r5 = (await atReveal(4)).game;
+      assert.deepEqual(r5.last, [nid(nc)], 'disconnected player does not block the round');
+      assert.deepEqual(r5.away, [ndId], 'disconnected player shown as away, not caught');
+      assert.ok(r5.lastRound);
+      await na.call('game:action', { type: 'next' });
+      const nf = (await na.until(phase('final'), 'nunchi final')).game;
+      assert.deepEqual([...nf.kings].sort(), [nid(nc), ndId].sort(), 'most caught = 눈치 꽝 (tie = both)');
+      assert.deepEqual(nf.tally.map(r => [r.id, r.count]).slice(0, 2).map(r => r[1]), [4, 4]);
+      assert.equal(nf.tally.find(r => r.id === nid(na)).count, 2);
+      assert.equal(nf.tally.find(r => r.id === nid(nb)).count, 3);
+      assert.strictEqual(nf.penalty, null);
+      assert.equal(nf.ranking, undefined, 'no points ranking');
+
+      // 벌칙 정하기: 이미지 게임과 같은 글 다듬기, view 에 벌칙 글
+      assert.ok((await na.call('game:end')).ok);
+      await nb.until(s => !s.game, 'nunchi lobby');
+      await na.call('lobby:settings', { settings: { penalty: 'set', penaltyText: '  원샷\n ' } });
+      assert.equal((await nb.until(s => s.settings.penalty === 'set', 'guest sees 벌칙')).settings.penaltyText, '원샷');
+      assert.ok((await na.call('game:start')).ok, 'nunchi start (벌칙 정하기)');
+      const pc = (await nc.until(s => s.game && s.game.phase === 'count', 'count with 벌칙')).game;
+      assert.equal(pc.penalty, '원샷', 'view carries the penalty text');
+      // 나머지가 모두 부정 출발 → 혼자 남은 가온은 꼴찌가 아니라 1번으로 살아남음
+      const solo = pc.players.filter(id => id !== nid(na));
+      for (const p of [nb, nc, nd].filter(p => solo.includes(nid(p)))) assert.equal((await press(p)).result, 'falseStart');
+      const rs = (await na.until(s => s.game.phase === 'reveal', 'solo survivor reveal')).game;
+      assert.deepEqual(rs.last, [], 'everyone else false-started → survivor is not 꼴찌');
+      assert.deepEqual(rs.order.map(o => [o.n, o.ids, o.crash]), [[1, [nid(na)], false]], 'survivor counts as 1번');
+      assert.ok(!rs.caught.includes(nid(na)));
+      assert.ok((await na.call('game:end')).ok);
+      console.log('✓ 눈치 게임: 카운트다운 부정 출발, 0.5초 안 동시(이어지는 묶음), 떨어져 누르면 번호, 꼴찌·제한 시간, 끊긴 사람 빠짐, 눈치 꽝, 벌칙 없음/정하기');
+    } finally {
+      ncs.forEach(p => p.socket.close());
     }
 
     // ---------------- 유령 받아쓰기 (새 방, 3명: 유령 1 + 맞히는 사람 2)
