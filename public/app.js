@@ -195,6 +195,24 @@
     return raw;
   }
 
+  // 이미지 게임 벌칙 글. 입력 중에는 ui.values 에만 두고(다시 그려도 글자·커서 유지),
+  // 다 쓰면(blur·엔터·게임 시작) 서버에 보낸다. 서버가 다듬은 값이 대기실 모두에게 간다.
+  const PENALTY_INPUT = 'img-penalty';
+  let savingPenalty = null;
+  async function savePenaltyText() {
+    const text = ui.values[PENALTY_INPUT];
+    if (text === undefined || !state || state.game || state.gameKey !== 'image' || !isHost()) return null;
+    if (text.trim() === (state.settings.penaltyText || '')) return null;
+    if (savingPenalty) await savingPenalty; // 같은 글을 두 번 보내지 않게
+    if (text.trim() === (state.settings.penaltyText || '')) return null;
+    savingPenalty = request('lobby:settings', { settings: { penaltyText: text } });
+    const res = await savingPenalty;
+    savingPenalty = null;
+    // 다시 쓰는 중이 아니면 서버가 다듬은 값(20글자·공백 정리)을 그대로 보여준다.
+    if (res.ok && (!document.activeElement || document.activeElement.id !== PENALTY_INPUT)) delete ui.values[PENALTY_INPUT];
+    return res;
+  }
+
   // ------------------------------------------------------------ actions
 
   async function handle(act, data) {
@@ -261,7 +279,11 @@
         return request('lobby:select', { gameKey: data.game });
       case 'setting':
         return request('lobby:settings', { settings: { [data.key]: parseValue(data.value) } });
+      case 'penalty-text':
+        if (document.activeElement) document.activeElement.blur(); // 엔터 = 다 썼어요 (키보드 닫기)
+        return savePenaltyText();
       case 'start':
+        await savePenaltyText(); // 벌칙 글을 쓰다가 바로 시작을 눌러도 반영
         return request('game:start');
       case 'restart':
         return request('game:restart');
@@ -358,6 +380,11 @@
 
   root.addEventListener('input', e => {
     if (e.target.id) ui.values[e.target.id] = e.target.value;
+  });
+
+  // 이미지 게임 벌칙 글: 글자마다 보내지 않고, 다 쓰고 나갈 때(blur) 한 번 보낸다.
+  root.addEventListener('change', e => {
+    if (e.target.id === PENALTY_INPUT) savePenaltyText();
   });
 
   // 라이어 제시어: 꾹 누르고 있는 동안만 보인다.
@@ -646,12 +673,17 @@
 
     // 참가자: 방장이 고른 게임, 참가자, 기다리는 중. 게임 목록은 보여주지 않는다.
     if (!isHost()) {
+      const s = state.settings || {};
+      const penaltyNote = state.gameKey === 'image' && s.penalty === 'set'
+        ? `<div class="picked-penalty">🍺 벌칙: ${s.penaltyText ? esc(s.penaltyText) : '있음'}</div>`
+        : '';
       return `
       <main class="page">
         ${topbar}
         <section class="card picked">
           <div class="label">방장이 고른 게임</div>
           ${gameAbout}
+          ${penaltyNote}
         </section>
         <section class="card">
           <div class="label">참가자 ${state.players.length}명</div>
@@ -672,6 +704,7 @@
     else if (tooMany) startLabel = `${selected.maxPlayers}명까지 할 수 있어요`;
     let notice = '';
     if (state.gameKey === 'balance' && connected === 2) notice = '2명이면 텔레파시가 더 재밌어요!';
+    if (state.gameKey === 'image' && connected === 3) notice = '4명 이상이면 더 재밌어요!';
 
     const current = tooFew ? 1 : tooMany ? 2 : 3;
     const step = (n, label, target) => {
@@ -789,6 +822,18 @@
         chips('seconds', '쓰는 시간', [[20, '20초'], [30, '30초'], [45, '45초']], s.seconds, enabled, '혼자만 다른 답을 쓰면 짝짝이 양말 🧦을 받아요. 끝날 때 양말을 가진 사람이 벌칙!'),
       ].join('');
     }
+    if (key === 'image') {
+      return [
+        chips('rounds', '질문 수', [[5, '5개'], [10, '10개'], [15, '15개']], s.rounds, enabled),
+        chips('spice', '맛', [['mild', '순한맛'], ['spicy', '매운맛']], s.spice, enabled, s.spice === 'spicy' ? '연애·술·흑역사·돈 질문이 나와요.' : '성격·습관 같은 가벼운 질문이 나와요.'),
+        chips('penalty', '벌칙', [['set', '정하기'], ['none', '없음']], s.penalty, enabled, s.penalty === 'set' ? '' : '많이 뽑힌 횟수만 세요.'),
+        s.penalty === 'set' ? `
+      <form class="setting-text" data-act="penalty-text">
+        <input id="${PENALTY_INPUT}" maxlength="20" placeholder="예) 원샷, 노래 한 곡" value="${esc(s.penaltyText)}" autocomplete="off" enterkeyhint="done" aria-label="벌칙" ${enabled ? '' : 'disabled'}>
+        <p class="hint">비우면 그냥 "벌칙!"이에요.</p>
+      </form>` : '',
+      ].join('');
+    }
     if (key === 'mafia') {
       return [
         chips('rounds', '판 수', [[1, '1판'], [3, '3판'], [5, '5판']], s.rounds, enabled),
@@ -830,7 +875,7 @@
   function gamePage() {
     const g = state.game;
     const info = state.catalog.games.find(x => x.key === g.key);
-    const pages = { liar: liarPage, mafia: mafiaPage, majority: majorityPage, ghost: ghostPage, balance: balancePage, chosung: chosungPage, telepathy: telepathyPage, weknow: weknowPage, whoami: whoamiPage };
+    const pages = { liar: liarPage, mafia: mafiaPage, majority: majorityPage, image: imagePage, ghost: ghostPage, balance: balancePage, chosung: chosungPage, telepathy: telepathyPage, weknow: weknowPage, whoami: whoamiPage };
     const body = pages[g.key](g);
     const screen = route.view === 'screen';
     return `
@@ -1252,6 +1297,103 @@
       </section>
       <section class="card"><div class="label">점수</div>${rankingBlock(g.ranking, g.points)}</section>
       ${host ? `<button class="btn primary big" ${gameAct('next')}>${g.last ? '최종 결과 보기' : '다음 문제'}</button>` : waitingHost()}`;
+  }
+
+  // ------------------------------------------------------------ image
+
+  // 질문은 "제일 ~할 것 같은 사람" 꼴로 저장돼 있다.
+  const nims = ids => ids.map(id => `${esc(person(id).name)}님`).join(', ');
+  const imageQuestion = text => `이 중에 ${esc(text)}은?`;
+
+  // 벌칙 모드(g.penalty 가 글자, 비어 있어도)면 벌칙 말투, 없음(null)이면 "뽑힘" 말투.
+  const imageHasPenalty = g => typeof g.penalty === 'string';
+  const imageCount = (g, n) => (imageHasPenalty(g) ? `🍺 벌칙 ${n}번` : `${n}번 뽑힘`);
+
+  function imagePenalties(g, rows) {
+    return `<ol class="rank-list">${rows.map(row => {
+      const p = person(row.id);
+      const zero = imageHasPenalty(g) ? '벌칙 없음' : '안 뽑힘';
+      return `<li><span class="pos">${row.count ? row.rank : '-'}</span><span class="who"><span class="dot" style="background:${esc(p.color)}"></span><span>${esc(p.name)}</span></span><span class="pts">${row.count ? imageCount(g, row.count) : zero}</span></li>`;
+    }).join('')}</ol>`;
+  }
+
+  function imagePage(g) {
+    const penalty = imageHasPenalty(g);
+    if (g.phase === 'final') {
+      const top = g.penalties.find(r => r.count);
+      const king = g.kings.length
+        ? `<div class="banner">👑 오늘의 이미지왕<small>${nims(g.kings)} · ${penalty ? `벌칙 ${top.count}번` : `${top.count}번 뽑힘`}</small></div>`
+        : `<div class="banner blue">오늘은 이미지왕이 없어요<small>${penalty ? '아무도 벌칙을 받지 않았어요' : '아무도 뽑히지 않았어요'}</small></div>`;
+      const tally = `<section class="card"><div class="label">${penalty ? '벌칙 횟수 (많을수록 이미지왕)' : '많이 뽑힌 순'}</div>${imagePenalties(g, g.penalties)}</section>`;
+      return finalBlock(g, '이미지 게임 한 번 더', king + tally);
+    }
+    const me = g.me;
+    const head = `<div class="phase-head"><div class="step">${g.index + 1}/${g.total}번째 질문 · ${g.spice === 'spicy' ? '🌶️ 매운맛' : '순한맛'}</div><h2>${imageQuestion(g.question)}</h2></div>`;
+
+    if (g.phase === 'pick') {
+      let body;
+      if (me && me.inRound) {
+        const buttons = g.candidates.map(id => {
+          const p = person(id);
+          const on = me.pick === id;
+          return `<button class="img-pick ${on ? 'on' : ''}" ${gameAct('pick', `data-target="${id}"`)} aria-pressed="${on}"><span class="dot" style="background:${esc(p.color)}"></span><span class="n">${esc(p.name)}</span>${id === meId() ? '<small>나</small>' : ''}</button>`;
+        }).join('');
+        body = `
+          <section class="card">
+            <div class="label">한 명을 지목하세요 · 나를 골라도 돼요</div>
+            <div class="img-grid">${buttons}</div>
+            <p class="hint">${me.pick ? `내 선택: <b>${esc(person(me.pick).name)}</b> · 다 고르기 전까지 바꿀 수 있어요` : '누가 누구를 골랐는지는 공개 때 다 나와요'}</p>
+          </section>`;
+      } else if (me) {
+        body = '<section class="card center"><p class="big-text">이번 질문은 구경해요</p></section>';
+      } else {
+        const rule = penalty ? `제일 많이 뽑히면 🍺 벌칙${g.penalty ? `: ${esc(g.penalty)}` : ''}` : '누가 제일 많이 뽑힐까요?';
+        body = `<section class="card center"><p class="big-text">폰으로 지목하는 중이에요</p><p class="hint">${rule}</p></section>`;
+      }
+      return `
+        ${head}
+        ${timer(g.deadline)}
+        ${body}
+        <div class="progress">${g.pickedCount}/${g.pickTotal}명 골랐어요</div>
+        ${hostBtn('바로 공개', gameAct('close'), 'ghost')}`;
+    }
+
+    // 공개: 표 막대 + 누가 누구를 골랐는지 전부
+    const max = Math.max(1, ...g.votes.map(v => v.votes));
+    const hit = new Set(g.penalized);
+    const top = g.votes[0] ? g.votes[0].votes : 0;
+    const tie = g.penalized.length > 1 ? ' 동점' : '';
+    let banner;
+    if (!g.penalized.length) {
+      banner = penalty
+        ? '<div class="banner blue">벌칙 없음<small>아무도 지목하지 않았어요</small></div>'
+        : '<div class="banner blue">아무도 안 골랐어요</div>';
+    } else if (penalty) {
+      banner = `<div class="banner img-banner">${g.penalty ? `🍺 벌칙: ${esc(g.penalty)}` : '🍺 벌칙!'}<small>${nims(g.penalized)} · ${top}표${tie}</small></div>`;
+    } else {
+      banner = g.penalized.length > 1
+        ? `<div class="banner img-banner ${g.penalized.length > 2 ? 'many' : ''}">👉 ${nims(g.penalized)}<small>${top}표씩 동점</small></div>`
+        : `<div class="banner img-banner">👉 ${nims(g.penalized)} · ${top}표</div>`;
+    }
+    const bars = g.votes.map(v => {
+      const p = person(v.id);
+      return `<div class="img-row ${hit.has(v.id) ? 'hit' : ''} ${v.votes ? '' : 'zero'}">
+        <div class="bar-label"><span class="who"><span class="dot" style="background:${esc(p.color)}"></span>${esc(p.name)}${hit.has(v.id) ? (penalty ? ' 🍺' : ' 👉') : ''}</span><span>${v.votes}표</span></div>
+        <div class="bar img-bar"><i style="width:${(v.votes / max) * 100}%"></i></div>
+      </div>`;
+    }).join('');
+    const picks = g.picks.map(x => `<div class="img-arrow">${pchip(x.from)}<span class="to">→</span>${pchip(x.to)}${x.from === x.to ? '<span class="tag">셀프</span>' : ''}</div>`).join('');
+    return `
+      ${head}
+      ${banner}
+      <section class="card"><div class="label">받은 표</div><div class="bars">${bars}</div></section>
+      <section class="card">
+        <div class="label">누가 누구를?</div>
+        ${picks || '<p class="hint">아무도 고르지 않았어요</p>'}
+        ${g.noPick.length ? `<p class="hint">기권: ${names(g.noPick)}</p>` : ''}
+      </section>
+      ${g.penalties.some(r => r.count) ? `<section class="card"><div class="label">${penalty ? '지금까지 벌칙' : '지금까지 많이 뽑힌 순'}</div>${imagePenalties(g, g.penalties.filter(r => r.count))}</section>` : ''}
+      ${isHost() ? `<button class="btn primary big" ${gameAct('next')}>${g.last ? '최종 결과 보기' : '다음 질문'}</button>` : waitingHost()}`;
   }
 
   // ------------------------------------------------------------ mafia

@@ -641,6 +641,102 @@ async function main() {
       herd.forEach(p => p.socket.close());
     }
 
+    // ---------------- 이미지 게임 (새 방, 3명)
+    const imgs = ['가람', '나래', '다온'].map(client);
+    try {
+      await Promise.all(imgs.map(p => p.ready));
+      const [i1, i2, i3] = imgs;
+      const iroom = await i1.call('room:create', { name: i1.name, token: i1.token });
+      for (const p of [i2, i3]) assert.ok((await p.call('room:join', { code: iroom.code, name: p.name, token: p.token })).ok);
+      await i1.until(s => s.players.length === 3, '3 players');
+      await i1.call('lobby:select', { gameKey: 'image' });
+      assert.deepEqual(i1.state.settings, { rounds: 10, spice: 'mild', penalty: 'none', penaltyText: '' }, 'image defaults: 벌칙 없음');
+      await i1.call('lobby:settings', { settings: { rounds: 5, spice: 'spicy' } });
+      assert.ok(!(await i2.call('lobby:settings', { settings: { penalty: 'set' } })).ok, 'only host sets 벌칙');
+      assert.ok((await i1.call('game:start')).ok, 'image start');
+      await Promise.all(imgs.map(p => p.until(s => s.game && s.game.phase === 'pick', 'pick')));
+      const iid = p => p.state.me.id;
+      const pick = async (p, target) => assert.ok((await p.call('game:action', { type: 'pick', target: iid(target) })).ok);
+      const spicy = require('../data/image.json').spicy;
+      assert.ok(spicy.includes(i1.state.game.question), 'spicy question');
+      assert.deepEqual([...i1.state.game.candidates].sort(), imgs.map(iid).sort(), 'everyone is a candidate');
+      assert.strictEqual(i2.state.game.penalty, null, '벌칙 없음 → view 에 벌칙 글 없음');
+
+      // 1번: 가람이 다온 → 나래로 바꿈, 나래는 자기 자신, 다온은 가람 → 나래 2표 벌칙
+      await pick(i1, i3);
+      await pick(i1, i2);
+      await i2.until(s => s.game.pickedCount === 1, 'count updates');
+      assert.equal(i1.state.game.me.pick, iid(i2), 'pick can change');
+      assert.equal(i2.state.game.me.pick, null, 'others do not see my pick');
+      assert.ok(!('picks' in i2.state.game) && !('votes' in i2.state.game), 'picks hidden until reveal');
+      assert.ok(!(await i2.call('game:action', { type: 'pick', target: 'nobody' })).ok, 'unknown target rejected');
+      await pick(i2, i2);
+      await pick(i3, i1);
+      const r1 = (await i1.until(s => s.game.phase === 'reveal', 'image reveal 1')).game;
+      assert.deepEqual(r1.penalized, [iid(i2)], 'most voted gets the penalty');
+      assert.deepEqual(r1.votes.map(v => v.votes), [2, 1, 0], 'votes sorted');
+      assert.deepEqual(r1.picks.find(x => x.from === iid(i2)), { from: iid(i2), to: iid(i2) }, 'self pick allowed and shown');
+      assert.deepEqual(r1.picks.find(x => x.from === iid(i3)), { from: iid(i3), to: iid(i1) }, 'who picked whom');
+      assert.equal(r1.ranking, undefined, 'no points ranking');
+      assert.ok(!(await i3.call('game:action', { type: 'pick', target: iid(i1) })).ok, 'no picks after reveal');
+      assert.ok(!(await i2.call('game:action', { type: 'next' })).ok, 'only host goes next');
+
+      // 2번: 1표씩 동점 + 다온 기권 → 나래·다온 모두 벌칙
+      await i1.call('game:action', { type: 'next' });
+      await i1.until(s => s.game.phase === 'pick' && s.game.index === 1, 'image q2');
+      await pick(i1, i2);
+      await pick(i2, i3);
+      await i1.call('game:action', { type: 'close' });
+      const r2 = (await i1.until(s => s.game.phase === 'reveal' && s.game.index === 1, 'image reveal 2')).game;
+      assert.deepEqual([...r2.penalized].sort(), [iid(i2), iid(i3)].sort(), 'tie = all tied penalized');
+      assert.deepEqual(r2.noPick, [iid(i3)], 'no pick = 기권');
+
+      // 남은 질문은 아무도 안 고름 → 벌칙 없음
+      for (let i = 2; i < 5; i++) {
+        await i1.call('game:action', { type: 'next' });
+        await i1.until(s => s.game.phase === 'pick' && s.game.index === i, `image q${i + 1}`);
+        await i1.call('game:action', { type: 'close' });
+        const r = (await i1.until(s => s.game.phase === 'reveal' && s.game.index === i, `image reveal ${i + 1}`)).game;
+        assert.deepEqual(r.penalized, [], 'nobody voted = nobody penalized');
+      }
+      await i1.call('game:action', { type: 'next' });
+      const ifin = (await i1.until(phase('final'), 'image final')).game;
+      assert.deepEqual(ifin.kings, [iid(i2)], '이미지왕 = most penalties');
+      assert.deepEqual(ifin.penalties.map(r => [r.id, r.count]), [[iid(i2), 2], [iid(i3), 1], [iid(i1), 0]]);
+      assert.strictEqual(ifin.penalty, null, '벌칙 없음 → 끝 화면에도 벌칙 글 없음');
+
+      // 벌칙 정하기: 방장이 쓴 글이 다듬어져서(앞뒤 공백·제어 문자 빼고 20글자) 모두에게 간다.
+      assert.ok((await i1.call('game:end')).ok, 'back to lobby');
+      await i2.until(s => !s.game, 'lobby again');
+      await i1.call('lobby:settings', { settings: { penalty: 'set', penaltyText: '  원샷\n‮ ' } });
+      const seen = await i2.until(s => s.settings.penalty === 'set', 'guest sees 벌칙 setting');
+      assert.equal(seen.settings.penaltyText, '원샷', 'penalty text trimmed, control chars stripped');
+      const long = '노래 한 곡 부르고 춤까지 추고 원샷 두 번 하기 끝';
+      await i1.call('lobby:settings', { settings: { penaltyText: long } });
+      assert.equal(i1.state.settings.penaltyText, [...long].slice(0, 20).join('').trim(), 'penalty text cut to 20');
+      assert.equal([...i1.state.settings.penaltyText].length <= 20, true);
+      await i1.call('lobby:settings', { settings: { penaltyText: { evil: 1 } } });
+      assert.equal(i1.state.settings.penaltyText, '', 'non-string penalty text ignored');
+      await i1.call('lobby:settings', { settings: { penaltyText: '원샷' } });
+      assert.equal(i1.state.settings.penalty, 'set', 'text change keeps mode');
+      assert.ok((await i1.call('game:start')).ok, 'image start (벌칙 정하기)');
+      const pg = (await i3.until(s => s.game && s.game.phase === 'pick', 'pick with 벌칙')).game;
+      assert.equal(pg.penalty, '원샷', 'view carries the penalty text');
+      await i1.call('game:action', { type: 'close' });
+      const pr = (await i1.until(s => s.game.phase === 'reveal', 'reveal with 벌칙')).game;
+      assert.equal(pr.penalty, '원샷');
+      assert.ok((await i1.call('game:end')).ok);
+      await i1.until(s => !s.game, 'lobby after 벌칙 game');
+      await i1.call('lobby:settings', { settings: { penaltyText: '' } });
+      assert.ok((await i1.call('game:start')).ok);
+      const pe = (await i2.until(s => s.game && s.game.phase === 'pick', 'pick with empty 벌칙')).game;
+      assert.strictEqual(pe.penalty, '', '벌칙 정하기 + 빈 글 → "" (화면엔 그냥 벌칙!)');
+      assert.ok((await i1.call('game:end')).ok);
+      console.log('✓ 이미지 게임: 동시 지목(비밀·바꾸기·셀프 가능), 공개 때 누가 누구를, 최다 득표·동점 모두·기권, 이미지왕, 벌칙 없음(기본)/정하기(글 다듬기·20글자)');
+    } finally {
+      imgs.forEach(p => p.socket.close());
+    }
+
     // ---------------- 유령 받아쓰기 (새 방, 3명: 유령 1 + 맞히는 사람 2)
     const { composeJamo } = require('../games/ghost')._test;
     assert.equal(composeJamo([...'ㅃㅏㄹㄱㅏㅇ']), '빨강');

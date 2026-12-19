@@ -573,6 +573,53 @@ body.screen .ink { font-size: 96px; min-height: 116px; }
 .mj-group.majority .mj-count { color: var(--primary); }
 body.screen .mj-label { font-size: 34px; }
 
+/* ---------- 이미지 게임 */
+
+.img-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.img-pick {
+  border: 3px solid var(--line);
+  background: var(--surface);
+  border-radius: 16px;
+  min-height: 64px;
+  padding: 12px 10px;
+  font: inherit;
+  font-family: var(--display);
+  font-size: 21px;
+  color: inherit;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+.img-pick .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.img-pick small { font-family: system-ui, sans-serif; font-size: 12px; font-weight: 700; color: var(--muted); flex: none; }
+.img-pick.on { border-color: var(--primary); background: var(--primary); color: #fff; }
+.img-pick.on small { color: #fff; }
+.img-pick.on .dot { box-shadow: 0 0 0 2px #fff; }
+.img-row { display: flex; flex-direction: column; gap: 4px; }
+.img-row .who { display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.img-row.zero { opacity: 0.5; }
+.img-row.hit .bar-label { color: var(--primary); }
+.img-bar > i { background: var(--ink); animation: img-grow 0.9s ease-out both; }
+.img-row.hit .img-bar > i { background: var(--primary); }
+@keyframes img-grow { from { width: 0; } }
+.img-arrow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.img-arrow:last-of-type { border-bottom: 0; }
+.img-arrow .to { color: var(--muted); font-weight: 800; }
+body.screen .img-row .bar-label { font-size: 26px; }
+body.screen .img-arrow { gap: 10px; }
+/* 이름·벌칙 글이 길어도 글자 중간에서 끊기지 않게 */
+.img-banner { word-break: keep-all; overflow-wrap: anywhere; }
+.img-banner.many { font-size: 24px; }
+body.screen .img-banner.many { font-size: 44px; }
+/* 대기실: 벌칙 정하기 입력칸(방장), 참가자 카드의 벌칙 한 줄 */
+.setting-text { display: flex; flex-direction: column; gap: 6px; margin: 0; }
+.setting-text .hint { margin: 0; }
+.picked-penalty { margin-top: 6px; font-weight: 700; font-size: 15px; color: var(--primary); word-break: keep-all; overflow-wrap: anywhere; }
+
 /* ---------- 선택지형 (우리 얼마나 알까) */
 
 .option-list { display: flex; flex-direction: column; gap: 8px; }
