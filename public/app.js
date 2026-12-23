@@ -657,10 +657,10 @@
   function bizFooter() {
     return `
       <footer class="biz">
-        <div>상호 메드포서비스 · 대표 이종석</div>
-        <div>사업자등록번호 384-19-01495</div>
-        <div>경기도 화성시 동탄구 메타폴리스로 22, 301동 401호 (반송동, 동탄시범다은마을 메타역 롯데캐슬)</div>
-        <div>연락처 <a href="tel:01083494947">010-8349-4947</a></div>
+        <div>Mad for service · Representative: Jong Suk Lee</div>
+        <div>Business Registration No. 384-19-01495</div>
+        <div>301-401, 22 Metapolis-ro, Dongtan-gu, Hwaseong-si, Gyeonggi-do, Republic of Korea</div>
+        <div>Tel. <a href="tel:+821083494947">+82-10-8349-4947</a></div>
       </footer>`;
   }
 

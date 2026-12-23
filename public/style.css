@@ -1186,6 +1186,6 @@ body.screen .tally-row .who { width: 180px; font-size: 22px; }
 }
 
 /* 첫 화면 맨 아래 사업자 정보 */
-.biz { margin-top: auto; padding: 28px 4px 8px; color: var(--muted); font-size: 11.5px; line-height: 1.7; text-align: center; word-break: keep-all; opacity: 0.85; }
+.biz { margin-top: auto; padding: 28px 4px 8px; color: var(--muted); font-size: 11.5px; line-height: 1.7; text-align: center; word-break: normal; overflow-wrap: anywhere; opacity: 0.85; }
 .biz a { color: inherit; text-decoration: none; }
 .page.home { min-height: 100vh; min-height: 100dvh; }
