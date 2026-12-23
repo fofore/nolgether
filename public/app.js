@@ -661,6 +661,7 @@
         <div>Business Registration No. 384-19-01495</div>
         <div>301-401, 22 Metapolis-ro, Dongtan-gu, Hwaseong-si, Gyeonggi-do, Republic of Korea</div>
         <div>Tel. <a href="tel:+821083494947">+82-10-8349-4947</a></div>
+        <div>Email. <a href="mailto:fofore1@gmail.com">fofore1@gmail.com</a></div>
       </footer>`;
   }
 
