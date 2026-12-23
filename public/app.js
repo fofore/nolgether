@@ -643,13 +643,25 @@
 
   function homePage() {
     return `
-      <main class="page">
+      <main class="page home">
         <header class="brand">
           <div class="logo">놀게더<small>링크 하나로 다 같이, 설치 없이 바로 시작하는 파티게임</small></div>
         </header>
         ${homeBody()}
         ${ui.error ? `<p class="error">${esc(ui.error)}</p>` : ''}
+        ${bizFooter()}
       </main>`;
+  }
+
+  // 사업자 정보 (첫 화면 맨 아래). 주민등록번호는 공개하지 않는다.
+  function bizFooter() {
+    return `
+      <footer class="biz">
+        <div>상호 메드포서비스 · 대표 이종석</div>
+        <div>사업자등록번호 384-19-01495</div>
+        <div>경기도 화성시 동탄구 메타폴리스로 22, 301동 401호 (반송동, 동탄시범다은마을 메타역 롯데캐슬)</div>
+        <div>연락처 <a href="tel:01083494947">010-8349-4947</a></div>
+      </footer>`;
   }
 
   // 첫 화면: 먼저 [방 만들기]와 [초대받았어요] 중 하나를 고르고, 고른 쪽 입력칸만 보여준다.
