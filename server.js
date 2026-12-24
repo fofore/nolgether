@@ -137,6 +137,11 @@ app.get('/api/room/:code', (req, res) => {
     playing: Boolean(room.game),
   });
 });
+// 알까기(혼합현실·폰·PC)는 alkkagi/ 폴더에서 따로 만들어 public/alkkagi 에 넣어 둔 화면을 그대로 내보낸다.
+// 끝의 / 가 없으면 화면 속 파일을 못 찾으므로 붙여 준다.
+app.get('/alkkagi', (req, res) => (req.path.endsWith('/')
+  ? res.sendFile(path.join(PUBLIC_DIR, 'alkkagi', 'index.html'))
+  : res.redirect(302, '/alkkagi/')));
 app.use(express.static(PUBLIC_DIR, { index: false }));
 app.get('/qr/:code.svg', async (req, res) => {
   if (!/^\d{4}$/.test(req.params.code)) return res.sendStatus(404);

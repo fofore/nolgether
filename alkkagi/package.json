@@ -1,0 +1,22 @@
+{
+  "name": "alkkagi",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "quest": "vite --mode quest",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test \"test/*.test.js\" \"test/*.test.ts\""
+  },
+  "dependencies": {
+    "three": "^0.186.1"
+  },
+  "devDependencies": {
+    "@types/three": "^0.186.0",
+    "@vitejs/plugin-basic-ssl": "^2.3.0",
+    "iwer": "^2.10.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.5"
+  }
+}

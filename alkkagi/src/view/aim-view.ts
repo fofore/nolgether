@@ -1,0 +1,138 @@
+// 조준 그림: 당긴 고무줄, 날아갈 쪽 화살표, 세기 고리, 집을 수 있는 돌의 빛. 모두 한 덩어리로 한 번에 그린다.
+// 밝은 방에서도 나무 위에서도 보이게 짙은 테두리를 두른다.
+import * as THREE from 'three';
+import { BOARD, STONE } from '../sim/index.js';
+
+const MOST = 3000;
+const { cos, floor, hypot, max, min, sin, PI } = Math;
+
+const DARK = new THREE.Color(0x2b1608);
+const GRAY = new THREE.Color(0xd9cfc2);
+const STEPS = [new THREE.Color(0x4fc36b), new THREE.Color(0xffc93c), new THREE.Color(0xff8a2b), new THREE.Color(0xff3d22)] as const;
+
+/** 세기 0~1의 색: 초록 → 노랑 → 주황 → 빨강 */
+export function heat(k: number, out: THREE.Color): THREE.Color {
+  const x = min(2.999, max(0, k) * 3);
+  const i = floor(x);
+  return out.lerpColors(STEPS[i as 0 | 1 | 2]!, STEPS[(i + 1) as 1 | 2 | 3]!, x - i);
+}
+
+export class AimView {
+  readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  private readonly pos = new Float32Array(MOST * 3);
+  private readonly col = new Float32Array(MOST * 4);
+  private n = 0;
+  private readonly c = new THREE.Color();
+  private readonly y = BOARD.thick + STONE.half * 2 + 0.002;
+  private readonly floor = BOARD.thick + 0.0012;
+
+  constructor() {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('color', new THREE.BufferAttribute(this.col, 4).setUsage(THREE.DynamicDrawUsage));
+    this.mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 10;
+  }
+
+  begin(): void {
+    this.n = 0;
+  }
+  end(): void {
+    const g = this.mesh.geometry;
+    g.setDrawRange(0, this.n);
+    this.mesh.visible = this.n > 0;
+    g.getAttribute('position').needsUpdate = g.getAttribute('color').needsUpdate = true;
+  }
+
+  /** 집을 수 있는 돌 둘레의 빛. hot = 지금 손이 닿은 돌 */
+  glow(x: number, z: number, hot: boolean, beat: number): void {
+    const r = STONE.r * (hot ? 1.36 : 1.2);
+    const w = hot ? 0.0042 : 0.0024;
+    if (hot) this.hoop(x, z, r, w + 0.0032, 0, 1, DARK, 0.55, this.floor);
+    this.c.set(hot ? 0xffc23d : 0xff6b3d);
+    this.hoop(x, z, r, w, 0, 1, this.c, hot ? 1 : 0.4 + 0.45 * beat, this.floor);
+  }
+
+  /** (dx, dz) = 나아갈 방향, len = 당긴 길이, power 0~1 */
+  pull(x: number, z: number, dx: number, dz: number, len: number, power: number, ready: boolean, t: number): void {
+    const c = ready ? heat(power, this.c) : this.c.copy(GRAY);
+    const full = power >= 0.999;
+    const beat = full ? 0.5 + 0.5 * sin(t * 20) : 0;
+    const back = max(len, STONE.r * 0.6);
+    const [bx, bz] = [x - dx * back, z - dz * back];
+    const wide = 0.0021 + 0.0022 * power;
+    // 돌의 양옆에서 손끝까지 이어진 새총 고무줄 둘
+    const [ux, uz] = [-dz * (STONE.r + 0.006), dx * (STONE.r + 0.006)];
+    for (const k of [1, -1]) this.strip(x + ux * k, z + uz * k, bx, bz, wide * 0.8 + 0.0018, wide + 0.0018, DARK, 0.6);
+    this.disc(bx, bz, 0.0105 + 0.002, DARK, 0.7);
+    for (const k of [1, -1]) this.strip(x + ux * k, z + uz * k, bx, bz, wide * 0.8, wide, c, 1);
+    this.disc(bx, bz, 0.0095, c, 1);
+    this.disc(bx, bz, 0.0045, DARK, 0.35);
+    // 세기 고리
+    const ring = STONE.r + 0.0095;
+    this.hoop(x, z, ring, 0.0095, 0, 1, DARK, 0.6, this.y);
+    if (!ready) return;
+    this.hoop(x, z, ring, 0.0055 + 0.002 * beat, 0, max(0.02, power), c, 1, this.y);
+    // 화살표
+    const from = STONE.r + 0.019;
+    const long = 0.03 + 0.15 * power;
+    const [sx, sz] = [x + dx * from, z + dz * from];
+    const [ex, ez] = [sx + dx * long, sz + dz * long];
+    const head = 0.012 + 0.009 * power + 0.002 * beat;
+    const line = 0.0032 + 0.0042 * power;
+    this.strip(sx - dx * 0.002, sz - dz * 0.002, ex, ez, line * 0.6 + 0.0022, line + 0.0022, DARK, 0.7);
+    this.head(ex - dx * 0.002, ez - dz * 0.002, dx, dz, head + 0.0045, head * 1.5 + 0.008, DARK, 0.7);
+    this.strip(sx, sz, ex, ez, line * 0.6, line, c, 1);
+    this.head(ex, ez, dx, dz, head, head * 1.5, c, 1);
+  }
+
+  // ── 조각들 ──
+
+  private put(x: number, y: number, z: number, c: THREE.Color, a: number): void {
+    if (this.n >= MOST) return;
+    this.pos.set([x, y, z], this.n * 3);
+    this.col.set([c.r, c.g, c.b, a], this.n * 4);
+    this.n++;
+  }
+  private strip(ax: number, az: number, bx: number, bz: number, wa: number, wb: number, c: THREE.Color, a: number): void {
+    const len = hypot(bx - ax, bz - az) || 1;
+    const [ux, uz] = [-(bz - az) / len, (bx - ax) / len];
+    const y = this.y;
+    this.put(ax + ux * wa, y, az + uz * wa, c, a);
+    this.put(ax - ux * wa, y, az - uz * wa, c, a);
+    this.put(bx + ux * wb, y, bz + uz * wb, c, a);
+    this.put(bx + ux * wb, y, bz + uz * wb, c, a);
+    this.put(ax - ux * wa, y, az - uz * wa, c, a);
+    this.put(bx - ux * wb, y, bz - uz * wb, c, a);
+  }
+  private head(x: number, z: number, dx: number, dz: number, w: number, l: number, c: THREE.Color, a: number): void {
+    this.put(x - dz * w, this.y, z + dx * w, c, a);
+    this.put(x + dz * w, this.y, z - dx * w, c, a);
+    this.put(x + dx * l, this.y, z + dz * l, c, a);
+  }
+  private disc(x: number, z: number, r: number, c: THREE.Color, a: number): void {
+    for (let i = 0; i < 20; i++) {
+      const [p, q] = [(i / 20) * PI * 2, ((i + 1) / 20) * PI * 2];
+      this.put(x, this.y, z, c, a);
+      this.put(x + cos(p) * r, this.y, z + sin(p) * r, c, a);
+      this.put(x + cos(q) * r, this.y, z + sin(q) * r, c, a);
+    }
+  }
+  /** 뒤쪽(-z)에서부터 시계 방향으로 도는 고리 */
+  private hoop(x: number, z: number, r: number, w: number, from: number, to: number, c: THREE.Color, a: number, y: number): void {
+    const n = max(1, Math.ceil(48 * (to - from)));
+    const [i0, o0] = [r - w / 2, r + w / 2];
+    for (let i = 0; i < n; i++) {
+      const p = (from + ((to - from) * i) / n) * PI * 2 - PI / 2;
+      const q = (from + ((to - from) * (i + 1)) / n) * PI * 2 - PI / 2;
+      const [cp, sp, cq, sq] = [cos(p), sin(p), cos(q), sin(q)];
+      this.put(x + cp * i0, y, z + sp * i0, c, a);
+      this.put(x + cp * o0, y, z + sp * o0, c, a);
+      this.put(x + cq * o0, y, z + sq * o0, c, a);
+      this.put(x + cp * i0, y, z + sp * i0, c, a);
+      this.put(x + cq * o0, y, z + sq * o0, c, a);
+      this.put(x + cq * i0, y, z + sq * i0, c, a);
+    }
+  }
+}
