@@ -215,6 +215,7 @@ function loop(now: number): void {
     if (!stage.herd.ready([0, 1, 2, 3])) return;
     open = true;
     mixed?.prepare();
+    offer();
     canvas.classList.add('open');
   }
   if (stage.quality.frame(real)) nextShown = -1;
@@ -246,6 +247,12 @@ const why = $('why');
 /** 전화의 화면 속 혼합현실은 손이 화면에 닿아야만 해서 이 게임에는 맞지 않는다: 안경에서만 (알까기와 같다) */
 const phone = /Android.*Mobile/.test(navigator.userAgent) && !/Quest|Oculus|VR|XR/.test(navigator.userAgent);
 
+let able = false;
+/** 동물이 다 빚어지기 전에 들어가면 놓을 수가 없다: 준비된 다음에만 단추를 보인다 */
+function offer(): void {
+  into.hidden = !able || !mixed || !open;
+}
+
 async function look(): Promise<void> {
   const ok = !phone && ((await navigator.xr?.isSessionSupported('immersive-ar').catch(() => false)) ?? false);
   // 헤드셋인데 http 주소로 연 경우에만 알려 준다
@@ -266,7 +273,8 @@ async function look(): Promise<void> {
     });
     if (open) mixed.prepare();
   }
-  into.hidden = !ok || !mixed;
+  able = ok;
+  offer();
 }
 into.addEventListener('click', () => {
   sound.unlock();
