@@ -809,7 +809,6 @@
     ...(g.page ? { devices: ['폰', 'PC', 'VR'], meta: [`1~${g.maxPlayers}명`, ALONE[g.key]] } : { devices: ['폰', 'PC'], meta: [peopleText(g), g.minutes] }),
   })).sort((a, b) => Boolean(b.page) - Boolean(a.page));
   // 게임은 아니고 구경만 하는 것. VR·MR 탭에만 있다.
-  const DRAGON = { key: 'dragon', title: '용 미리보기', line: '책상 위로 솟아오르는 용', page: '/puzzle/dragon.html', solo: true, devices: ['폰', 'PC', 'VR'], meta: ['구경만'] };
   const homeGame = key => HOME_GAMES.find(g => g.key === key);
   const gamesOf = (list, kind) => list.filter(g => g.kinds.includes(kind));
 
@@ -819,7 +818,7 @@
   const topWithExit = attrs => `<header class="hm-top">${wordmark('div')}<button type="button" class="hm-exit" ${attrs}>나가기</button></header>`;
   // 게임을 여는 단추: 자기 화면이 있으면 링크, 나머지는 그 게임이 골라진 방 만들기. kind = 만들 방의 종류 (링크는 주소 끝에 달아 보낸다)
   const gameOpen = (g, cls, inner, kind = 'meet') => (g.page
-    ? `<a class="${cls}" href="${g.page}${esc(location.search)}${kind === 'meet' || g.solo ? '' : `#${kind}`}">${inner}</a>`
+    ? `<a class="${cls}" href="${g.page}${esc(location.search)}${kind === 'meet' ? '' : `#${kind}`}">${inner}</a>`
     : `<button type="button" class="${cls}" data-act="home-mode" data-mode="create" data-game="${esc(g.key)}" data-kind="${kind}">${inner}</button>`);
   const cover = (key, sizes, attrs = '') => `<img src="/covers/${esc(key)}-s.webp" srcset="/covers/${esc(key)}-s.webp 600w, /covers/${esc(key)}.webp 1200w" sizes="${sizes}" width="1200" height="675" alt="" decoding="async" ${attrs}>`;
 
@@ -973,7 +972,7 @@
   function homePanel() {
     const tab = HOME_TABS.find(t => t.key === ui.homeTab) || HOME_TABS[0];
     const lead = `<p class="hm-lead">${tab.lead}</p>`;
-    if (tab.key === 'meet') return lead + gameGrid(gamesOf(HOME_GAMES, 'meet'));
+    if (tab.key === 'meet' || tab.key === 'vr') return lead + gameGrid(gamesOf(HOME_GAMES, tab.key));
     if (tab.key === 'online') {
       const games = gamesOf(HOME_GAMES, 'online');
       return `${lead}
@@ -981,12 +980,6 @@
         ${gameGrid(games.filter(g => !g.call))}
         <h2 class="hm-h">통화하며 하는 게임<small>카톡이나 디스코드 통화를 켜고</small></h2>
         ${gameGrid(games.filter(g => g.call))}`;
-    }
-    if (tab.key === 'vr') {
-      return `${lead}
-        ${gameGrid(gamesOf(HOME_GAMES, 'vr'))}
-        <h2 class="hm-h">미리보기</h2>
-        ${gameGrid([DRAGON])}`;
     }
     return lead + gameGrid(HOME_GAMES);
   }
