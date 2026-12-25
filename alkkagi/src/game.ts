@@ -5,12 +5,13 @@ import { Sound } from './audio/sound.ts';
 import { Computer, Flow, type FlowSink } from './flow.ts';
 import { END, type Online } from './online.ts';
 import { NONE, pick, same, type Pick, type Reach, type Scene as PickScene } from './input/pick.ts';
+import { Needle, bend, stray } from './input/needle.ts';
 import type { Pincher } from './input/pincher.ts';
 import { Pull } from './input/pull.ts';
 import { ScreenInput, type ScreenSink } from './input/screen-source.ts';
 import { Table } from './input/table.ts';
 import { XrInput } from './input/xr-source.ts';
-import { HAPTIC, PICK, TIME, type InputKind } from './numbers.ts';
+import { GAUGE, HAPTIC, NEEDLE, PICK, TIME, type InputKind } from './numbers.ts';
 import { BOARD, CLASSIC, LEVELS, STONE, bounds, speedOf, type Level, type Match, type RollEvent, type Shot } from './sim/index.js';
 import { AimView } from './view/aim-view.ts';
 import { BoardView } from './view/board-view.ts';
@@ -28,7 +29,8 @@ const HOW: Record<InputKind, string> = {
   controller: '방아쇠로 돌을 당겼다 놓아요',
   mouse: '내 돌을 뒤로 당겼다 놓아요',
 };
-
+/** 처음 당기는 동안의 도움말 */
+const WHEN = '바늘이 가운데일 때 놓아요';
 
 export class Game implements ScreenSink, FlowSink {
   readonly renderer: THREE.WebGLRenderer;
@@ -56,10 +58,14 @@ export class Game implements ScreenSink, FlowSink {
   /** 시험할 때 보는 수 */
   readonly counts = { shot: 0, cancel: 0, lost: 0, moved: 0 };
   /** 지금 당기는 돌 */
-  held: { hand: number; stone: number; pull: Pull; notch: number } | null = null;
+  held: { hand: number; stone: number; pull: Pull; needle: Needle; notch: number } | null = null;
+  /** 방금 놓은 바늘: 놓은 자리에 잠시 멈춰 보인다. t = 놓은 때 */
+  frozen: { t: number; x: number; z: number; dx: number; dz: number; at: number } | null = null;
 
   private readonly map = CLASSIC;
   private readonly aim = new AimView();
+  /** 바늘 눈금만 손 위에: 살살 당기면 펴진 손가락이 눈금 자리에 온다 */
+  private readonly dial = new AimView(30);
   private readonly confetti = new Confetti();
   private readonly room: Room;
   private readonly box: NonNullable<PickScene['box']>;
@@ -117,7 +123,7 @@ export class Game implements ScreenSink, FlowSink {
     this.room = new Room(black, white);
     const shade = boxShade(this.box.w * 2, this.box.d * 2, 0.055, 0.8);
     shade.position.y = 0.0008;
-    this.root.add(shade, new BoardView(this.map).group, this.stones.group, this.aim.mesh, this.confetti.mesh, this.signs.group, this.room.group);
+    this.root.add(shade, new BoardView(this.map).group, this.stones.group, this.aim.mesh, this.dial.mesh, this.confetti.mesh, this.signs.group, this.room.group);
     this.scene.add(this.root, this.hands.group);
 
     this.flow = this.solo = new Flow(this.computer, this, this.map);
@@ -314,6 +320,7 @@ export class Game implements ScreenSink, FlowSink {
   // ── 규칙이 알려 주는 일 ──────────────────────────────
 
   fresh(m: Match): void {
+    this.frozen = null;
     this.confetti.stop();
     if (this.online) this.room.side(this.flow.me === 1);
     this.stones?.fresh(m);
@@ -364,7 +371,7 @@ export class Game implements ScreenSink, FlowSink {
         no: '나가기',
       };
     } else if (this.late) card = { title: '친구가 안 와요', line: '더 기다릴까요?', glad: false, yes: { id: 'stay', label: '더 기다리기' }, no: '나가기' };
-    const help = this.taught ? '' : HOW[this.using];
+    const help = this.taught ? '' : this.held?.pull.aim.ready ? WHEN : HOW[this.using];
     this.text = {
       turn: o?.lost ? '연결 중' : wait ? '기다리는 중' : mine ? '내 차례' : o ? '친구 차례' : f.phase === 'think' ? '생각 중' : '컴퓨터 차례',
       mine: f.mine,
@@ -415,7 +422,8 @@ export class Game implements ScreenSink, FlowSink {
     if (at.what === 'stone') {
       if (!this.flow.mine) return;
       const m = this.table.toLocal(this.v.set(p.sample.mx, p.sample.my, p.sample.mz));
-      this.held = { hand: i, stone: at.id, pull: new Pull(p.kind, t, m.x, m.z), notch: 0 };
+      this.held = { hand: i, stone: at.id, pull: new Pull(p.kind, t, m.x, m.z), needle: new Needle(t, Math.random()), notch: 0 };
+      this.frozen = null;
       this.stones.lifted = at.id;
       this.sound.grab();
       p.pulse(HAPTIC.grab);
@@ -434,7 +442,7 @@ export class Game implements ScreenSink, FlowSink {
       return;
     }
     const m = this.table.toLocal(this.v.set(p.sample.mx, p.sample.my, p.sample.mz));
-    h.pull.move(t, m.x, m.z);
+    h.needle.move(t, h.pull.move(t, m.x, m.z).power);
     const a = h.pull.release(t);
     if (!a) {
       this.cancel(false);
@@ -442,13 +450,19 @@ export class Game implements ScreenSink, FlowSink {
     }
     this.held = null;
     this.stones.lifted = -1;
-    if (!this.flow.play({ stone: h.stone, dx: a.dx, dz: a.dz, power: a.power })) {
+    // 바늘도 손을 읽은 바로 그 순간의 것으로
+    const at = h.needle.at(h.pull.moment(t));
+    const { x, z } = this.flow.match.stones[h.stone]!;
+    this.taught = true;
+    if (!this.flow.play({ stone: h.stone, ...bend(a, at) })) {
       this.online?.aim(null);
       return;
     }
-    this.taught = true;
+    this.frozen = { t, x, z, dx: a.dx, dz: a.dz, at };
     this.counts.shot++;
-    p.pulse(HAPTIC.shoot);
+    const exact = stray(at) === 0;
+    if (exact) this.sound.exact();
+    p.pulse(exact ? HAPTIC.exact : HAPTIC.shoot);
   }
 
   squeeze(p: Pincher, on: boolean): void {
@@ -485,6 +499,7 @@ export class Game implements ScreenSink, FlowSink {
     const p = this.list.find((x) => x.hand === this.held!.hand);
     this.held = null;
     this.stones.lifted = -1;
+    if (!this.taught) this.changed(); // 도움말
     this.online?.aim(null);
     this.counts.cancel++;
     if (lost) this.counts.lost++;
@@ -566,15 +581,19 @@ export class Game implements ScreenSink, FlowSink {
       if (p.tracked) {
         const m = this.table.toLocal(this.v.set(s.mx, s.my, s.mz));
         const a = h.pull.move(t, m.x, m.z);
+        h.needle.move(t, a.power);
         // 10%마다 딸깍
         const n = a.ready ? 1 + Math.floor(a.power * 10) : 0;
         if (n > h.notch) {
           this.sound.notch(a.power);
           p.pulse(HAPTIC.notch);
         }
+        const first = n > 0 !== h.notch > 0;
         h.notch = n;
+        if (first && !this.taught) this.changed(); // 도움말
         this.online?.aim({ stone: h.stone, dx: a.dx, dz: a.dz, power: a.power, ready: a.ready });
       } else if (h.pull.unseen(t)) this.cancel(true);
+      else h.needle.move(t, h.pull.aim.power);
       // 돌이 사라졌거나 판이 새로 시작되면 놓는다
       if (this.held && !this.flow.mine) this.cancel(false);
     }
@@ -625,13 +644,15 @@ export class Game implements ScreenSink, FlowSink {
   }
 
   private drawAim(t: number): void {
-    const { aim, flow, held } = this;
+    const { aim, dial, flow, held } = this;
     aim.begin();
+    dial.begin();
     if (held) {
       const s = flow.match.stones[held.stone]!;
       const a = held.pull.aim;
-      if (a.len > 0.006) aim.pull(s.x, s.z, a.dx, a.dz, a.len, a.power, a.ready, t);
+      if (a.len > 0.006) aim.pull(s.x, s.z, a.dx, a.dz, a.len, a.power, a.ready, t, GAUGE.r + GAUGE.w / 2 + 0.004);
       else aim.glow(s.x, s.z, true, 0);
+      if (a.ready) dial.gauge(s.x, s.z, a.dx, a.dz, held.needle.at(t));
     } else if (flow.phase === 'show' && flow.plan) {
       const { plan: p, drawn } = flow;
       const s = flow.match.stones[p.stone]!;
@@ -645,7 +666,10 @@ export class Game implements ScreenSink, FlowSink {
       const hot = this.hover.map((h) => (h.what === 'stone' ? h.id : -1));
       for (const s of this.mine) aim.glow(s.x, s.z, hot.includes(s.id), beat);
     }
+    const f = this.frozen;
+    if (f && t - f.t < NEEDLE.stay) dial.gauge(f.x, f.z, f.dx, f.dz, f.at, (t - f.t) / NEEDLE.stay);
     aim.end();
+    dial.end();
   }
 
   private readHead(frame: XRFrame): void {
@@ -680,8 +704,8 @@ export class Game implements ScreenSink, FlowSink {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.room.arrange(w / h < 0.8);
-    // 판 전체와, 당길 자리까지 화면에 들어오는 가장 가까운 거리
-    const [keepX, keepZ] = [this.box.w + 0.022, this.box.d];
+    // 판 전체와, 당길 자리와 옆 끝 돌의 바늘까지 화면에 들어오는 가장 가까운 거리
+    const [keepX, keepZ] = [this.box.w + 0.04, this.box.d];
     const pts = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([x, z]) => new THREE.Vector3(x! * keepX, BOARD.thick, z! * keepZ + (z! > 0 ? 0.1 : -0.03)));
     let [lo, hi] = [0.4, 6];
     const [y0, y1] = [this.yaw, this.pitch];

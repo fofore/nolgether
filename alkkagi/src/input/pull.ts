@@ -53,12 +53,17 @@ export class Pull {
     return t - this.seen > this.rules.lost;
   }
 
+  /** 시각 t에 놓았다고 알게 됐을 때, 정말로 놓은 시각 */
+  moment(t: number): number {
+    return t - this.rules.lookback;
+  }
+
   /** 놓음. 취소면 null */
   release(t: number): Aim | null {
-    const { lookback, least } = this.rules;
+    const { least } = this.rules;
     const last = this.past[this.past.length - 1]!;
     const now = Math.hypot(last.x - this.sx, last.z - this.sz);
-    const at = this.at(t - lookback);
+    const at = this.at(this.moment(t));
     const was = this.read(at.x, at.z, { ...this.aim });
     // 시작점으로 되돌아와서 놓았으면 취소. 손가락이 펴지며 튄 것보다 크게 돌아왔을 때만
     const back = now <= least && was.len - now > 0.02;

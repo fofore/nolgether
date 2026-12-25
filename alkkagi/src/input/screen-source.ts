@@ -136,7 +136,7 @@ export class ScreenInput {
     if (e.pointerId === this.looking) this.looking = -1;
     if (e.pointerId === this.pointer) {
       this.aim(e);
-      this.finish(true);
+      this.finish(true, e.timeStamp / 1000);
     }
     if (e.pointerType !== 'mouse') this.pincher.sample.tracked = false; // 손가락을 떼면 가리키는 곳도 없다
   };
@@ -155,10 +155,12 @@ export class ScreenInput {
     if (this.pointer >= 0) this.finish(false);
   };
 
-  private finish(done: boolean): void {
+  /** at = 기기가 적어 준 뗀 시각: 화면이 바쁘면 알림이 늦게 온다. 시계가 다른 브라우저면 쓰지 않는다 */
+  private finish(done: boolean, at = 0): void {
+    const now = this.now();
     this.pointer = -1;
     this.pincher.pinching = false;
-    this.sink.end(this.pincher, this.now(), done);
+    this.sink.end(this.pincher, at > now - 0.1 && at < now ? at : now, done);
   }
 
   private aim(e: PointerEvent): void {

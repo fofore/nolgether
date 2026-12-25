@@ -23,6 +23,29 @@ export const PULL: Record<InputKind, PullRules> = {
   mouse: { settleTime: 0, settleMax: 0, least: 0.022, most: 0.17, lookback: 0, lost: 9 }, // 임시값
 };
 
+/** 당기는 동안 흔들리는 바늘. 자리는 -1(왼쪽 끝) ~ 1(오른쪽 끝), 0이 가운데 */
+export const NEEDLE = {
+  /** 가운데 칸의 절반 너비: 이 안에서 놓으면 겨눈 그대로 */
+  zone: 0.22, // 임시값
+  /** 1초에 오가는 횟수: 가장 살살 당겼을 때, 가장 세게 당겼을 때 */
+  slow: 0.5, // 임시값
+  fast: 1.35, // 임시값
+  /** 끝에서 놓았을 때 휘는 각도(라디안)와 줄어드는 세기의 비율. 가운데 칸을 벗어난 만큼 조금씩 커진다 */
+  bend: 0.35, // 임시값
+  loss: 0.2, // 임시값
+  /** 놓은 뒤 멈춘 바늘이 보이는 시간 */
+  stay: 0.8, // 임시값
+} as const;
+
+/** 바늘이 흔들리는 눈금: 돌이 나아갈 쪽을 감싸는 띠. 화살표는 그 바깥에서 시작한다 */
+export const GAUGE = {
+  /** 돌의 가운데에서 띠의 가운데까지, 띠의 너비 */
+  r: 0.066, // 임시값
+  w: 0.02, // 임시값
+  /** 바늘이 한쪽으로 가장 많이 기우는 각도 (라디안) */
+  swing: 1, // 임시값
+} as const;
+
 /** 손 떨림 고르기 (one-euro) */
 export const SMOOTH = {
   hand: { minCutoff: 3, beta: 36, dCutoff: 4 }, // 임시값
@@ -76,6 +99,8 @@ export const HAPTIC = {
   grab: [0.3, 20], // 임시값
   notch: [0.12, 8], // 임시값
   shoot: [0.7, 40], // 임시값
+  /** 바늘이 가운데일 때 놓음 */
+  exact: [1, 90], // 임시값
   cancel: [0.15, 25], // 임시값
   button: [0.35, 18], // 임시값
 } as const;

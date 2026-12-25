@@ -204,7 +204,7 @@ export class Signs {
   private readonly study = (): void => {
     this.redo();
     this.learn('나 컴퓨터 내 차례 생각 중 자리 옮기기 처음부터 다시 하기 난이도 쉬움 보통 어려움 나가기 나갈까요? 한 번 더 눌러요 이겼어요! 졌어요 무승부! 0123456789');
-    this.learn('친구를 기다리는 중 방 코드 친구 차례 연결 중 친구가 잠시 나갔어요 아직 안 와요 더 기다리기 처음으로 한 판 더 하재요 사라졌어요 다른 곳에서 이어서');
+    this.learn('친구를 기다리는 중 방 코드 친구 차례 연결 중 친구가 잠시 나갔어요 바늘이 가운데일 때 놓아요 아직 안 와요 더 기다리기 처음으로 한 판 더 하재요 사라졌어요 다른 곳에서 이어서');
   };
 
   private readonly redo = (): void => this.all.forEach((p) => p.forget());

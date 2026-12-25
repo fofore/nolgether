@@ -1,6 +1,8 @@
 // 조준 그림: 당긴 고무줄, 날아갈 쪽 화살표, 세기 고리, 집을 수 있는 돌의 빛. 모두 한 덩어리로 한 번에 그린다.
 // 밝은 방에서도 나무 위에서도 보이게 짙은 테두리를 두른다.
 import * as THREE from 'three';
+import { stray } from '../input/needle.ts';
+import { GAUGE, NEEDLE } from '../numbers.ts';
 import { BOARD, STONE } from '../sim/index.js';
 
 const MOST = 3000;
@@ -8,6 +10,11 @@ const { cos, floor, hypot, max, min, sin, PI } = Math;
 
 const DARK = new THREE.Color(0x2b1608);
 const GRAY = new THREE.Color(0xd9cfc2);
+// 바늘 눈금은 화면의 글과 같은 색 (src/page.css)
+const PANEL = new THREE.Color(0x161a1c);
+const EDGE = new THREE.Color(0x465054);
+const MINT = new THREE.Color(0x7fddb6);
+const INK = new THREE.Color(0xf2f5f4);
 const STEPS = [new THREE.Color(0x4fc36b), new THREE.Color(0xffc93c), new THREE.Color(0xff8a2b), new THREE.Color(0xff3d22)] as const;
 
 /** 세기 0~1의 색: 초록 → 노랑 → 주황 → 빨강 */
@@ -26,13 +33,13 @@ export class AimView {
   private readonly y = BOARD.thick + STONE.half * 2 + 0.002;
   private readonly floor = BOARD.thick + 0.0012;
 
-  constructor() {
+  constructor(order = 10) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('color', new THREE.BufferAttribute(this.col, 4).setUsage(THREE.DynamicDrawUsage));
     this.mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
     this.mesh.frustumCulled = false;
-    this.mesh.renderOrder = 10;
+    this.mesh.renderOrder = order;
   }
 
   begin(): void {
@@ -40,8 +47,9 @@ export class AimView {
   }
   end(): void {
     const g = this.mesh.geometry;
-    g.setDrawRange(0, this.n);
     this.mesh.visible = this.n > 0;
+    if (!this.n) return;
+    g.setDrawRange(0, this.n);
     g.getAttribute('position').needsUpdate = g.getAttribute('color').needsUpdate = true;
   }
 
@@ -54,8 +62,8 @@ export class AimView {
     this.hoop(x, z, r, w, 0, 1, this.c, hot ? 1 : 0.4 + 0.45 * beat, this.floor);
   }
 
-  /** (dx, dz) = 나아갈 방향, len = 당긴 길이, power 0~1 */
-  pull(x: number, z: number, dx: number, dz: number, len: number, power: number, ready: boolean, t: number): void {
+  /** (dx, dz) = 나아갈 방향, len = 당긴 길이, power 0~1, from = 화살표가 시작하는 곳 */
+  pull(x: number, z: number, dx: number, dz: number, len: number, power: number, ready: boolean, t: number, from = STONE.r + 0.019): void {
     const c = ready ? heat(power, this.c) : this.c.copy(GRAY);
     const full = power >= 0.999;
     const beat = full ? 0.5 + 0.5 * sin(t * 20) : 0;
@@ -75,7 +83,6 @@ export class AimView {
     if (!ready) return;
     this.hoop(x, z, ring, 0.0055 + 0.002 * beat, 0, max(0.02, power), c, 1, this.y);
     // 화살표
-    const from = STONE.r + 0.019;
     const long = 0.03 + 0.15 * power;
     const [sx, sz] = [x + dx * from, z + dz * from];
     const [ex, ez] = [sx + dx * long, sz + dz * long];
@@ -87,7 +94,47 @@ export class AimView {
     this.head(ex, ez, dx, dz, head, head * 1.5, c, 1);
   }
 
+  /** 흔들리는 바늘. at = 바늘의 자리 -1~1, gone = 놓은 뒤 멈춰 보이는 시간이 지난 비율 (당기는 중이면 0) */
+  gauge(x: number, z: number, dx: number, dz: number, at: number, gone = 0): void {
+    const { r, w, swing } = GAUGE;
+    const a = min(1, (1 - gone) * 4);
+    const zone = NEEDLE.zone * swing;
+    const exact = gone > 0 && stray(at) === 0;
+    const end = swing + 0.07;
+    this.arc(x, z, dx, dz, r, w + 0.005, -end - 0.04, end + 0.04, EDGE, a);
+    this.arc(x, z, dx, dz, r, w, -end, end, PANEL, a);
+    this.arc(x, z, dx, dz, r, w, -zone, zone, MINT, a);
+    if (exact) {
+      // 가운데: 띠가 모두 민트로 차고, 고리가 한 번 퍼진다
+      this.arc(x, z, dx, dz, r, w, -end, end, MINT, a);
+      const k = min(1, gone * 2.5);
+      this.hoop(x, z, r + 0.05 * k, 0.006 * (1 - k) + 0.001, 0, 1, MINT, 1 - k, this.y);
+    }
+    const lean = at * swing;
+    const thin = 0.0028 / r;
+    this.arc(x, z, dx, dz, r, w + 0.0165, lean - thin * 1.75, lean + thin * 1.75, PANEL, a);
+    this.arc(x, z, dx, dz, r, w + 0.0125, lean - thin, lean + thin, INK, a);
+  }
+
   // ── 조각들 ──
+
+  /** (dx, dz)에서 오른쪽으로 from~to만큼 (라디안) 돌아간 띠 */
+  private arc(x: number, z: number, dx: number, dz: number, r: number, w: number, from: number, to: number, c: THREE.Color, a: number): void {
+    const n = max(1, Math.ceil((to - from) * 12));
+    const y = this.y;
+    for (let i = 0; i < n; i++) {
+      const [p, q] = [from + ((to - from) * i) / n, from + ((to - from) * (i + 1)) / n];
+      const [px, pz] = [dx * cos(p) - dz * sin(p), dz * cos(p) + dx * sin(p)];
+      const [qx, qz] = [dx * cos(q) - dz * sin(q), dz * cos(q) + dx * sin(q)];
+      const [i0, o0] = [r - w / 2, r + w / 2];
+      this.put(x + px * i0, y, z + pz * i0, c, a);
+      this.put(x + px * o0, y, z + pz * o0, c, a);
+      this.put(x + qx * o0, y, z + qz * o0, c, a);
+      this.put(x + px * i0, y, z + pz * i0, c, a);
+      this.put(x + qx * o0, y, z + qz * o0, c, a);
+      this.put(x + qx * i0, y, z + qz * i0, c, a);
+    }
+  }
 
   private put(x: number, y: number, z: number, c: THREE.Color, a: number): void {
     if (this.n >= MOST) return;

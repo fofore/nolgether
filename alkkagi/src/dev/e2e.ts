@@ -1,6 +1,8 @@
-// 흉내 퀘스트로 처음부터 끝까지: 켜기, 손으로 치기, 취소, 손 사라짐, 판 옮기기와 돌리기, 멀리서 치기, 컨트롤러, 단추, 한 판 끝까지, 나가기.
+// 흉내 퀘스트로 처음부터 끝까지: 켜기, 손으로 치기, 바늘, 취소, 손 사라짐, 판 옮기기와 돌리기, 멀리서 치기, 컨트롤러, 단추, 한 판 끝까지, 나가기.
 import { Vector3 } from 'three';
 import type { Game } from '../game.ts';
+import { beats } from '../input/needle.ts';
+import { NEEDLE, PULL } from '../numbers.ts';
 import { BOARD, STONE, Thinker, makeRng, type Shot } from '../sim/index.js';
 import { NEARLY, type Emu, type Side, type Spot } from './emu.ts';
 
@@ -89,6 +91,19 @@ export async function emuTest(emu: Emu, find: () => Game | null, xrButton: HTMLB
       flow.begin(0);
       emu.run(0.1);
     };
+    /** 손을 펴기 시작한 뒤, 놓은 것으로 치는 순간까지 걸리는 시간 (손, 컨트롤러). 처음 칠 때 잰다 */
+    const slow: Record<string, number> = {};
+    /** 바늘이 want에 올 때를 기다렸다가 놓는다. 돌려주는 것은 [그때 바늘이 있어야 할 자리, 실제로 친 자리] */
+    const release = (side: Side, want = 0): readonly [number, number] => {
+      const kind = pads ? 'controller' : 'hand';
+      const n = g.held?.needle;
+      const guess = (): number => Math.sin(n!['phase'] + beats(g.held!.pull.aim.power) * Math.PI * 2 * (slow[kind] ?? 0));
+      for (let i = 0; n && i < 400 && Math.abs(guess() - want) > 0.08; i++) emu.run(1 / 72);
+      const [due, t] = [n ? guess() : 0, g.now()];
+      grab(side, false);
+      if (g.frozen) slow[kind] ??= g.frozen.t - PULL[kind].lookback - t;
+      return [due, g.frozen?.at ?? 9];
+    };
     /** 실제로 나간 수 */
     let sent: Shot | null = null;
     const real = g.shot.bind(g);
@@ -96,8 +111,8 @@ export async function emuTest(emu: Emu, find: () => Game | null, xrButton: HTMLB
       if (flow.match.turn === flow.me) sent = s;
       real(s);
     };
-    /** 돌 id를 집어 (dx, dz)로 power만큼 쳐 본다 */
-    const strike = (id: number, dx: number, dz: number, power: number, side: Side = 'right'): void => {
+    /** 돌 id를 집어 (dx, dz)로 power만큼, 바늘이 want일 때 쳐 본다 */
+    const strike = (id: number, dx: number, dz: number, power: number, side: Side = 'right', want = 0): readonly [number, number] => {
       sent = null;
       const at = spot(id);
       put(side, at);
@@ -106,17 +121,29 @@ export async function emuTest(emu: Emu, find: () => Game | null, xrButton: HTMLB
       grab(side, true);
       const len = 0.022 + (0.13 - 0.022) * power;
       pull(side, at, way(-dx * len, -dz * len));
-      grab(side, false);
+      const seen = release(side, want);
       aside();
+      return seen;
     };
 
     // ── 손 ──
+    fresh();
+    strike(2, 0, -1, 0.6); // 놓는 데 걸리는 시간 재기
     fresh();
     strike(2, 0, -1, 0.6);
     let s = sent as Shot | null;
     ok('손으로 꼬집어 치기', !!s && s.stone === 2 && s.dz < -0.99 && Math.abs(s.power - 0.6) < 0.12, s ?? '안 나감');
     const secs = until();
     ok('컴퓨터가 겨누고 치고 차례가 돌아옴', flow.phase === 'aim' && flow.match.shots === 2, { 걸린초: secs, 수: flow.match.shots });
+
+    // ── 바늘 ──
+    for (const [name, want] of [['왼쪽', -0.8], ['오른쪽', 0.8]] as const) {
+      fresh();
+      const [due, real] = strike(2, 0, -1, 0.9, 'right', want);
+      s = sent as Shot | null;
+      const fair = Math.abs(due - real) < 0.03; // 손을 펴기 전, 눈으로 본 그 순간의 바늘
+      ok(`바늘이 ${name}일 때 놓으면 ${name}으로 휜다`, !!s && fair && s.dx * want > 0.1 && s.power < 0.9 * (1 - NEEDLE.loss * 0.5), { 본바늘: +due.toFixed(2), 친바늘: +real.toFixed(2), ...s });
+    }
 
     fresh();
     let c = { ...g.counts };
@@ -170,7 +197,7 @@ export async function emuTest(emu: Emu, find: () => Game | null, xrButton: HTMLB
     grab('right', true);
     const took = g.held as { stone: number } | null;
     pull('right', far, [0, 0, 0.1], 0.35, at);
-    grab('right', false);
+    release('right');
     s = sent as Shot | null;
     ok('멀리서 가리켜 치기', took?.stone === 3 && !!s && s.dz < -0.97, s ?? { 집음: took?.stone ?? '없음' });
     until();
@@ -268,6 +295,8 @@ export async function emuTest(emu: Emu, find: () => Game | null, xrButton: HTMLB
     emu.device.primaryInputMode = 'controller';
     aside();
     emu.run(0.2);
+    fresh();
+    strike(2, 0.3, -0.954, 0.8); // 놓는 데 걸리는 시간 재기
     fresh();
     strike(2, 0.3, -0.954, 0.8);
     s = sent as Shot | null;

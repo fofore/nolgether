@@ -135,6 +135,13 @@ export class Sound {
     this.hiss(c, 900, 2600, 0.09 + 0.05 * k, 0.12 + 0.22 * k, 1.1);
     this.tone(c, 460, 170, 0.09, 0.14 + 0.12 * k, 'triangle');
   }
+  /** 바늘이 가운데일 때 놓음: 맑은 두 음 */
+  exact(): void {
+    const c = this.ready('exact', 0.05);
+    if (!c) return;
+    this.tone(c, 1319, 1319, 0.12, 0.13, 'triangle', 0.02);
+    this.tone(c, 1976, 1976, 0.24, 0.12, 'sine', 0.08);
+  }
   grab(): void {
     const c = this.ready('grab', 0.04);
     if (c) this.tone(c, 900, 1150, 0.035, 0.12, 'triangle');

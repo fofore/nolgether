@@ -27,9 +27,10 @@ export const PHYS = {
  * 컴퓨터의 솜씨.
  * tries = 겨눠 볼 곳(상대 돌의 어디를 맞힐지), powers = 세기, check = 조금씩 빗나가도 좋은 수인지 다시 따져 볼 수의 개수,
  * aim = 손 떨림(라디안), power = 세기 흔들림, careless = 아무렇게나 두는 비율
+ * 사람은 흔들리는 바늘(input/needle.ts)을 맞춰야 하지만 컴퓨터는 이 숫자만큼만 빗나간다. 둘의 균형은 test/balance.test.ts로 잰다
  */
 export const LEVELS = {
   easy: { name: '쉬움', tries: [0], powers: [0.45, 0.75], check: 0, aim: 0.13, power: 0.16, careless: 0.35 }, // 임시값
-  normal: { name: '보통', tries: [-0.45, 0, 0.45], powers: [0.45, 0.65, 0.9], check: 0, aim: 0.065, power: 0.1, careless: 0.08 }, // 임시값
-  hard: { name: '어려움', tries: [-0.7, -0.35, 0, 0.35, 0.7], powers: [0.45, 0.6, 0.8, 1], check: 10, aim: 0.03, power: 0.05, careless: 0 }, // 임시값
+  normal: { name: '보통', tries: [-0.45, 0, 0.45], powers: [0.45, 0.65, 0.9], check: 0, aim: 0.055, power: 0.09, careless: 0.08 }, // 임시값
+  hard: { name: '어려움', tries: [-0.7, -0.35, 0, 0.35, 0.7], powers: [0.45, 0.6, 0.8, 1], check: 10, aim: 0.05, power: 0.07, careless: 0 }, // 임시값
 };
