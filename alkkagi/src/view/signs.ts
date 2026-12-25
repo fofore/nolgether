@@ -1,8 +1,10 @@
 // 혼합현실에서 판 곁에 서는 작은 표지판들. 손으로 닿거나 가리켜서 꼬집는다.
-// 뒤: 누구 차례인지와 남은 돌. 오른쪽: 단추. 앞: 자리 옮기기 손잡이. 왼쪽: 친구를 기다릴 때의 방 코드. 끝나면 판 위: 쪽지.
+// 뒤: 누구 차례인지와 남은 돌. 오른쪽: 단추. 끝나면 판 위: 쪽지.
+// 판을 줄이거나 키우거나 기울이면 판의 끝을 따라가되, 크기는 눈에 보이는 크기가 늘 비슷하게 따로 정한다 (판과 함께 작아지거나 커지지 않는다).
 import * as THREE from 'three';
+import type { Table } from '../../../shared/table/index.ts';
 import type { Plate } from '../input/pick.ts';
-import { BOARD, bounds, type BoardMap } from '../sim/index.js';
+import { BOARD } from '../sim/index.js';
 import { canvas } from './textures.ts';
 
 /** 친구 이름에는 Pretendard에 없는 글자도 온다. 한 이름 안에서 글꼴이 섞이지 않게 기기의 글꼴로 */
@@ -19,6 +21,7 @@ const MINT = '#7FDDB6';
 const MINT_INK = '#0B1F18';
 /** 1미터를 몇 픽셀로 그리는지 */
 const PX = 2400;
+const UP = new THREE.Vector3(0, 1, 0);
 
 /** 판 위에 크게 뜨는 쪽지: 결과, 친구가 나감 */
 export interface Card {
@@ -28,12 +31,14 @@ export interface Card {
   glad: boolean;
   /** 첫째 단추. id가 ''이면 눌리지 않고, null이면 없다 */
   yes: { id: string; label: string } | null;
-  /** 나가기 단추의 글 */
-  no: string;
+  /** 둘째 단추: 나가기 */
+  no: { id: string; label: string };
 }
 
 export interface SignText {
   turn: string;
+  /** 여럿이 두거나 구경할 때: 지금 칠 사람과 그 편. 있으면 turn 대신 보인다 */
+  up: { name: string; tag: string; ours: boolean } | null;
   /** 내 차례라 눈에 띄게 */
   mine: boolean;
   /** 나, 상대 */
@@ -43,8 +48,6 @@ export interface SignText {
   white: boolean;
   all: number;
   card: Card | null;
-  /** 친구를 기다리는 방의 코드 (없으면 '') */
-  code: string;
   /** 친구와 두는 중 (난이도와 처음부터가 없다) */
   duo: boolean;
   level: string;
@@ -64,10 +67,13 @@ function round(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: 
 }
 
 /** 표지판의 바탕 */
-function board(g: CanvasRenderingContext2D, w: number, h: number, r: number, fill = PANEL): void {
+function board(g: CanvasRenderingContext2D, w: number, h: number, r: number): void {
   round(g, 2, 2, w - 4, h - 4, r, EDGE);
-  round(g, 6, 6, w - 12, h - 12, r - 4, fill);
+  round(g, 6, 6, w - 12, h - 12, r - 4, PANEL);
 }
+
+/** 사람 이름이 든 글 */
+const named = (s: string): boolean => s.includes('님이');
 
 /** 칸에 넘치면 글자를 줄여 언제나 한 줄 */
 function word(g: CanvasRenderingContext2D, s: string, x: number, y: number, size: number, color: string, most: number, align: CanvasTextAlign = 'center', plain = false): void {
@@ -103,6 +109,22 @@ function stone(g: CanvasRenderingContext2D, x: number, y: number, r: number, whi
   }
 }
 
+/** 100%일 때 놓이는 모습. lean과 turn은 그때의 각도이고, up과 across는 그때 눈이 보이던 각도: 판이 달라져 눈이 다른 쪽에 있으면 그만큼 더 돌아본다 */
+interface Spot {
+  /** 눈까지의 거리 (미터): 이보다 멀면 그만큼 크게, 가까우면 작게 */
+  far: number;
+  big: number;
+  least: number;
+  most: number;
+  lean: number;
+  up: number;
+  turn: number;
+  across: number;
+}
+const STATUS: Spot = { far: 0.914, big: 1.22, least: 0.62, most: 2.2, lean: -0.32, up: 0.375, turn: 0, across: 0 }; // 임시값
+const MENU: Spot = { far: 0.715, big: 1, least: 0.75, most: 2.4, lean: -0.75, up: 0.535, turn: -0.25, across: -0.647 }; // 임시값
+const CARD: Spot = { far: 0.552, big: 1, least: 0.8, most: 1.5, lean: -0.42, up: 0.44, turn: 0, across: 0 }; // 임시값
+
 class Panel {
   readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   readonly plates: Plate[] = [];
@@ -112,6 +134,7 @@ class Panel {
   private readonly h: number;
   private readonly rects: readonly Rect[];
   private last = '';
+  big = 1;
 
   constructor(w: number, h: number, rects: readonly Rect[]) {
     const [c, g] = canvas(Math.round(w * PX), Math.round(h * PX));
@@ -127,18 +150,22 @@ class Panel {
     for (const [id, , , rw, rh] of rects) this.plates.push({ id, center: new THREE.Vector3(), right: new THREE.Vector3(), up: new THREE.Vector3(), w: rw / 2, h: rh / 2 });
   }
 
-  at(x: number, y: number, z: number, lean: number, turn = 0): this {
-    this.mesh.position.set(x, y, z);
+  /** 방의 at에. lean = 뒤로 누운 각도, turn = 옆으로 돈 각도, big = 몇 배로 */
+  at(at: THREE.Vector3, lean: number, turn: number, big: number): void {
+    this.big = big;
+    this.mesh.position.copy(at);
     this.mesh.rotation.set(lean, turn, 0, 'YXZ');
+    this.mesh.scale.setScalar(big);
     this.mesh.updateMatrix();
     const m = this.mesh.matrix;
     this.rects.forEach(([, rx, ry, rw, rh], i) => {
       const p = this.plates[i]!;
+      p.w = (rw / 2) * big;
+      p.h = (rh / 2) * big;
       p.right.setFromMatrixColumn(m, 0).normalize();
       p.up.setFromMatrixColumn(m, 1).normalize();
       p.center.set(rx + rw / 2 - this.w / 2, this.h / 2 - ry - rh / 2, 0).applyMatrix4(m);
     });
-    return this;
   }
 
   /** key가 달라졌을 때만 다시 그린다 */
@@ -160,6 +187,7 @@ class Panel {
 }
 
 export class Signs {
+  /** 방의 좌표 그대로 (판과 함께 커지지 않는다) */
   readonly group = new THREE.Group();
   private readonly status = new Panel(0.4, 0.105, []);
   private readonly menu = new Panel(0.15, 0.172, [
@@ -167,9 +195,7 @@ export class Signs {
     ['level', 0.01, 0.064, 0.13, 0.044],
     ['quit', 0.01, 0.118, 0.13, 0.044],
   ]);
-  private readonly grip = new Panel(0.19, 0.036, [['grip', 0, 0, 0.19, 0.036]]);
   private readonly leave = new Panel(0.15, 0.064, [['quit', 0.01, 0.01, 0.13, 0.044]]);
-  private readonly code = new Panel(0.17, 0.12, []);
   private readonly card = new Panel(0.32, 0.185, [
     ['quit', 0.018, 0.115, 0.13, 0.052],
     ['again', 0.158, 0.115, 0.144, 0.052],
@@ -181,18 +207,12 @@ export class Signs {
   private now: SignText | null = null;
   private readonly able: Plate[] = [];
   private readonly all: readonly Panel[];
+  private laid = -1;
+  private readonly v = new THREE.Vector3();
+  private readonly eye = new THREE.Vector3();
 
-  constructor(map: BoardMap) {
-    const b = bounds(map);
-    this.status.at((b.x0 + b.x1) / 2, BOARD.thick + 0.05, b.z0 - 0.08, -0.32).mesh.scale.setScalar(1.22);
-    this.menu.at(b.x1 + 0.12, 0.075, 0.03, -0.75, -0.25);
-    this.leave.at(b.x1 + 0.12, 0.05, 0.03, -0.75, -0.25);
-    this.code.at(b.x0 - 0.125, 0.07, 0.0, -0.75, 0.25);
-    this.tip.at((b.x0 + b.x1) / 2, BOARD.thick + 0.148, b.z0 - 0.112, -0.32).mesh.scale.setScalar(1.15);
-    this.grip.at((b.x0 + b.x1) / 2, 0.022, b.z1 + 0.055, -0.8);
-    this.card.at((b.x0 + b.x1) / 2, BOARD.thick + 0.15, 0.02, -0.42);
-    this.card.plates[2]!.id = 'quit';
-    this.all = [this.status, this.menu, this.leave, this.code, this.grip, this.card, this.tip];
+  constructor() {
+    this.all = [this.status, this.menu, this.leave, this.card, this.tip];
     this.group.add(...this.all.map((p) => p.mesh));
     // 글꼴은 글자 묶음마다 따로 받아진다: 새 묶음이 올 때마다 다시 그려야 몇 글자만 다른 글꼴로 남지 않는다
     document.fonts?.addEventListener('loadingdone', this.redo);
@@ -203,8 +223,9 @@ export class Signs {
 
   private readonly study = (): void => {
     this.redo();
-    this.learn('나 컴퓨터 내 차례 생각 중 자리 옮기기 처음부터 다시 하기 난이도 쉬움 보통 어려움 나가기 나갈까요? 한 번 더 눌러요 이겼어요! 졌어요 무승부! 0123456789');
-    this.learn('친구를 기다리는 중 방 코드 친구 차례 연결 중 친구가 잠시 나갔어요 바늘이 가운데일 때 놓아요 아직 안 와요 더 기다리기 처음으로 한 판 더 하재요 사라졌어요 다른 곳에서 이어서');
+    this.learn('나 컴퓨터 내 차례 생각 중 처음부터 다시 하기 난이도 쉬움 보통 어려움 나가기 나갈까요? 한 번 더 눌러요 이겼어요! 졌어요 무승부! 0123456789');
+    this.learn('우리 편 상대 편 검은 돌 흰 돌 구경하는 중이에요 빼고 하기 이 이겼어요!');
+    this.learn('친구를 기다리는 중 친구 차례 연결 중 친구가 잠시 나갔어요 오고 있어요 바늘이 가운데일 때 놓아요 안 와요 더 기다리기 한 판 더 하재요 게임이 끝났어요 대기실로 방이 사라졌어요 다른 창에서 하고 있어요');
   };
 
   private readonly redo = (): void => this.all.forEach((p) => p.forget());
@@ -221,6 +242,7 @@ export class Signs {
     if (this.pop <= 0.9) return this.none;
     const [quit, yes, only] = this.card.plates;
     this.able.length = 0;
+    quit!.id = only!.id = s.card.no.id;
     this.able.push(s.card.yes ? quit! : only!);
     if (s.card.yes?.id) {
       yes!.id = s.card.yes.id;
@@ -228,8 +250,40 @@ export class Signs {
     }
     return this.able;
   }
-  get handle(): Plate | null {
-    return this.group.visible ? this.grip.plates[0]! : null;
+
+  /** 판이 움직였을 때만 다시 놓는다: 고개를 움직여도 표지판은 가만히 있다 */
+  lay(table: Table, head: THREE.Vector3): void {
+    if (this.laid === table.version) return;
+    this.laid = table.version;
+    const { side, scale } = table;
+    const thick = BOARD.thick * scale;
+    // 뒤 끝의 너머. 도움말은 그 위에 이어서
+    const k = this.put(this.status, STATUS, table, head, (m, v) => table.around(v, 0, thick + 0.05 * m, side.deep + 0.08 * m));
+    const { mesh } = this.status;
+    this.tip.at(this.v.setFromMatrixColumn(mesh.matrix, 1).setLength(0.1031 * k).add(mesh.position), mesh.rotation.x, mesh.rotation.y, 1.15 * k);
+    // 오른쪽. 판이 넓어지면 옆으로 멀어져 고개를 돌려야 보이므로, 그만큼 뒤쪽 모서리로 물러나며 판에 가리지 않게 올라온다
+    const wide = THREE.MathUtils.smoothstep(side.deep, 0.5, 0.85); // 임시값
+    const deep = THREE.MathUtils.lerp(Math.min(0.22, side.deep / 2), side.deep, wide);
+    this.put(this.menu, MENU, table, head, (m, v) => table.around(v, side.right + 0.12 * m, 0.075 * m + (thick + 0.03 * m) * wide, deep));
+    this.put(this.leave, MENU, table, head, (m, v) => table.around(v, side.right + 0.12 * m, 0.05 * m + thick * wide, deep));
+    // 판 위
+    this.put(this.card, CARD, table, head, (m, v) => table.around(v, 0, thick + 0.15 * m, Math.min(0.23, side.deep * 0.46)));
+  }
+
+  /** where = 몇 배로 할지에 따라 놓을 자리. 몇 배로 했는지 돌려준다 */
+  private put(p: Panel, s: Spot, table: Table, head: THREE.Vector3, where: (m: number, v: THREE.Vector3) => THREE.Vector3): number {
+    const { v, eye } = this;
+    // 크기에 따라 자리가, 자리에 따라 크기가 조금 달라진다: 두 번이면 넉넉하다
+    let m = 1;
+    for (let i = 0; i < 2; i++) m = Math.min(s.most, Math.max(s.least, head.distanceTo(where(m, v)) / s.far));
+    where(m, v);
+    // 앞자리가 보는 쪽에서 본 눈
+    eye.subVectors(head, v).applyAxisAngle(UP, -table.yaw);
+    const flat = Math.hypot(eye.x, eye.z);
+    const lean = s.lean - (Math.atan2(eye.y, flat) - s.up);
+    const turn = flat > 0.1 ? s.turn + Math.max(-0.9, Math.min(0.9, Math.atan2(eye.x, eye.z) - s.across)) : s.turn;
+    p.at(v, Math.max(-1.3, Math.min(0.6, lean)), table.yaw + turn, s.big * m);
+    return m;
   }
 
   update(dt: number, s: SignText, hot: string): void {
@@ -238,20 +292,22 @@ export class Signs {
     this.pop = card ? Math.min(1, this.pop + dt * 3.2) : 0;
     const k = this.pop;
     this.card.mesh.visible = k > 0;
-    this.card.mesh.scale.setScalar(k < 1 ? 1 + 1.9 * (k - 1) ** 3 + 0.9 * (k - 1) ** 2 : 1);
+    this.card.mesh.scale.setScalar(this.card.big * (k < 1 ? 1 + 1.9 * (k - 1) ** 3 + 0.9 * (k - 1) ** 2 : 1));
     this.status.mesh.visible = !card;
     this.menu.mesh.visible = !card && !s.duo;
     this.leave.mesh.visible = !card && s.duo;
-    this.code.mesh.visible = !card && s.code !== '';
 
-    this.status.draw(`${s.turn}|${s.mine}|${s.left}|${s.names}|${s.white}`, (g, w, h) => {
+    const { up } = s;
+    this.status.draw(`${s.turn}|${up?.name}|${up?.tag}|${s.mine}|${s.left}|${s.names}|${s.white}`, (g, w, h) => {
       board(g, w, h, 54);
-      round(g, w / 2 - 172, 26, 344, 96, 48, s.mine ? MINT : FIELD);
-      word(g, s.turn, w / 2, 74, 58, s.mine ? MINT_INK : INK, 310);
+      // 편이 있으면 양쪽 글이 짧아서("우리", "상대") 이름이 넓게 들어간다
+      const wide = up?.tag ? 620 : 344;
+      round(g, (w - wide) / 2, 26, wide, 96, 48, s.mine ? MINT : FIELD);
+      word(g, up ? `${up.tag ? `${up.tag} · ` : ''}${up.name} 차례` : s.turn, w / 2, 74, 58, s.mine ? MINT_INK : up?.ours ? MINT : INK, wide - 34, 'center', !!up);
       s.names.forEach((name, who) => {
         const dir = who === 0 ? 1 : -1;
         const x = who === 0 ? 44 : w - 44;
-        word(g, name, x, 74, 46, INK, 240, who === 0 ? 'left' : 'right', s.duo);
+        word(g, name, x, 74, 46, INK, up?.tag ? 110 : 240, who === 0 ? 'left' : 'right', s.duo);
         for (let i = 0; i < s.all; i++) stone(g, x + dir * (28 + i * 68), 180, 27, (who === 1) !== s.white, i < s.left[who]!);
       });
     });
@@ -259,7 +315,7 @@ export class Signs {
     if (s.tip) {
       this.tip.draw(s.tip, (g, w, h) => {
         board(g, w, h, h / 2 - 2);
-        word(g, s.tip, w / 2, h / 2, 50, INK, w - 70);
+        word(g, s.tip, w / 2, h / 2, 50, INK, w - 70, 'center', named(s.tip));
       });
     }
     const names: Record<string, string> = { again: s.again, level: s.level, quit: s.quit };
@@ -279,30 +335,18 @@ export class Signs {
       round(g, x, y, bw, bh, 26, on ? MINT : FIELD);
       word(g, s.quit, x + bw / 2, y + bh / 2, 46, on ? MINT_INK : SUB, bw - 36);
     });
-    if (s.code) {
-      this.code.draw(s.code, (g, w, h) => {
-        board(g, w, h, 44);
-        word(g, '방 코드', w / 2, 58, 46, SUB, w - 60);
-        word(g, s.code, w / 2, 170, 148, MINT, w - 60);
-      });
-    }
-    this.grip.draw(`${hot === 'grip'}`, (g, w, h) => {
-      const on = hot === 'grip';
-      board(g, w, h, h / 2 - 2, on ? MINT : PANEL);
-      word(g, '↔ 자리 옮기기', w / 2, h / 2, 44, on ? MINT_INK : SUB, w - 60);
-    });
     if (!card) return;
     const { yes } = card;
-    this.card.draw(`${card.title}|${card.line}|${card.no}|${yes?.id}|${yes?.label}|${hot}`, (g, w, h, at) => {
+    this.card.draw(`${card.title}|${card.line}|${card.no.label}|${yes?.id}|${yes?.label}|${hot}`, (g, w, h, at) => {
       board(g, w, h, 60);
-      word(g, card.title, w / 2, card.line ? 112 : 140, 118, card.glad ? MINT : INK, w - 80);
+      word(g, card.title, w / 2, card.line ? 112 : 140, 118, card.glad ? MINT : INK, w - 80, 'center', named(card.title));
       word(g, card.line, w / 2, 220, 46, SUB, w - 80, 'center', s.duo);
       const button = (key: string, label: string, fill: string, color: string): void => {
         const [x, y, bw, bh] = at(key);
         round(g, x, y, bw, bh, 36, fill);
         word(g, label, x + bw / 2, y + bh / 2, 58, color, bw - 40);
       };
-      button(yes ? 'quit' : 'only', card.no, hot === 'quit' ? '#46535A' : FIELD, hot === 'quit' ? INK : SUB);
+      button(yes ? 'quit' : 'only', card.no.label, hot === card.no.id ? '#46535A' : FIELD, hot === card.no.id ? INK : SUB);
       if (yes) button('again', yes.label, !yes.id ? '#1F2527' : hot === yes.id ? '#C4F5E1' : MINT, yes.id ? MINT_INK : SUB);
     });
   }

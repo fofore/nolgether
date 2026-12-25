@@ -1,4 +1,5 @@
 // 돌: 볼록한 렌즈 모양. 판 위에서는 규칙이 정한 자리에, 떨어지면 모서리에서 기울어 책상으로 굴러 내린 뒤 스르르 사라진다.
+// 판을 기울였어도 떨어진 돌은 반듯한 책상 위로 떨어진다: 모서리를 벗어나는 순간 판(group)에서 책상(level)으로 옮긴다.
 import * as THREE from 'three';
 import type { Flow } from '../flow.ts';
 import { BOARD, STONE, wayOut, type BoardMap, type Match, type RollEvent } from '../sim/index.js';
@@ -31,6 +32,9 @@ class Falling {
   still = 0;
   fade = 1;
   hits = 0;
+  /** 책상으로 옮겼는지, 기울인 판에서 벗어났을 때 돌이 누워 있던 방향 (평평한 판이었으면 null) */
+  level = false;
+  lean: THREE.Quaternion | null = null;
 }
 
 function lens(): THREE.BufferGeometry {
@@ -51,28 +55,34 @@ function lens(): THREE.BufferGeometry {
 }
 
 export interface StoneNoise {
-  /** 책상에 부딪힘 (세기 0~1) */
-  land(strength: number, x: number): void;
+  /** 책상에 부딪힘 (세기 0~1). (x, z)는 책상 기준 */
+  land(strength: number, x: number, z: number): void;
 }
 
 export class StonesView {
+  /** 판 위의 것: 판과 함께 기운다 */
   readonly group = new THREE.Group();
+  /** 책상으로 떨어진 것. 판의 부모와 같은 자리, 방향, 크기지만 기울지 않는 곳에 넣는다 (game.ts의 desk) */
+  readonly level = new THREE.Group();
   /** 살짝 커 보이는 돌 (집은 돌) */
   lifted = -1;
   /** 검은 돌과 흰 돌의 재질 */
   readonly looks: readonly [THREE.MeshStandardMaterial, THREE.MeshStandardMaterial];
   private readonly shades: StoneShades;
+  private readonly below: StoneShades;
   private readonly list: { mesh: THREE.Mesh; solid: THREE.Material; clear: THREE.MeshStandardMaterial; fall: Falling; turn: number; turning: number; big: number }[] = [];
   private readonly map: BoardMap;
   private readonly noise: StoneNoise;
   private readonly at = { x: 0, z: 0, vx: 0, vz: 0 };
   private readonly axis = new THREE.Vector3();
   private readonly q = new THREE.Quaternion();
+  private readonly q2 = new THREE.Quaternion();
   private readonly up = new THREE.Vector3(0, 1, 0);
+  private readonly flat = new THREE.Quaternion();
   /** 가장 빠른 돌의 빠르기 (미끄러지는 소리) */
   fastest = 0;
-  /** 가장 빠른 돌의 가로 자리 */
-  where = 0;
+  /** 가장 빠른 돌의 자리 */
+  readonly where = { x: 0, z: 0 };
 
   constructor(map: BoardMap, noise: StoneNoise) {
     /** 돌마다 주인 (match.js의 createMatch와 같은 차례) */
@@ -81,7 +91,9 @@ export class StonesView {
     this.map = map;
     this.noise = noise;
     this.shades = new StoneShades(count);
+    this.below = new StoneShades(count);
     this.group.add(this.shades.mesh);
+    this.level.add(this.below.mesh);
     const shape = lens();
     const make = (black: boolean): THREE.MeshStandardMaterial =>
       black
@@ -113,6 +125,8 @@ export class StonesView {
       s.turning = 0;
       s.mesh.material = s.solid;
       s.mesh.visible = m.stones[i]!.on;
+      this.group.add(s.mesh);
+      this.below.set(i, 0, 0, 0, 0, 0, 0);
     });
   }
 
@@ -164,7 +178,8 @@ export class StonesView {
       const v = hypot(a.vx, a.vz);
       if (v > this.fastest) {
         this.fastest = v;
-        this.where = a.x;
+        this.where.x = a.x;
+        this.where.z = a.z;
       }
       if (v < 0.02) s.turning *= exp(-dt * 12);
       s.big += ((this.lifted === i ? 1.07 : 1) - s.big) * min(1, dt * 18);
@@ -191,6 +206,7 @@ export class StonesView {
       f.state = 'air';
       f.vy = -f.speed * n - f.spin * f.out * c * 0.5;
       f.speed = max(0.2, f.speed * c + f.spin * STONE.half);
+      this.leave(s, f);
       return;
     }
     if (f.state === 'air') {
@@ -199,10 +215,17 @@ export class StonesView {
       f.x += f.dx * f.speed * dt;
       f.z += f.dz * f.speed * dt;
       f.tilt += f.spin * dt;
-      const low = STONE.half * abs(cos(f.tilt)) + STONE.r * abs(sin(f.tilt));
+      let [c, n] = [abs(cos(f.tilt)), abs(sin(f.tilt))];
+      if (f.lean) {
+        // 판의 기울기는 떨어지는 동안 서서히 사라진다
+        f.lean.slerp(this.flat, 1 - exp(-dt * (f.hits ? 14 : 5))); // 임시값
+        c = min(1, abs(this.axis.copy(this.up).applyQuaternion(this.turned(s, f)).y));
+        n = Math.sqrt(1 - c * c);
+      }
+      const low = STONE.half * c + STONE.r * n;
       if (f.y <= low) {
         f.y = low;
-        if (f.vy < -0.12 && f.hits < 3) this.noise.land(min(1, -f.vy / 1.1) * (f.hits ? 0.6 : 1), f.x);
+        if (f.vy < -0.12 && f.hits < 3) this.noise.land(min(1, -f.vy / 1.1) * (f.hits ? 0.6 : 1), f.x, f.z);
         f.vy = -f.vy * FALL.bounce;
         f.spin *= 0.5;
         f.speed *= 0.72;
@@ -216,6 +239,7 @@ export class StonesView {
         f.spin *= exp(-dt * 16);
         if (f.speed <= 0.001 && abs(f.tilt - flat) < 0.02 && abs(f.vy) < 0.08) {
           f.tilt = flat;
+          f.lean = null;
           f.y = STONE.half;
           f.state = 'rest';
         }
@@ -230,18 +254,45 @@ export class StonesView {
     if (f.fade <= 0) f.state = 'gone';
   }
 
+  /** 판에서 책상으로: 자리와 나아가던 쪽과 누운 방향을 책상 기준으로 바꾼다 */
+  private leave(s: (typeof this.list)[number], f: Falling): void {
+    f.level = true;
+    this.level.add(s.mesh);
+    const [from, to] = [this.group.parent, this.level.parent];
+    if (!from || !to) return;
+    // 책상에서 본 판의 기울기
+    const tilt = this.q2.copy(to.quaternion).invert().multiply(from.quaternion);
+    if (1 - abs(tilt.w) < 1e-9) return;
+    const { axis } = this;
+    axis.set(f.x, f.y, f.z).multiplyScalar(from.scale.x).applyQuaternion(from.quaternion).add(from.position).sub(to.position).applyQuaternion(this.q.copy(to.quaternion).invert()).divideScalar(to.scale.x);
+    [f.x, f.y, f.z] = [axis.x, axis.y, axis.z];
+    const lean = tilt.clone().multiply(this.q.setFromAxisAngle(axis.set(f.dz, 0, -f.dx), f.tilt));
+    axis.set(f.dx * f.speed, f.vy, f.dz * f.speed).applyQuaternion(tilt);
+    f.vy = axis.y;
+    const speed = hypot(axis.x, axis.z);
+    if (speed > 1e-4) [f.dx, f.dz] = [axis.x / speed, axis.z / speed];
+    f.speed = max(0.2, speed);
+    f.lean = this.q.setFromAxisAngle(axis.set(f.dz, 0, -f.dx), -f.tilt).multiply(lean).clone();
+  }
+
+  /** 떨어지는 돌의 방향: 나아가는 쪽으로 넘어간다 */
+  private turned(s: (typeof this.list)[number], f: Falling): THREE.Quaternion {
+    const q = this.q2.setFromAxisAngle(this.axis.set(f.dz, 0, -f.dx), f.tilt);
+    if (f.lean) q.multiply(f.lean);
+    return q.multiply(this.q.setFromAxisAngle(this.up, s.turn));
+  }
+
   private pose(i: number, s: (typeof this.list)[number], f: Falling): void {
     s.mesh.visible = f.state !== 'gone';
+    this.shades.set(i, 0, 0, 0, 0, 0, 0);
     if (f.state === 'gone') {
-      this.shades.set(i, 0, 0, 0, 0, 0, 0);
+      this.below.set(i, 0, 0, 0, 0, 0, 0);
       return;
     }
-    // 나아가는 쪽으로 넘어간다
-    this.axis.set(f.dz, 0, -f.dx);
     s.mesh.position.set(f.x, f.y, f.z);
     s.mesh.scale.setScalar(1);
-    s.mesh.quaternion.setFromAxisAngle(this.axis, f.tilt).multiply(this.q.setFromAxisAngle(this.up, s.turn));
+    s.mesh.quaternion.copy(this.turned(s, f));
     const high = min(1, max(0, f.y - STONE.half) / BOARD.thick);
-    this.shades.set(i, f.x, 0.0006, f.z, STONE.r * (1.42 + high * 0.6), f.state === 'tip' ? 0 : (1 - high * 0.6) * f.fade, high);
+    this.below.set(i, f.x, 0.0006, f.z, STONE.r * (1.42 + high * 0.6), f.state === 'tip' ? 0 : (1 - high * 0.6) * f.fade, high);
   }
 }

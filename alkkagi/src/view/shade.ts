@@ -55,8 +55,8 @@ export class StoneShades {
   }
 }
 
-/** 네모난 것(판)이 책상에 드리우는 그늘 */
-export function boxShade(w: number, d: number, soft: number, dark: number, round = 0.01): THREE.Mesh {
+/** 네모난 것(판)이 책상에 드리우는 그늘. 짙기는 재질의 uDark */
+export function boxShade(w: number, d: number, soft: number, dark: number, round = 0.01): THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial> {
   const [W, D] = [w / 2 + soft * 1.6, d / 2 + soft * 1.6];
   const m = new THREE.Mesh(
     new THREE.PlaneGeometry(W * 2, D * 2).rotateX(-Math.PI / 2),

@@ -16,6 +16,7 @@ const info = {
   maxPlayers: 10,
   recommended: '3~10명',
   minutes: '5분',
+  kinds: ['meet'], // 인터넷 속도 차이로 불공평해서 멀리서는 뺐다
 };
 
 const catalog = {};

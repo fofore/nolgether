@@ -231,6 +231,10 @@ button.step { cursor: pointer; }
   text-align: center;
 }
 
+/* 아직 만드는 중인 게임의 빈자리 */
+.game-tile.soon { padding: 0; align-items: center; justify-content: center; color: var(--muted); font-size: 14px; font-weight: 600; cursor: default; }
+.game-tile.soon::before { content: none; }
+
 .picked { background: var(--field); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; }
 .card.picked { background: var(--surface); padding: 18px; gap: 4px; overflow: hidden; }
 .picked-pic { display: block; width: calc(100% + 36px); max-width: none; height: auto; aspect-ratio: 2 / 1; object-fit: cover; margin: -18px -18px 12px; }
@@ -1177,6 +1181,27 @@ body.screen .sc-seal { width: 48px; height: 48px; }
 body.screen .sc-warn, body.screen .sc-meta { font-size: 20px; }
 body.screen .sc-news { font-size: 22px; }
 
+/* ---------- alkkagi: 남은 돌 (떨어진 돌은 빈자리) */
+
+a.btn { text-align: center; text-decoration: none; }
+/* 대기실의 자리 */
+.ak-side { display: flex; align-items: flex-start; gap: 8px; }
+.ak-side + .ak-side { margin-top: 2px; }
+.ak-side > b { flex: 0 0 72px; line-height: 44px; font-size: 14px; font-weight: 600; white-space: nowrap; }
+.ak-side .chips { min-width: 0; }
+.ak-side .chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ak-side span.chip { line-height: 30px; cursor: default; }
+.ak-stones { margin-left: auto; display: inline-flex; gap: 6px; }
+.ak-stones i { width: 18px; height: 18px; }
+.ak-dot { display: inline-block; width: 14px; height: 14px; margin-right: 6px; vertical-align: -2px; }
+.ak-stones i, .ak-dot { border-radius: 50%; background: radial-gradient(circle at 34% 28%, #6B7074, #08090A 62%); box-shadow: 0 0 0 1.5px var(--muted); }
+.ak-stones.white i, .ak-dot.white { background: radial-gradient(circle at 34% 28%, #FFFFFF, #E4E6E3 70%); box-shadow: none; }
+.ak-stones i.gone { background: none; box-shadow: inset 0 0 0 1.5px var(--edge); transform: scale(0.55); }
+body.screen .ak-side > b { flex-basis: 110px; font-size: 20px; line-height: 50px; }
+body.screen .ak-side .chip { font-size: 22px; min-height: 50px; line-height: 36px; }
+body.screen .ak-stones { gap: 12px; }
+body.screen .ak-stones i { width: 40px; height: 40px; }
+
 /* ---------- big screen (TV / 노트북) */
 
 body.screen .page { max-width: 1100px; padding: 32px 40px; gap: 20px; }
@@ -1312,7 +1337,7 @@ body.screen .tally-row .who { width: 180px; font-size: 22px; }
 .hm .hm-lead { margin: 16px 0; color: var(--muted); font-size: 15px; line-height: 1.4; }
 .hm .hm-h { margin: 0 0 14px; font-size: 18px; font-weight: 700; line-height: 1.3; }
 .hm-h small { display: block; margin-top: 4px; font-size: 14px; font-weight: 400; color: var(--muted); }
-.hm .hm-grid + .hm-h { margin-top: 36px; }
+.hm .hm-grid + .hm-h, .hm .hm-solo + .hm-h { margin-top: 36px; }
 
 /* 게임 카드 */
 .hm-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 12px; }
@@ -1333,7 +1358,6 @@ body.screen .tally-row .who { width: 180px; font-size: 22px; }
 .hm-solo li { display: flex; align-items: center; gap: 10px; line-height: 1.4; }
 .hm-solo li::before { content: ''; flex: none; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
 .hm-solo .hm-btn { margin-top: 20px; }
-.hm .hm-solo .hint { margin-top: 12px; font-size: 14px; color: var(--muted); }
 
 /* 방 만들기 · 초대 링크 화면 */
 .hm-narrow { width: 100%; max-width: 440px; margin: 0 auto; }
@@ -1345,7 +1369,14 @@ body.screen .tally-row .who { width: 180px; font-size: 22px; }
 .hm-form h1 b { color: var(--accent); font-weight: inherit; }
 .hm .hm-form .meta { margin-top: 2px; font-size: 14px; color: var(--muted); }
 .hm .hm-form .about { margin-top: 8px; font-size: 15px; line-height: 1.5; color: var(--soft); overflow-wrap: anywhere; }
-.hm-form label { margin: 20px 0 8px; font-size: 14px; font-weight: 600; color: var(--muted); }
+.hm-form label, .hm .hm-form .ask { margin: 20px 0 8px; font-size: 14px; font-weight: 600; color: var(--muted); }
+/* 방의 종류: 누르면 바로 방이 만들어진다 */
+.hm-kinds { display: grid; gap: 8px; }
+.hm .hm-form .ask { margin-bottom: 0; }
+.hm-kind { min-height: 64px; padding: 8px 14px 8px 16px; border: 0; border-radius: 14px; background: var(--field); color: var(--ink); display: flex; align-items: center; justify-content: space-between; gap: 12px; text-align: left; white-space: nowrap; cursor: pointer; transition: background-color 0.15s ease; }
+.hm-kind b { display: block; font-size: 17px; font-weight: 700; line-height: 1.4; letter-spacing: -0.01em; }
+.hm-kind small { display: block; font-size: 14px; line-height: 1.4; color: var(--muted); }
+.hm-kind svg { flex: none; color: var(--accent); }
 .hm-form .hm-btn { margin-top: 12px; min-height: 52px; font-size: 17px; }
 .hm-form .head + .hm-btn { margin-top: 20px; }
 .hm .hm-form .hint { margin-top: 12px; font-size: 14px; color: var(--muted); text-align: center; }
@@ -1408,7 +1439,7 @@ body.screen .tally-row .who { width: 180px; font-size: 22px; }
   .hm-solo .pic { min-height: 420px; }
 }
 @media (hover: hover) {
-  .hm-btn:hover { background: #2A3235; }
+  .hm-btn:hover, .hm-kind:hover { background: #2A3235; }
   .hm-btn.accent:hover { background: #98E8C7; }
   .hm-btn.light:hover { background: #DDE3E1; }
   .hm-arrow:hover { background: rgba(255, 255, 255, 0.12); }

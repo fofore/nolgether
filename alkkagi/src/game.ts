@@ -3,15 +3,16 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { Sound } from './audio/sound.ts';
 import { Computer, Flow, type FlowSink } from './flow.ts';
-import { END, type Online } from './online.ts';
-import { NONE, pick, same, type Pick, type Reach, type Scene as PickScene } from './input/pick.ts';
+import { END, type Online, type Seat } from './online.ts';
+import { NONE, pick, same, type Pick, type Reach } from './input/pick.ts';
 import { Needle, bend, stray } from './input/needle.ts';
 import type { Pincher } from './input/pincher.ts';
+import { TableGrip, board } from '../../shared/table/index.ts';
 import { Pull } from './input/pull.ts';
 import { ScreenInput, type ScreenSink } from './input/screen-source.ts';
-import { Table } from './input/table.ts';
 import { XrInput } from './input/xr-source.ts';
-import { GAUGE, HAPTIC, NEEDLE, PICK, TIME, type InputKind } from './numbers.ts';
+import { HAPTIC, NEEDLE, PICK, PLACE, TIME, type InputKind } from './numbers.ts';
+import { me } from './saved.ts';
 import { BOARD, CLASSIC, LEVELS, STONE, bounds, speedOf, type Level, type Match, type RollEvent, type Shot } from './sim/index.js';
 import { AimView } from './view/aim-view.ts';
 import { BoardView } from './view/board-view.ts';
@@ -23,6 +24,14 @@ import { Signs, type Card, type SignText } from './view/signs.ts';
 import { StonesView } from './view/stones-view.ts';
 
 export type GameState = 'off' | 'screen' | 'xr';
+/** 편의 이름: 구경하는 사람에게 */
+export const SIDES = ['검은 돌', '흰 돌'] as const;
+/** 글 속의 긴 이름은 줄여서 한 줄에 */
+const short = (name: string): string => ([...name].length > 7 ? `${[...name].slice(0, 6).join('')}…` : name);
+const UP = new THREE.Vector3(0, 1, 0);
+/** 판이 책상에 드리우는 그늘의 짙기 */
+const SHADE = 0.8;
+const NO_STONES: readonly { id: number; x: number; y: number; z: number }[] = [];
 const ORDER: readonly Level[] = ['easy', 'normal', 'hard'];
 const HOW: Record<InputKind, string> = {
   hand: '돌을 꼬집어 뒤로 당겼다 놓아요',
@@ -38,12 +47,14 @@ export class Game implements ScreenSink, FlowSink {
   readonly camera = new THREE.PerspectiveCamera(36, 1, 0.02, 20);
   /** 판과 돌과 표지판. 가운데의 바닥이 책상에 닿는다 */
   readonly root = new THREE.Group();
-  readonly table = new Table();
+  /** 책상 높이에 반듯하게: 판과 같은 자리, 방향, 크기지만 기울지 않는다. 떨어진 돌과 색종이 */
+  readonly desk = new THREE.Group();
+  /** 두 손으로 판을 옮기고 키우고 기울이고 돌리기 (shared/table) */
+  readonly grip: TableGrip;
   readonly sound = new Sound();
   readonly computer = new Computer();
-  /** 지금 두는 판: 컴퓨터와(solo) 또는 친구와 */
+  /** 지금 두는 판: 컴퓨터와 또는 친구와 */
   flow: Flow;
-  readonly solo: Flow;
   online: Online | null = null;
   readonly stones: StonesView;
   readonly signs: Signs;
@@ -56,7 +67,7 @@ export class Game implements ScreenSink, FlowSink {
   onText: (s: SignText) => void = () => {};
   onEnd: () => void = () => {};
   /** 시험할 때 보는 수 */
-  readonly counts = { shot: 0, cancel: 0, lost: 0, moved: 0 };
+  readonly counts = { shot: 0, cancel: 0, lost: 0 };
   /** 지금 당기는 돌 */
   held: { hand: number; stone: number; pull: Pull; needle: Needle; notch: number } | null = null;
   /** 방금 놓은 바늘: 놓은 자리에 잠시 멈춰 보인다. t = 놓은 때 */
@@ -68,8 +79,12 @@ export class Game implements ScreenSink, FlowSink {
   private readonly dial = new AimView(30);
   private readonly confetti = new Confetti();
   private readonly room: Room;
-  private readonly box: NonNullable<PickScene['box']>;
-  private readonly mine: { id: number; x: number; z: number }[] = [];
+  /** 판의 절반 */
+  private readonly half: { w: number; d: number };
+  private readonly shade: ReturnType<typeof boxShade>;
+  private readonly under = new THREE.Group();
+  /** 내 돌. 자리는 고를 때마다 방의 것으로 다시 잰다 */
+  private readonly mine: { id: number; x: number; y: number; z: number }[] = [];
   private readonly hover: Pick[] = [NONE, NONE];
   private readonly lastPick: { pick: Pick; t: number }[] = [{ pick: NONE, t: -9 }, { pick: NONE, t: -9 }];
   private readonly reach: Reach = { p: new THREE.Vector3(), o: new THREE.Vector3(), d: new THREE.Vector3(), aims: true, near: 0 };
@@ -116,17 +131,32 @@ export class Game implements ScreenSink, FlowSink {
     this.scene.add(sun, new THREE.HemisphereLight(0xfff6e8, 0x9a7250, 0.3));
 
     const b = bounds(this.map);
-    this.box = { x: (b.x0 + b.x1) / 2, z: (b.z0 + b.z1) / 2, w: (b.x1 - b.x0) / 2, d: (b.z1 - b.z0) / 2, h: BOARD.thick };
-    this.stones = new StonesView(this.map, { land: (k, x) => this.sound.thud(k, x) });
-    this.signs = new Signs(this.map);
+    this.half = { w: (b.x1 - b.x0) / 2, d: (b.z1 - b.z0) / 2 };
+    this.grip = new TableGrip({
+      shape: board(b.x1 - b.x0, b.z1 - b.z0, BOARD.thick),
+      place: PLACE,
+      // 돌을 쥐고 있는 동안에는 판을 잡을 수 없다
+      yields: () => this.held !== null,
+      sound: (what) => {
+        if (what === 'notch') this.sound.notch(0.5);
+        else if (what === 'home') this.sound.button();
+        else this.sound.move(what === 'hold');
+      },
+      pulse: (hand, buzz) => this.list.find((p) => p.hand === hand)?.pulse(buzz),
+      save: (now) => (me.table = now),
+    });
+    this.stones = new StonesView(this.map, { land: (k, x, z) => this.sound.thud(k, this.ear(x, z)) });
+    this.signs = new Signs();
     const [black, white] = this.stones.looks;
     this.room = new Room(black, white);
-    const shade = boxShade(this.box.w * 2, this.box.d * 2, 0.055, 0.8);
-    shade.position.y = 0.0008;
-    this.root.add(shade, new BoardView(this.map).group, this.stones.group, this.aim.mesh, this.dial.mesh, this.confetti.mesh, this.signs.group, this.room.group);
-    this.scene.add(this.root, this.hands.group);
+    this.shade = boxShade(this.half.w * 2, this.half.d * 2, 0.055, SHADE);
+    this.shade.position.y = 0.0008;
+    this.under.add(this.shade);
+    this.root.add(new BoardView(this.map).group, this.stones.group, this.aim.mesh, this.dial.mesh, this.room.group);
+    this.desk.add(this.stones.level, this.confetti.mesh);
+    this.scene.add(this.under, this.root, this.desk, this.signs.group, this.hands.group, this.grip.view.group);
 
-    this.flow = this.solo = new Flow(this.computer, this, this.map);
+    this.flow = new Flow(this.computer, this, this.map);
     this.flow.begin(0);
 
     this.xr = new XrInput(this, this.now, this.head);
@@ -145,7 +175,7 @@ export class Game implements ScreenSink, FlowSink {
 
   startScreen(): void {
     this.sound.unlock();
-    this.table.x = this.table.y = this.table.z = this.table.yaw = 0;
+    this.grip.put(0, 0, 0);
     this.yaw = this.pitch = 0;
     this.near = 1;
     this.placed = true;
@@ -179,6 +209,7 @@ export class Game implements ScreenSink, FlowSink {
     if (rates && Array.from(rates).includes(72)) session.updateTargetFrameRate?.(72)?.catch(() => {});
     this.using = 'hand';
     this.begin('xr');
+    this.grip.restore(me.table); // 지난번에 맞춰 둔 크기와 각도로
     this.recentre();
     if (this.online) this.online.session = session;
     this.xr.attach(session, ref);
@@ -196,7 +227,7 @@ export class Game implements ScreenSink, FlowSink {
     this.room.group.visible = !xr;
     this.scene.background = xr ? null : Room.back;
     this.scene.fog = xr ? null : Room.fog;
-    this.signs.group.visible = xr;
+    this.grip.view.group.visible = xr;
     this.hands.group.visible = xr;
     this.hands.hide();
     if (!this.online && this.flow.phase === 'over') this.flow.begin();
@@ -233,25 +264,12 @@ export class Game implements ScreenSink, FlowSink {
 
   // ── 친구와 ──────────────────────────────────────
 
-  /** 친구와 두는 판으로 바꾼다. 컴퓨터와 두던 판은 그대로 남는다 */
+  /** 친구와 두는 판으로 바꾼다 */
   meet(online: Online): void {
     if (this.online) return;
-    this.solo.hurry();
     this.online = online;
     this.flow = new Flow(online, this, this.map);
     online.show(this.flow);
-  }
-  /** 컴퓨터와 두던 판으로 돌아온다 */
-  part(): void {
-    if (!this.online) return;
-    this.dropAll();
-    this.confetti.stop();
-    this.online.show(null);
-    this.online = null;
-    this.flow = this.solo;
-    this.room.side(false);
-    this.stones.fresh(this.flow.match);
-    this.changed();
   }
 
   private readonly recentre = (): void => {
@@ -307,7 +325,8 @@ export class Game implements ScreenSink, FlowSink {
       this.patience = performance.now() + TIME.away * 1000;
       this.late = false;
       this.changed();
-    } else if (!sure && !this.late && this.flow.going && !this.online?.ended) {
+    } else if (id === 'skip') this.online?.skip();
+    else if (!sure && !this.late && this.flow.going && !this.online?.ended && !this.online?.watching) {
       this.sure = { id, until: t + TIME.sure }; // 한창 두는 중이면 한 번 더 눌러야
       this.changed();
     } else if (id === 'again') this.again();
@@ -330,7 +349,12 @@ export class Game implements ScreenSink, FlowSink {
   }
   event(e: RollEvent): void {
     this.stones.event(e);
-    if (e.type === 'hit') this.sound.clack(Math.min(1, e.speed / speedOf(1)), e.x);
+    if (e.type === 'hit') this.sound.clack(Math.min(1, e.speed / speedOf(1)), this.ear(e.x, e.z));
+  }
+  /** 판 위의 자리가 플레이어에게는 옆으로 얼마나 떨어져 있는지 (미터): 소리가 들리는 쪽 */
+  private ear(x: number, z: number): number {
+    const { spin, scale } = this.grip.table;
+    return (x * Math.cos(spin) + z * Math.sin(spin)) * scale;
   }
   falling(): boolean {
     return this.stones.falling;
@@ -340,52 +364,62 @@ export class Game implements ScreenSink, FlowSink {
     const f = this.flow;
     if (!f) return;
     this.mine.length = 0;
-    if (f.phase !== 'over') for (const s of f.match.stones) if (s.on && s.owner === f.me) this.mine.push(s);
+    if (f.phase !== 'over') for (const s of f.match.stones) if (s.on && s.owner === f.me) this.mine.push({ id: s.id, x: 0, y: 0, z: 0 });
     const w = f.match.winner;
     const over = f.phase === 'over';
+    const o = this.online;
+    const watching = o?.watching === true;
+    const team = o?.team === true;
+    const glad = w === f.me || watching;
     if (over && !this.told) {
       if (w === 'draw') this.sound.draw();
-      else if (w === f.me) {
+      else if (glad) {
         this.sound.win();
-        this.confetti.burst();
+        this.confetti.burst(this.grip.table.lifted);
       } else this.sound.lose();
     }
     this.told = over;
     if (f.mine && !this.text?.mine && this.state !== 'off') this.sound.myTurn();
     const { id } = this.sure;
-    const o = this.online;
-    const mine = f.match.turn === f.me;
-    const wait = f.phase === 'wait';
-    const away = !!o && o.awayAt !== null;
-    const left = [f.left[f.me]!, f.left[1 - f.me]!] as const;
-    const names = ['나', o ? o.friendName : '컴퓨터'] as const;
+    const mine = f.up(f.match);
+    const near = f.me === 1 ? 1 : 0; // 내 앞에 있는 돌. 구경할 때는 검은 돌
+    const left = [f.left[near]!, f.left[1 - near]!] as const;
+    const names = !o ? (['나', '컴퓨터'] as const) : team ? (watching ? SIDES : (['우리', '상대'] as const)) : ([watching ? o.side(0)[0]! : '나', o.side(1 - near)[0] ?? '친구'] as const);
+    // 둘이 둘 때는 "친구", 여럿이면 이름으로 부른다
+    const call = (s: Seat): string => (team || watching ? `${short(o!.name(s.id))}님이` : '친구가');
+    const away = o?.absent ? `${call(o.absent)} ${o.absent.came ? '잠시 나갔어요' : '오고 있어요'}` : '';
+    // 여럿이거나 구경할 때는 누구 차례인지 이름과 편을 함께
+    const up = o && !o.ended && !mine && (team || watching) ? { name: o.name(o.who(f.match)), tag: !team ? '' : watching ? SIDES[f.match.turn as 0 | 1] : f.match.turn === f.me ? '우리 편' : '상대 편', ours: f.match.turn === f.me } : null;
+    const quit = { id: 'quit', label: '나가기' };
+    const spare = o?.spare === true;
     let card: Card | null = null;
-    if (o?.ended) card = { title: END[o.ended][0], line: END[o.ended][1], glad: false, yes: null, no: '나가기' };
+    if (o?.ended) card = { title: END[o.ended], line: '', glad: false, yes: null, no: o.ended === 'replaced' ? quit : { id: 'quit', label: '대기실로' } };
     else if (over) {
-      const [me, friend] = o?.room ? [o.room.again[f.me], o.room.again[1 - f.me]] : [false, false];
+      const { me, others } = o ? o.again : { me: false, others: [] };
+      const asked = others.length > 1 ? `${others.length}명이` : others[0] ? call(others[0]) : '';
       card = {
-        title: w === 'draw' ? '무승부!' : w === f.me ? '이겼어요!' : '졌어요',
-        line: away ? '친구가 잠시 나갔어요' : friend ? '친구가 한 판 더 하재요' : `${names[0]} ${left[0]} : ${left[1]} ${names[1]}`,
-        glad: w === f.me || w === 'draw',
-        yes: me ? { id: '', label: '친구를 기다리는 중' } : { id: 'again', label: '다시 하기' },
-        no: '나가기',
+        title: w === 'draw' ? '무승부!' : watching ? `${team ? `${SIDES[w as 0 | 1]}이` : `${short(names[w as 0 | 1])}님이`} 이겼어요!` : w === f.me ? '이겼어요!' : '졌어요',
+        line: away || (asked ? `${asked} 한 판 더 하재요` : `${names[0]} ${left[0]} : ${left[1]} ${names[1]}`),
+        glad: glad || w === 'draw',
+        yes: watching ? null : !me ? { id: 'again', label: '다시 하기' } : this.late && spare ? { id: 'skip', label: '빼고 하기' } : { id: '', label: '친구를 기다리는 중' },
+        no: quit,
       };
-    } else if (this.late) card = { title: '친구가 안 와요', line: '더 기다릴까요?', glad: false, yes: { id: 'stay', label: '더 기다리기' }, no: '나가기' };
+    } else if (this.late) card = { title: `${o?.absent ? call(o.absent) : '친구가'} 안 와요`, line: '더 기다릴까요?', glad: false, yes: { id: 'stay', label: '더 기다리기' }, no: spare ? { id: 'skip', label: '빼고 하기' } : quit };
     const help = this.taught ? '' : this.held?.pull.aim.ready ? WHEN : HOW[this.using];
     this.text = {
-      turn: o?.lost ? '연결 중' : wait ? '기다리는 중' : mine ? '내 차례' : o ? '친구 차례' : f.phase === 'think' ? '생각 중' : '컴퓨터 차례',
+      turn: o?.lost ? '연결 중' : mine ? '내 차례' : o ? '친구 차례' : f.phase === 'think' ? '생각 중' : '컴퓨터 차례',
+      up: o?.lost ? null : up,
       mine: f.mine,
       names,
       left,
       white: f.me === 1,
       all: this.map.starts[0]!.length,
       card,
-      code: wait && o?.room ? o.room.code : '',
       duo: !!o,
       level: `난이도 ${LEVELS[this.level].name}`,
       again: id === 'again' ? '정말 다시?' : '처음부터',
       quit: id === 'quit' ? '나갈까요?' : '나가기',
-      tip: o?.lost ? '연결이 끊겨 다시 잇는 중이에요' : wait ? '친구가 오면 바로 시작해요' : away ? '친구가 잠시 나갔어요' : help,
+      tip: o?.lost ? '연결이 끊겨 다시 잇는 중이에요' : o?.gone ? `${short(o.gone)}님이 나갔어요` : away || (watching ? '구경하는 중이에요' : help),
     };
     this.onText(this.text);
   }
@@ -395,14 +429,51 @@ export class Game implements ScreenSink, FlowSink {
   private pickFor(p: Pincher): Pick {
     const s = p.sample;
     if (!p.tracked) return NONE;
-    const { reach: r, table } = this;
-    table.toLocal(r.p.set(s.px, s.py, s.pz));
-    table.toLocal(r.o.set(s.ox, s.oy, s.oz));
-    table.turnLocal(r.d.set(s.dx, s.dy, s.dz));
+    const { reach: r, grip } = this;
+    r.p.set(s.px, s.py, s.pz);
+    r.o.set(s.ox, s.oy, s.oz);
+    r.d.set(s.dx, s.dy, s.dz);
     r.aims = s.aims && s.kind !== 'mouse';
-    r.near = s.kind !== 'mouse' ? PICK.stoneNear : this.screen.touch ? 0.045 : 0.03;
+    // 판을 키우면 커진 돌의 둘레만큼 더 멀리에서도 닿는다. 줄여도 손끝이 닿는 거리는 그대로
+    const { scale } = grip.table;
+    r.near = s.kind !== 'mouse' ? PICK.stoneNear + STONE.r * Math.max(0, scale - 1) : this.screen.touch ? 0.045 : 0.03;
     const xr = this.state === 'xr';
-    return pick(r, { stones: this.mine, stoneY: BOARD.thick + STONE.half, plates: this.signs.plates, grip: this.signs.handle, box: xr ? this.box : null }, this.hover[p.hand]!, STONE.r);
+    // 남의 차례에는 집을 돌이 없다: 돌 곁의 테두리도 잡힌다
+    const stones = xr && !this.flow.mine ? NO_STONES : this.mine;
+    for (const m of stones) this.stoneAt(m.id, m);
+    const rim = xr && !this.held ? { touches: (on: boolean) => grip.touches(s, on), reaches: (on: boolean) => grip.reaches(s, on) } : null;
+    return pick(r, { stones, r: STONE.r * scale, plates: this.signs.plates, over: xr && this.above(p, 0.05, 0.05), rim }, this.hover[p.hand]!);
+  }
+
+  /** 돌의 가운데 (방) */
+  private stoneAt<T extends { x: number; y: number; z: number }>(id: number, out: T): T {
+    const { x, z } = this.flow.match.stones[id]!;
+    const v = this.grip.table.toRoom(this.v.set(x, BOARD.thick + STONE.half, z));
+    out.x = v.x;
+    out.y = v.y;
+    out.z = v.z;
+    return out;
+  }
+
+  /** 손끝이 판 위에 있는지. 길이는 방의 미터: 옆으로 wide만큼 벗어나도, 바닥에서 아래로 low까지, 윗면에서 위로 PICK.over까지 */
+  private above(p: Pincher, wide: number, low: number): boolean {
+    const { table } = this.grip;
+    const { px, py, pz } = p.sample;
+    const v = table.toField(this.v.set(px, py, pz)).multiplyScalar(table.scale);
+    const { w, d } = this.half;
+    return Math.abs(v.x) < w * table.scale + wide && Math.abs(v.z) < d * table.scale + wide && v.y > -low && v.y < BOARD.thick * table.scale + PICK.over;
+  }
+
+  /**
+   * 당긴 길이를 재는 손의 자리: 판에서 보아 (가로, 앞뒤), 그러나 길이는 방의 미터 그대로.
+   * 세기는 판 위의 길이가 아니라 손이 움직인 길이로 정한다: 판을 줄이거나 키워도 같은 손놀림이 같은 세기이고, 떨림도 똑같이 탄다.
+   */
+  private pulled(p: Pincher): THREE.Vector3 {
+    const { table } = this.grip;
+    const v = this.v.set(p.sample.mx, p.sample.my, p.sample.mz).sub(table.centre).applyAxisAngle(UP, -table.yaw);
+    // 기울인 판은 비탈을 따라 당겨도, 곧장 몸 쪽으로 당겨도 손이 움직인 길이 그대로
+    v.z -= v.y * table.slope;
+    return v.setY(0).applyAxisAngle(UP, -table.spin);
   }
 
   grabs(p: Pincher): boolean {
@@ -412,16 +483,17 @@ export class Game implements ScreenSink, FlowSink {
   start(p: Pincher, t: number): void {
     if (this.paused || !this.placed) return;
     this.use(p.kind);
-    if (this.held) return;
+    if (!this.grip.press(p.hand, t) || this.held) return;
     const i = p.hand;
     let at = this.pickFor(p);
     const was = this.lastPick[i]!;
-    if (at.what === 'none' && t - was.t <= PICK.memory) at = was.pick;
-    // 한 손이 판을 잡고 있으면, 다른 손은 어디를 꼬집어도 함께 잡는다 (돌리기)
-    if (this.table.held) at = { what: 'grip' };
+    // 꼬집느라 돌에서 살짝 벗어난 손이 테두리를 잡지 않게, 방금까지 고르던 돌이 테두리보다 먼저
+    const slipped = at.what === 'none' || (at.what === 'rim' && was.pick.what === 'stone');
+    if (slipped && t - was.t <= PICK.memory) at = was.pick;
     if (at.what === 'stone') {
       if (!this.flow.mine) return;
-      const m = this.table.toLocal(this.v.set(p.sample.mx, p.sample.my, p.sample.mz));
+      this.grip.hands.freeze(); // 판이 제자리로 돌아가던 중이면 바로 닿게: 당기는 동안에는 안 움직인다
+      const m = this.pulled(p);
       this.held = { hand: i, stone: at.id, pull: new Pull(p.kind, t, m.x, m.z), needle: new Needle(t, Math.random()), notch: 0 };
       this.frozen = null;
       this.stones.lifted = at.id;
@@ -430,18 +502,18 @@ export class Game implements ScreenSink, FlowSink {
     } else if (at.what === 'button') {
       p.pulse(HAPTIC.button);
       this.press(at.id);
-    } else if (at.what === 'grip' || at.what === 'rim') this.lift(p);
+    } else if (at.what === 'rim') this.grip.hold(p, t);
   }
 
   end(p: Pincher, t: number, done: boolean): void {
-    if (this.table.holding(p.hand)) this.putDown(p.hand);
+    this.grip.release(p.hand, t, done && p.tracked);
     const h = this.held;
     if (!h || h.hand !== p.hand) return;
     if (!done || !p.tracked) {
       this.cancel(!done);
       return;
     }
-    const m = this.table.toLocal(this.v.set(p.sample.mx, p.sample.my, p.sample.mz));
+    const m = this.pulled(p);
     h.needle.move(t, h.pull.move(t, m.x, m.z).power);
     const a = h.pull.release(t);
     if (!a) {
@@ -466,32 +538,14 @@ export class Game implements ScreenSink, FlowSink {
   }
 
   squeeze(p: Pincher, on: boolean): void {
-    if (!on) {
-      if (this.table.holding(p.hand)) this.putDown(p.hand);
-      return;
-    }
-    if (this.paused || !this.placed || this.held || p.pinching || !p.tracked) return;
-    // 판 가까이에서 쥐었을 때만: 저도 모르게 쥐고 있을 때가 많다
-    const v = this.table.toLocal(this.v.set(p.sample.px, p.sample.py, p.sample.pz));
-    const away = Math.hypot(Math.max(0, Math.abs(v.x) - this.box.w), Math.max(0, Math.abs(v.z) - this.box.d), Math.max(0, Math.abs(v.y) - 0.1));
-    if (this.table.held || away < 0.12) this.lift(p);
+    if (on && (this.paused || !this.placed || this.held)) return;
+    this.grip.squeeze(p, on, this.now());
   }
 
   drop(p: Pincher): void {
-    if (this.table.holding(p.hand)) this.putDown(p.hand);
+    this.grip.drop(p.hand);
     if (this.held?.hand === p.hand) this.cancel(true);
     this.hover[p.hand] = NONE;
-  }
-
-  private lift(p: Pincher): void {
-    this.table.grab(p.hand, p.sample.mx, p.sample.my, p.sample.mz);
-    this.sound.move(true);
-    p.pulse(HAPTIC.grab);
-  }
-  private putDown(hand: number): void {
-    this.table.letGo(hand);
-    this.counts.moved++;
-    this.sound.move(false);
   }
 
   private cancel(lost: boolean): void {
@@ -509,8 +563,8 @@ export class Game implements ScreenSink, FlowSink {
 
   private dropAll(): void {
     this.cancel(true);
+    this.grip.dropAll();
     for (const i of [0, 1]) {
-      if (this.table.holding(i)) this.putDown(i);
       this.hover[i] = NONE;
       this.lastPick[i]!.t = -9;
     }
@@ -544,15 +598,20 @@ export class Game implements ScreenSink, FlowSink {
 
   private frame(t: number, dt: number, frame?: XRFrame): void {
     if (this.state === 'xr' && frame) this.readHead(frame);
-    this.root.visible = this.placed;
+    const { table } = this.grip;
+    this.root.visible = this.desk.visible = this.under.visible = this.placed;
+    this.signs.group.visible = this.placed && this.state === 'xr';
     if (!this.placed) return;
     if (!this.paused) {
       if (this.state === 'xr' && frame) this.xr.poll(frame, t);
+      for (const p of this.list) this.grip.move(p);
+      if (this.state === 'xr') this.grip.tick(dt, this.head, this.stick);
       for (const p of this.list) this.handFrame(p, t);
     }
-    this.table.apply(this.root);
+    this.settle();
+    if (this.state === 'xr') this.signs.lay(table, this.head);
     this.flow.update(dt);
-    const since = this.online?.awayAt ?? null;
+    const since = this.awaited;
     const late = since !== null && performance.now() > Math.max(since + TIME.away * 1000, this.patience);
     if (late !== this.late) {
       this.late = late;
@@ -563,23 +622,59 @@ export class Game implements ScreenSink, FlowSink {
       this.changed();
     }
     this.stones.update(dt, this.flow);
-    this.sound.slide(this.paused ? 0 : Math.min(1, this.stones.fastest / speedOf(1)), this.stones.where);
+    this.sound.slide(this.paused ? 0 : Math.min(1, this.stones.fastest / speedOf(1)), this.ear(this.stones.where.x, this.stones.where.z));
     this.confetti.update(dt);
     this.drawAim(t);
     if (this.state !== 'xr') return;
-    const hot = this.hover.map((h) => (h.what === 'button' ? h.id : h.what === 'grip' || h.what === 'rim' ? 'grip' : '')).find((x) => x) ?? '';
-    this.signs.update(dt, this.text, this.table.held ? 'grip' : hot);
+    this.signs.update(dt, this.text, this.hover.map((h) => (h.what === 'button' ? h.id : '')).find((x) => x) ?? '');
     if (!this.paused) this.hands.update(dt, this.xr.pinchers);
+    this.grip.show(
+      dt,
+      this.xr.pinchers,
+      (hand) => (this.hover[hand]!.what === 'rim' ? 'rim' : this.hover[hand]!.what === 'none' ? '' : 'other'),
+      () => this.held !== null,
+      !this.paused,
+    );
+  }
+
+  /** 스틱: 돌을 쥐고 있는 동안과 방아쇠를 누른 손은 안 된다 */
+  private readonly stick = (hand: number): { x: number; y: number } | null => {
+    const p = this.xr.pinchers[hand as 0 | 1];
+    const axes = p.pad?.axes;
+    if (!axes || this.held || p.pinching || !p.tracked) return null;
+    return { x: axes[2] ?? 0, y: axes[3] ?? 0 };
+  };
+
+  /** 화면의 것들을 판의 자리로 */
+  private settle(): void {
+    const { root, desk, under, shade, grip } = this;
+    const { table } = grip;
+    grip.apply(root);
+    desk.position.set(table.centre.x, table.bar.y, table.centre.z);
+    desk.rotation.set(0, table.heading, 0);
+    desk.scale.setScalar(table.scale);
+    this.confetti.fit(table.size);
+    // 기울인 판의 그늘은 앞뒤로 짧아지고, 판이 책상에서 뜬 만큼 옅어진다
+    under.position.copy(desk.position);
+    under.rotation.set(0, table.yaw, 0);
+    under.scale.set(table.scale, table.scale, table.scale * Math.cos(table.tilt));
+    shade.rotation.set(0, table.spin, 0);
+    shade.material.uniforms['uDark']!.value = SHADE * (1 - 0.55 * Math.sin(table.tilt)); // 임시값
+  }
+
+  /** 꼭 기다려야 하는 사람이 자리를 비운 때. 여럿일 때는 그 사람 차례가 와야 묻는다 */
+  private get awaited(): number | null {
+    const o = this.online;
+    if (!o?.absent || o.watching || (o.team && this.flow.phase !== 'over' && o.absent.id !== o.table!.up)) return null;
+    return o.awayAt;
   }
 
   private handFrame(p: Pincher, t: number): void {
     const i = p.hand;
-    const s = p.sample;
-    if (p.tracked) this.table.drag(i, s.mx, s.my, s.mz);
     const h = this.held;
     if (h?.hand === i) {
       if (p.tracked) {
-        const m = this.table.toLocal(this.v.set(s.mx, s.my, s.mz));
+        const m = this.pulled(p);
         const a = h.pull.move(t, m.x, m.z);
         h.needle.move(t, a.power);
         // 10%마다 딸깍
@@ -598,7 +693,7 @@ export class Game implements ScreenSink, FlowSink {
       if (this.held && !this.flow.mine) this.cancel(false);
     }
     const was = this.hover[i]!;
-    const now = p.pinching || this.table.holding(i) ? NONE : this.pickFor(p);
+    const now = p.pinching || this.grip.busy(i) ? NONE : this.pickFor(p);
     this.hover[i] = now;
     if (now.what !== 'none') {
       const l = this.lastPick[i]!;
@@ -612,59 +707,58 @@ export class Game implements ScreenSink, FlowSink {
   /** 조준선과 손끝 점 */
   private mark(p: Pincher, at: Pick): void {
     const s = p.sample;
-    const busy = p.pinching || this.table.holding(p.hand);
+    const busy = p.pinching || this.grip.busy(p.hand);
     const hot = at.what !== 'none' && (at.what !== 'stone' || this.flow.mine);
-    const { reach: r } = this;
-    this.table.toLocal(r.p.set(s.px, s.py, s.pz));
-    const zone = Math.abs(r.p.x) < this.box.w + 0.08 && Math.abs(r.p.z) < this.box.d + 0.08 && r.p.y > -0.03 && r.p.y < BOARD.thick + PICK.over;
+    const zone = this.above(p, 0.08, 0.03);
     let to: THREE.Vector3 | null = null;
-    if (!busy && hot && s.aims && !this.touching(at)) {
+    if (!busy && hot && s.aims && !this.touching(p, at)) {
       to = this.hit[p.hand as 0 | 1];
-      const plate = at.what === 'grip' ? this.signs.handle : at.what === 'button' ? this.signs.plates.find((x) => x.id === at.id) : null;
-      if (at.what === 'stone') {
-        const m = this.flow.match.stones[at.id]!;
-        to.set(m.x, BOARD.thick + STONE.half * 2, m.z);
-      } else if (plate) to.copy(plate.center);
-      this.table.toRoom(to);
+      if (at.what === 'stone') this.stoneAt(at.id, to);
+      else if (at.what === 'rim') to.copy(this.grip.spot(p).at);
+      else if (at.what === 'button') to.copy(this.signs.plates.find((x) => x.id === at.id)?.center ?? to);
       // 고른 것 가까이, 광선 위의 점
       const k = Math.max(0.05, (to.x - s.ox) * s.dx + (to.y - s.oy) * s.dy + (to.z - s.oz) * s.dz);
       to.set(s.ox + s.dx * k, s.oy + s.dy * k, s.oz + s.dz * k);
     }
     this.hands.mark(p, to, !busy && (zone || hot), hot);
   }
-  private touching(at: Pick): boolean {
-    const { p } = this.reach;
-    if (at.what === 'rim') return true;
-    if (at.what === 'stone') {
-      const m = this.flow.match.stones[at.id]!;
-      return Math.hypot(p.x - m.x, p.y - BOARD.thick - STONE.half, p.z - m.z) < PICK.stoneNear * 1.3;
-    }
-    const plate = at.what === 'grip' ? this.signs.handle : at.what === 'button' ? this.signs.plates.find((x) => x.id === at.id) : null;
-    return !!plate && p.distanceTo(plate.center) < plate.w + PICK.buttonNear;
+  /** 광선이 아니라 손끝으로 고른 것인지. pickFor 바로 다음에만 */
+  private touching(p: Pincher, at: Pick): boolean {
+    const { reach: r } = this;
+    if (at.what === 'rim') return this.grip.spot(p).far === 0;
+    if (at.what === 'stone') return r.p.distanceTo(this.stoneAt(at.id, this.v)) < r.near * 1.3;
+    const plate = at.what === 'button' ? this.signs.plates.find((x) => x.id === at.id) : null;
+    return !!plate && r.p.distanceTo(plate.center) < plate.w + PICK.buttonNear;
   }
 
   private drawAim(t: number): void {
     const { aim, dial, flow, held } = this;
-    aim.begin();
-    dial.begin();
+    const { size } = this.grip.table;
+    aim.begin(size);
+    dial.begin(size);
+    /** 방에서 len 미터 당긴 고무줄의 판 위 길이: 끝이 손끝에 오고, 돌 밖으로 나온 길이는 어느 크기에서나 같다 */
+    const band = (len: number): number => (len + STONE.r * (size - 1)) / size;
     if (held) {
       const s = flow.match.stones[held.stone]!;
       const a = held.pull.aim;
-      if (a.len > 0.006) aim.pull(s.x, s.z, a.dx, a.dz, a.len, a.power, a.ready, t, GAUGE.r + GAUGE.w / 2 + 0.004);
+      if (a.len > 0.006) aim.pull(s.x, s.z, a.dx, a.dz, band(a.len), a.power, a.ready, t, dial.clear);
       else aim.glow(s.x, s.z, true, 0);
       if (a.ready) dial.gauge(s.x, s.z, a.dx, a.dz, held.needle.at(t));
     } else if (flow.phase === 'show' && flow.plan) {
       const { plan: p, drawn } = flow;
       const s = flow.match.stones[p.stone]!;
-      aim.pull(s.x, s.z, p.dx, p.dz, (0.022 + 0.108 * p.power) * drawn, p.power * drawn, drawn > 0.1, t);
+      aim.pull(s.x, s.z, p.dx, p.dz, band((0.022 + 0.108 * p.power) * drawn), p.power * drawn, drawn > 0.1, t);
     } else if (flow.phase === 'think' && this.online && this.online.line.stone >= 0) {
       const { line } = this.online;
       const s = flow.match.stones[line.stone]!;
-      aim.pull(s.x, s.z, line.dx, line.dz, 0.022 + 0.108 * line.power, line.power, line.ready, t);
+      aim.pull(s.x, s.z, line.dx, line.dz, band(0.022 + 0.108 * line.power), line.power, line.ready, t);
     } else if (flow.mine && !this.paused) {
       const beat = 0.5 + 0.5 * Math.sin(t * 3.2);
       const hot = this.hover.map((h) => (h.what === 'stone' ? h.id : -1));
-      for (const s of this.mine) aim.glow(s.x, s.z, hot.includes(s.id), beat);
+      for (const { id } of this.mine) {
+        const s = flow.match.stones[id]!;
+        aim.glow(s.x, s.z, hot.includes(id), beat);
+      }
     }
     const f = this.frozen;
     if (f && t - f.t < NEEDLE.stay) dial.gauge(f.x, f.z, f.dx, f.dz, f.at, (t - f.t) / NEEDLE.stay);
@@ -680,7 +774,7 @@ export class Game implements ScreenSink, FlowSink {
     this.head.set(m[12]!, m[13]!, m[14]!);
     this.gaze.set(-m[8]!, 0, -m[10]!);
     if (this.placed || ++this.headFrames < 12) return; // 처음 몇 장면은 머리 자리가 튄다
-    this.table.before(this.head, this.gaze.x, this.gaze.z);
+    this.grip.place(this.head, this.gaze.x, this.gaze.z);
     this.placed = true;
   }
 
@@ -705,7 +799,7 @@ export class Game implements ScreenSink, FlowSink {
     this.camera.updateProjectionMatrix();
     this.room.arrange(w / h < 0.8);
     // 판 전체와, 당길 자리와 옆 끝 돌의 바늘까지 화면에 들어오는 가장 가까운 거리
-    const [keepX, keepZ] = [this.box.w + 0.04, this.box.d];
+    const [keepX, keepZ] = [this.half.w + 0.04, this.half.d];
     const pts = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([x, z]) => new THREE.Vector3(x! * keepX, BOARD.thick, z! * keepZ + (z! > 0 ? 0.1 : -0.03)));
     let [lo, hi] = [0.4, 6];
     const [y0, y1] = [this.yaw, this.pitch];

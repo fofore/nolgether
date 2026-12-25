@@ -59,10 +59,6 @@ export const PICK = {
   stoneRay: 2.2, // 임시값
   buttonNear: 0.028, // 임시값
   buttonRay: 0.8, // 임시값
-  /** 판의 옆면과 모서리: 손끝에서 이만큼 */
-  rimNear: 0.04, // 임시값
-  gripNear: 0.035, // 임시값
-  gripRay: 1.6, // 임시값
   /** 손이 판 위 이 높이 안에 있으면 광선은 쓰지 않는다 (가까운 돌만 집는다) */
   over: 0.12, // 임시값
   /** 고르고 있던 것은 조금 더 붙잡아 깜빡임을 막는다 */
@@ -73,8 +69,8 @@ export const PICK = {
   palmToFace: 0.72, // 임시값
 } as const;
 
-/** 혼합현실에서 판이 처음 놓이는 자리: 눈에서 앞으로, 아래로. 바닥에서 적어도 lowest */
-export const PLACE = { ahead: 0.52, below: 0.44, lowest: 0.25, highest: 1.6 } as const; // 임시값
+/** 혼합현실에서 판이 처음 놓이는 자리: 눈에서 앞으로, 아래로. 바닥에서 적어도 lowest (판을 잡고 키우는 숫자는 shared/table/numbers.ts) */
+export const PLACE = { ahead: 0.52, below: 0.44, lowest: 0.25 } as const; // 임시값
 
 export const TIME = {
   /** 컴퓨터가 생각하는 척하는 시간 (가장 짧게, 더해지는 폭) */
@@ -89,7 +85,7 @@ export const TIME = {
   brain: 3, // 임시값
   /** 다시 하기, 끝내기를 한 번 더 누르기까지 */
   sure: 2.5, // 임시값
-  /** 친구가 자리를 비운 지 이만큼이면 끝낼지 묻는다 */
+  /** 친구가 자리를 비운 지 이만큼이면 끝낼지 묻는다. 심판의 SKIP_MS(games/alkkagi.js)보다 짧으면 빼고 하기가 거절된다 */
   away: 60, // 임시값
 } as const;
 
