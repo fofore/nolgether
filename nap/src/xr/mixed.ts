@@ -1,0 +1,501 @@
+// 혼합현실: 진짜 책상 위에 바구니를 놓고, 졸린 동물을 손으로 집어 옆으로 옮기다 놓는다.
+// 켜기, 자리 잡기, 나가기는 알까기(alkkagi/src/game.ts)와 같게 한다. 규칙은 그대로이고, 손에서는 놓을 칸 하나만 온다.
+// 바구니의 자리와 방향과 크기는 place 하나에만 있다: 두 손으로 옮기는 것은 그것만 바꾸면 된다.
+import * as THREE from 'three';
+import { ANIMALS, BASKET } from '../numbers.js';
+import type { Game } from '../sim/game.js';
+import type { Sound } from '../audio/sound.ts';
+import { makeBasket, PILLOW } from '../view/basket.ts';
+import { Herd } from '../view/herd.ts';
+import { Quality } from '../view/quality.ts';
+import { Sleeper } from '../view/sleeper.ts';
+import type { Room, Stage } from '../view/stage.ts';
+import { BUZZ, CARRY, CELL, PICK, SURE, type InputKind } from './feel.ts';
+import { HandsView } from './hands-view.ts';
+import type { Pincher, PinchSink } from './pincher.ts';
+import { Place } from './place.ts';
+import { above, beam, Carry, FOOT, HOME, onBasket, toCell, touches } from './reach.ts';
+import { shade } from './shade.ts';
+import { Signs, type SignId } from './signs.ts';
+import { XrInput } from './xr-source.ts';
+
+/** 놀이(main.ts)가 빌려주는 것 */
+export interface Host {
+  readonly stage: Stage;
+  readonly sound: Sound;
+  readonly game: Game;
+  /** 보이는 점수 (조금씩 올라간다) */
+  readonly shown: number;
+  /** 다 깨어나고 결과가 나올 때 */
+  readonly done: boolean;
+  aim: number;
+  /** 놓는다. 아직 못 놓으면 잠깐 기억했다가 놓는다 */
+  release(): void;
+  start(): void;
+  frame(dt: number): void;
+  /** 안경에서 나왔다 */
+  back(): void;
+}
+
+/** 동물 그물의 성김: 두 눈을 따로 그리므로 화면의 3분의 1쯤으로 */
+const ROUGH = 0.5;
+const HOW: Record<InputKind, string> = { hand: '동물을 꼬집어 옮기고 놓아요', controller: '방아쇠로 집어 옮기고 놓아요', mouse: '' };
+
+type Hit = SignId | 'toy' | '';
+const UP = new THREE.Vector3(0, 1, 0);
+
+export class Mixed implements PinchSink, Room {
+  readonly herd: Herd;
+  readonly basket = new THREE.Group();
+  readonly camera = new THREE.PerspectiveCamera(50, 1, 0.02, 20);
+  readonly place = new Place();
+  readonly signs = new Signs();
+  readonly input: XrInput;
+  /** 느리면 털의 겹부터 줄인다. 안경은 1초에 72장 */
+  readonly quality: Quality;
+  on = false;
+  paused = false;
+  /** 들고 있는 손 */
+  held: { hand: number; carry: Carry; seen: number } | null = null;
+  /** 시험할 때 보는 수 */
+  readonly counts = { drop: 0, cancel: 0 };
+
+  private readonly host: Host;
+  private readonly hands = new HandsView();
+  /** 책상에 드리운 그늘: 바구니를 기울여도 책상에 납작하다 */
+  private readonly shadow = new THREE.Group();
+  private readonly shades: readonly THREE.Mesh[];
+  private laid = -1;
+  /** 표지판이 보는 방향 */
+  private facing = 0;
+  private readonly q = new THREE.Quaternion();
+  private readonly q2 = new THREE.Quaternion();
+  private readonly e = new THREE.Euler();
+  private readonly head = new THREE.Vector3(0, 1.2, 0);
+  private readonly guest = new Sleeper(0, 1, () => 0.4);
+  private guestIn = 0;
+  private session: XRSession | null = null;
+  private placed = false;
+  private headFrames = 0;
+  private last = 0;
+  private using: InputKind = 'hand';
+  /** 다시 보이기 시작한 때 */
+  private awake = -9;
+  /** 한 번이라도 놓아 봤으면 도움말을 안 보인다 */
+  private taught = false;
+  private sure = { id: '', until: 0 };
+  private readonly hover: Hit[] = ['', ''];
+  private readonly lastHit: { hit: Hit; t: number }[] = [{ hit: '', t: -9 }, { hit: '', t: -9 }];
+  private readonly p = new THREE.Vector3();
+  private readonly o = new THREE.Vector3();
+  private readonly d = new THREE.Vector3();
+  private readonly v = new THREE.Vector3();
+  private readonly w = new THREE.Vector3();
+  private readonly to = [new THREE.Vector3(), new THREE.Vector3()] as const;
+
+  constructor(host: Host) {
+    this.host = host;
+    const { stage } = host;
+    this.herd = new Herd(stage.shared, stage.herd);
+    this.quality = new Quality((_, layers) => (this.herd.layers = layers), [[1, 2], [1, 1], [1, 0]], 1 / 58);
+    this.basket.add(makeBasket(stage.shared, true));
+    // 책상에 닿은 그늘 (바구니와 방석)
+    const under = shade((BASKET.w + 1.5) * CELL, 5.4 * CELL, 0.05, 0.85, 2 * CELL);
+    under.position.set(0, 0.0012, -0.45 * CELL);
+    const pillow = shade(PILLOW.w * 2 * CELL, PILLOW.d * 2 * CELL, 0.022, 0.75, PILLOW.d * CELL);
+    pillow.position.set((PILLOW.x - BASKET.w / 2) * CELL, 0.0008, PILLOW.z * CELL);
+    this.shades = [under, pillow];
+    this.shadow.add(under, pillow);
+    this.show(false);
+    stage.scene.add(this.shadow, this.signs.group, this.hands.group);
+    this.input = new XrInput(this, this.now, this.head);
+  }
+
+  /** 화면용 동물이 다 빚어진 다음에 부른다: 성긴 동물을 미리 빚어 둔다 */
+  prepare(): void {
+    this.herd.hire(ROUGH);
+  }
+
+  /** 초. 손짓과 화면이 같은 시계를 쓴다 */
+  readonly now = (): number => performance.now() / 1000;
+
+  // ── 켜고 끄기 ──────────────────────────────────────
+
+  async enter(): Promise<void> {
+    const { stage } = this.host;
+    const { xr } = stage.renderer;
+    // 단추를 누른 바로 그 순간에 물어봐야 허락된다
+    const session = await navigator.xr!.requestSession('immersive-ar', { requiredFeatures: ['local-floor'], optionalFeatures: ['hand-tracking', 'layers'] });
+    session.addEventListener('end', this.finish);
+    session.addEventListener('visibilitychange', this.onVisibility);
+    this.session = session;
+    this.on = true;
+    try {
+      xr.enabled = true;
+      xr.setReferenceSpaceType('local-floor');
+      xr.setFoveation(1);
+      stage.move(this);
+      await xr.setSession(session);
+      const ref = xr.getReferenceSpace();
+      if (!ref) throw new Error('자리를 잡지 못함');
+      // 메타 단추로 정면을 다시 맞추면 바구니도 다시 앞으로
+      ref.addEventListener('reset', this.recentre);
+      const rates = session.supportedFrameRates;
+      if (rates && Array.from(rates).includes(72)) session.updateTargetFrameRate?.(72)?.catch(() => {});
+      this.input.attach(session, ref);
+    } catch (e) {
+      await session.end().catch(() => {});
+      this.finish();
+      throw e;
+    }
+    this.using = 'hand';
+    this.hands.group.visible = true;
+    this.hands.hide();
+    this.recentre();
+    this.last = this.now();
+    this.onVisibility();
+    stage.renderer.setAnimationLoop(this.loop);
+  }
+
+  leave(): void {
+    void this.session?.end().catch(() => {});
+  }
+
+  private readonly finish = (): void => {
+    if (!this.on) return;
+    this.dropAll();
+    this.input.detach();
+    this.on = this.paused = false;
+    this.session = null;
+    this.sure.id = '';
+    this.show(false);
+    this.hands.group.visible = false;
+    const { stage } = this.host;
+    stage.renderer.setAnimationLoop(null);
+    stage.renderer.xr.enabled = false;
+    stage.move(null);
+    // three도 이 세션이 끝난 것을 안 다음에야 화면 크기를 다시 맞출 수 있다
+    setTimeout(() => !this.on && this.host.back());
+  };
+
+  private show(on: boolean): void {
+    this.shadow.visible = this.signs.group.visible = on;
+  }
+
+  readonly recentre = (): void => {
+    this.dropAll();
+    this.placed = false;
+    this.headFrames = 0;
+  };
+
+  /** 안경을 벗거나 메타 메뉴가 뜨면 멈춘다. 들고 있던 동물은 떨어지지 않고 구름 위로 돌아간다 */
+  private readonly onVisibility = (): void => {
+    if (!this.session) return;
+    const on = this.session.visibilityState !== 'visible';
+    if (on) {
+      this.dropAll();
+      this.hands.hide(); // 메타 메뉴의 손과 겹치지 않게
+    }
+    else this.awake = this.now();
+    if (on !== this.paused) this.host.sound.sleep(on);
+    this.paused = on;
+  };
+
+  // ── 한 장면 ──────────────────────────────────────
+
+  private readonly loop = (_time: number, frame?: XRFrame): void => {
+    if (!frame || !this.on) return;
+    const t = this.now();
+    const real = Math.max(0, t - this.last);
+    const dt = this.paused ? 0 : Math.min(0.1, real);
+    this.last = t;
+    this.readHead(frame);
+    const { root } = this.host.stage;
+    root.visible = this.placed;
+    this.show(this.placed);
+    if (!this.placed) return this.host.frame(0);
+    if (!this.paused) {
+      this.quality.frame(real);
+      this.input.poll(frame, t);
+      for (const p of this.input.pinchers) this.point(p, t);
+    }
+    const { carry } = this.host.stage;
+    carry.on = this.held !== null;
+    carry.hot = this.hover.includes('toy');
+    if (this.sure.id && t > this.sure.until) this.sure.id = '';
+    this.lay();
+    const { game, done, shown } = this.host;
+    const hot = this.hover.find((h) => h !== '' && h !== 'toy') || '';
+    this.signs.update(dt, {
+      score: shown,
+      biggest: done ? ANIMALS[game.biggest]!.name : '',
+      again: this.sure.id === 'again' ? '정말 다시?' : '다시 하기',
+      quit: this.sure.id === 'quit' ? '나갈까요?' : '나가기',
+      tip: this.taught || game.over ? '' : HOW[this.using],
+    }, hot);
+    // 눈에 가까운 동물일수록 곱게
+    this.herd.eye.copy(toCell(this.place.toLocal(this.v.copy(this.head))) as THREE.Vector3);
+    this.herd.metre = CELL * this.place.size;
+    if (!this.paused) this.hands.update(dt, this.input.pinchers);
+    this.host.frame(dt);
+  };
+
+  /** 바구니가 움직였으면 바구니, 그늘, 표지판을 다시 놓는다 */
+  private lay(): void {
+    const { place } = this;
+    if (this.laid === place.version) return;
+    this.laid = place.version;
+    const { root } = this.host.stage;
+    place.apply(root);
+    root.scale.multiplyScalar(CELL);
+    root.position.copy(place.toRoom(this.v.set((-BASKET.w / 2) * CELL, -FOOT * CELL, 0)));
+
+    // 바구니가 방에서 차지하는 만큼: 사람이 보는 쪽에서 오른쪽 끝, 앞 끝, 바닥, 들고 있는 동물의 머리
+    this.facing = Math.atan2(this.head.x - place.at.x, this.head.z - place.at.z);
+    const [rx, rz] = [Math.cos(this.facing), -Math.sin(this.facing)];
+    let [right, front, low] = [0, 0, Infinity];
+    for (const x of [-0.19, 0.19]) for (const y of [0, 0.42]) for (const z of [-0.11, 0.085]) {
+      place.toRoom(this.v.set(x, y, z));
+      right = Math.max(right, (this.v.x - place.at.x) * rx + (this.v.z - place.at.z) * rz);
+      front = Math.max(front, (this.v.z - place.at.z) * rx - (this.v.x - place.at.x) * rz);
+      low = Math.min(low, this.v.y);
+    }
+    const top = place.toRoom(this.v.set(0, (HOME.y + 1.6 - FOOT) * CELL, 0)).y;
+    // 바구니를 키우고 줄여도 글은 조금만
+    const k = Math.min(1.5, Math.max(0.8, place.size ** 0.5));
+    const { group } = this.signs;
+    group.position.set(place.at.x, low, place.at.z);
+    group.rotation.set(0, this.facing, 0);
+    group.scale.setScalar(k);
+    group.updateMatrixWorld();
+    // 바구니에 가려지지 않게 앞 끝에 나란히. 눈앞까지는 오지 않게
+    front = Math.min(front, Math.hypot(this.head.x - place.at.x, this.head.z - place.at.z) - 0.4);
+    this.signs.fit(right / k, front / k, (top - low) / k);
+
+    // 기울이면 책상에서 떨어진 쪽이 생긴다: 그늘은 옅어진다
+    const up = this.v.set(0, 1, 0).applyQuaternion(place.turn).y;
+    this.shadow.position.set(place.at.x, low, place.at.z);
+    this.v.set(0, 0, 1).applyQuaternion(place.turn);
+    this.shadow.rotation.set(0, Math.atan2(this.v.x, this.v.z), 0);
+    this.shadow.scale.setScalar(place.size);
+    const [under, pillow] = this.shades as [THREE.Mesh, THREE.Mesh];
+    (under.material as THREE.ShaderMaterial).uniforms['uDark']!.value = 0.85 * Math.max(0.35, 1 - (1 - up) * 3);
+    pillow.visible = up > 0.9995;
+  }
+
+  /** 표지판에 앉은 인형: 다음 동물, 끝나면 가장 큰 동물 */
+  extra(herd: Herd, dt: number): void {
+    const { game, done } = this.host;
+    const kind = done ? game.biggest : game.next;
+    const s = this.guest;
+    if (s.pose.kind !== kind) {
+      s.pose.kind = kind;
+      this.guestIn = 0;
+    }
+    this.guestIn = Math.min(1, this.guestIn + dt * 5);
+    if (done) s.smile(1);
+    const q = s.update(dt, { place: 'held', spin: 0, vx: 0, vy: 0, restless: 0, lean: 0, over: 0 });
+    const r = this.signs.seat(this.v);
+    const { group } = this.signs;
+    const c = toCell(this.place.toLocal(group.localToWorld(this.v)));
+    q.r = ((r * group.scale.x) / this.place.size) * (1 - (1 - this.guestIn) ** 3);
+    q.x = c.x;
+    q.y = c.y;
+    q.z = c.z;
+    // 바구니를 돌리고 기울여도 표지판에 바로 앉아 사람을 본다
+    this.e.setFromQuaternion(this.q.copy(this.place.turn).invert().multiply(this.q2.setFromAxisAngle(UP, this.facing - 0.6)), 'ZYX');
+    [q.pitch, q.yaw, q.turn] = [this.e.x, this.e.y, this.e.z];
+    q.solid = false;
+    if (q.r > 0.02) herd.put(q);
+  }
+
+  private readHead(frame: XRFrame): void {
+    const ref = this.host.stage.renderer.xr.getReferenceSpace();
+    const pose = ref && frame.getViewerPose(ref);
+    if (!pose) return;
+    const m = pose.transform.matrix;
+    this.head.set(m[12]!, m[13]!, m[14]!);
+    if (this.placed || ++this.headFrames < 12) return; // 처음 몇 장면은 머리 자리가 튄다
+    this.place.before(this.head, -m[8]!, -m[10]!);
+    this.placed = true;
+  }
+
+  // ── 무엇을 집었나 ──────────────────────────────────────
+
+  /** 손을 바구니 기준으로: p 손끝, o·d 광선 */
+  private read(p: Pincher): void {
+    const s = p.sample;
+    this.place.toLocal(this.p.set(s.px, s.py, s.pz));
+    this.place.toLocal(this.o.set(s.ox, s.oy, s.oz));
+    this.place.turnLocal(this.d.set(s.dx, s.dy, s.dz));
+  }
+
+  /** 손끝이 동물에 닿았거나 그 위의 허공에 있는가 */
+  private atToy(c: { x: number; y: number; z: number }): boolean {
+    const { game, aim } = this.host;
+    return !game.over && (above(c, this.place.size) || touches(c, aim, ANIMALS[game.held]!.r, this.place.size));
+  }
+
+  /** 동물 → 단추 → 광선이 가리키는 것. 다른 무엇도 동물 집기를 가로채지 않는다 */
+  private find(p: Pincher): Hit {
+    if (!p.tracked) return '';
+    this.read(p);
+    const { signs } = this;
+    const { game } = this.host;
+    const s = p.sample;
+    if (this.atToy(toCell(this.p))) return 'toy';
+    // 표지판은 바구니와 따로 선다: 단추와의 거리는 방의 길이로
+    const k = 1 / signs.group.scale.x;
+    const near = signs.touch(signs.group.worldToLocal(this.v.set(s.px, s.py, s.pz)), PICK.buttonNear * k);
+    if (near) return near;
+    if (!s.aims) return '';
+    const from = signs.group.worldToLocal(this.v.set(s.ox, s.oy, s.oz));
+    const along = this.w.set(s.dx, s.dy, s.dz).applyQuaternion(this.q.copy(signs.group.quaternion).invert());
+    const far = signs.ray(from, along, PICK.buttonRay * k);
+    if (far) return far;
+    const at = beam(toCell(this.o), this.d);
+    return !game.over && at && onBasket(at) ? 'toy' : '';
+  }
+
+  private point(p: Pincher, t: number): void {
+    const i = p.hand;
+    const h = this.held;
+    if (h?.hand === i) {
+      if (p.tracked) {
+        h.seen = t;
+        this.carry(p, h.carry, t);
+      } else if (t - h.seen > CARRY.lost) this.cancel();
+      if (this.held && this.host.game.over) this.cancel();
+    }
+    const hit = p.pinching || this.held ? '' : this.find(p);
+    if (hit && hit !== this.hover[i]) p.pulse(BUZZ.hover);
+    this.hover[i] = hit;
+    if (hit) this.lastHit[i] = { hit, t };
+    this.mark(p, hit);
+  }
+
+  private carry(p: Pincher, c: Carry, t: number): void {
+    this.read(p);
+    const { host } = this;
+    const { carry } = host.stage;
+    const hand = toCell(this.p);
+    if (c.far) {
+      const at = beam(toCell(this.o), this.d);
+      if (at && p.sample.aims) host.aim = host.game.aim(c.move(t, at.x));
+      [carry.y, carry.z] = [0.25, 0.3];
+      return;
+    }
+    host.aim = host.game.aim(c.move(t, hand.x));
+    // 손끝이 인형의 아래쪽을 뒤에서 쥔 듯이: 얼굴이 손가락에 가리지 않는다
+    const r = ANIMALS[host.game.held]!.r;
+    carry.y = Math.max(CARRY.y[0], Math.min(CARRY.y[1], hand.y - HOME.y)) + r * CARRY.over;
+    carry.z = Math.max(CARRY.z[0], Math.min(CARRY.z[1], hand.z - HOME.z)) + r * CARRY.before;
+  }
+
+  /** 광선과 손끝 점 */
+  private mark(p: Pincher, hit: Hit): void {
+    const s = p.sample;
+    const far = this.held?.hand === p.hand && this.held.carry.far;
+    let to: THREE.Vector3 | null = null;
+    if (p.tracked && s.aims && (far || hit)) {
+      const out = this.to[p.hand as 0 | 1];
+      const { aim } = this.host;
+      if (far || hit === 'toy') out.set((aim - BASKET.w / 2) * CELL, (HOME.y - FOOT) * CELL, HOME.z * CELL);
+      else this.signs.group.localToWorld(this.signs.centre(hit as SignId, out));
+      if (far || hit === 'toy') this.place.toRoom(out);
+      const close = Math.hypot(s.px - out.x, s.py - out.y, s.pz - out.z) < 0.09 || (hit === 'toy' && this.atToy(toCell(this.p)));
+      if (!close) {
+        // 가리키는 것 가까이, 광선 위의 점
+        const k = Math.max(0.05, (out.x - s.ox) * s.dx + (out.y - s.oy) * s.dy + (out.z - s.oz) * s.dz);
+        to = out.set(s.ox + s.dx * k, s.oy + s.dy * k, s.oz + s.dz * k);
+      }
+    }
+    this.hands.mark(p, to, hit !== '', hit !== '' || far);
+  }
+
+  // ── 꼬집기 ──────────────────────────────────────
+
+  start(p: Pincher, t: number): void {
+    if (!this.placed || this.paused || this.held) return;
+    if (t - this.awake < 0.25) return; // 메뉴를 닫던 손: 한 번 폈다가 꼬집어야 집는다
+    this.using = p.kind;
+    this.host.sound.unlock();
+    const was = this.lastHit[p.hand]!;
+    let hit = this.find(p);
+    if (!hit && t - was.t <= PICK.memory) hit = was.hit;
+    if (hit === 'toy') this.grab(p, t);
+    else if (hit) {
+      p.pulse(BUZZ.button);
+      this.press(hit);
+    }
+  }
+
+  private grab(p: Pincher, t: number): void {
+    const { host } = this;
+    this.read(p);
+    const hand = toCell(this.p);
+    const near = this.atToy(hand);
+    const at = near ? hand : beam(toCell(this.o), this.d);
+    if (!at) return;
+    const on = Math.hypot(at.x - host.aim, at.y - HOME.y) < ANIMALS[host.game.held]!.r + 0.7 / Math.min(1, this.place.size);
+    this.held = { hand: p.hand, carry: new Carry(p.kind, t, at.x, host.aim, on, !near), seen: t };
+    host.sound.pick();
+    p.pulse(BUZZ.grab);
+  }
+
+  end(p: Pincher, t: number, done: boolean): void {
+    const h = this.held;
+    if (h?.hand !== p.hand) return;
+    if (!done || !p.tracked || this.host.game.over) return this.cancel();
+    this.carry(p, h.carry, t);
+    this.host.aim = this.host.game.aim(h.carry.release(t));
+    this.held = null;
+    this.taught = true;
+    this.counts.drop++;
+    this.host.release();
+    p.pulse(BUZZ.drop);
+  }
+
+  /** 놓지 않고 구름 위로 돌려보낸다 */
+  private cancel(): void {
+    const h = this.held;
+    if (!h) return;
+    this.held = null;
+    this.counts.cancel++;
+    this.input.pinchers[h.hand as 0 | 1].pulse(BUZZ.cancel);
+  }
+
+  /** 컨트롤러 옆 단추: 바구니 옮기기 (두 손으로) */
+  squeeze(): void {}
+  drop(p: Pincher): void {
+    if (this.held?.hand === p.hand) this.cancel();
+    this.hover[p.hand] = '';
+  }
+
+  private dropAll(): void {
+    this.cancel();
+    for (const i of [0, 1]) {
+      this.hover[i] = '';
+      this.lastHit[i]!.t = -9;
+    }
+  }
+
+  // ── 단추 ──────────────────────────────────────
+
+  press(id: string): void {
+    const { host } = this;
+    host.sound.button();
+    const t = this.now();
+    const sure = this.sure.id === id && t < this.sure.until;
+    this.sure = { id: '', until: 0 };
+    // 한창 하는 중이면 한 번 더 눌러야 (알까기와 같다)
+    if (!sure && !host.game.over && host.game.drops > 0) this.sure = { id, until: t + SURE };
+    else if (id === 'again') host.start();
+    else if (id === 'quit') this.leave();
+  }
+
+  /** 합쳐질 때 컨트롤러가 울린다 */
+  buzz(kind: number): void {
+    if (this.on) for (const p of this.input.pinchers) p.pulse([BUZZ.merge[0] + kind * 0.05, BUZZ.merge[1] + kind * 6]);
+  }
+}

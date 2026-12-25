@@ -42,6 +42,9 @@ const near = (p: V3, x: number, y: number, a: number, b: number): number => 1 - 
 const blush = (c: V3, p: V3, x: number, y: number, r: number, k = 0.62, tint = PINK): V3 =>
   p[2] < 0.2 ? c : mix(c, tint, k * soft(0, 0.85, near([Math.abs(p[0]), p[1], 0], x, y, r, r * 0.78)));
 
+/** 그물의 성김: 혼합현실은 두 눈을 따로 그려서 절반쯤으로 (herd.ts) */
+let rough = 1;
+
 class Maker {
   readonly s = new Sculpt();
   readonly pivots: V3[] = Array.from({ length: PARTS }, () => [0, 0, 0.1] as V3);
@@ -50,7 +53,7 @@ class Maker {
   private broad = false;
   private readonly trim: [number, number, number, number][] = [];
   constructor(fine = 1) {
-    this.s.fine = fine;
+    this.s.fine = fine * rough;
   }
 
   /** 겉면을 따라가는 실 한 가닥 */
@@ -483,9 +486,9 @@ function elephant(): Toy {
     const t = front(head, k * 0.2, -0.12).p;
     s.tube([[t[0], t[1], t[2] - 0.05], [k * 0.23, -0.2, t[2] + 0.07], [k * 0.22, -0.25, t[2] + 0.17]], [0.055, 0.05, 0.025], 8, PART.head, flat(rgb(0xfff6e4)), 0, 1, [1, 0, 0], 6);
   });
-  // 코: 앞으로 내려와 앞발 위에 말아 얹는다
+  // 코: 앞으로 내려와 앞발 위에 말아 얹는다. 앞쪽에만 얕은 주름 다섯 (주름 하나에 마디 아홉)
   m.hang(PART.tail, [0, 0.06, 0.9]);
-  s.tube([[0, 0.1, 0.86], [0, -0.02, 1.04], [0.01, -0.22, 1.13], [0.04, -0.42, 1.15], [0.14, -0.57, 1.14], [0.3, -0.58, 1.12], [0.36, -0.46, 1.12]], [0.2, 0.185, 0.155, 0.135, 0.12, 0.11, 0.1], 14, PART.tail, (_, n) => ({ a: mix(l, c, n[1] * 0.8), b: d, s: n[1] > 0.14 && n[1] < 0.86 && n[2] > -0.3 ? 0.012 - Math.abs(((n[1] * 11) % 1) - 0.5) * 0.09 : -1 }), 0.4, 1, [1, 0, 0], 26);
+  s.tube([[0, 0.1, 0.86], [0, -0.02, 1.04], [0.01, -0.22, 1.13], [0.04, -0.42, 1.15], [0.14, -0.57, 1.14], [0.3, -0.58, 1.12], [0.36, -0.46, 1.12]], [0.2, 0.185, 0.155, 0.135, 0.12, 0.11, 0.1], 14, PART.tail, (_, n) => ({ a: mix(l, c, n[1] * 0.8), b: mix(c, d, 0.6), s: Math.min(0.012 - Math.abs(((n[1] * 6) % 1) - 0.5) * 0.09, (n[1] - 0.12) * 0.3, (0.88 - n[1]) * 0.3, (n[0] - 0.1) * 0.05) }), 0.4, 1, [1, 0, 0], 54);
   m.eyes(head, 0.33, 0.19, 0.09, rgb(0x93abc1), { thick: 0.03, wide: 1.35 });
   m.mouth(head, -0.13, 0.17, { line: false, h: 0.24, tongue: 0.12 });
   m.nose = [0.38, -0.4, 1.2];
@@ -528,5 +531,9 @@ function whale(): Toy {
 }
 
 const MAKERS = [chick, hamster, frog, rabbit, cat, penguin, panda, tiger, elephant, whale];
-export const buildToy = (kind: number): Toy => MAKERS[kind]!();
+/** 한 마리 빚기. rough가 1보다 작으면 그만큼 성기게 */
+export function buildToy(kind: number, how = 1): Toy {
+  rough = how;
+  return MAKERS[kind]!();
+}
 export const COLORS = [0xffd64a, 0xe8a35c, 0x8ed256, 0xffb3bf, 0xb9a8e0, 0x5f7fc8, 0xfff6ea, 0xffa347, 0xaec4d8, 0x66aef2];

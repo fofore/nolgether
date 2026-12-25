@@ -2,6 +2,7 @@ import { ANIMALS, FEEL, PHYSICS } from './numbers.js';
 import { Game } from './sim/game.js';
 import { Sound } from './audio/sound.ts';
 import { Stage } from './view/stage.ts';
+import type { Mixed } from './xr/mixed.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const box = $('stage');
@@ -124,6 +125,7 @@ function happened(): void {
     } else if (e.type === 'land') sound.yawn(ANIMALS[game.pieces.find((q) => q.id === e.id)?.kind ?? 0]!.r);
     else if (e.type === 'merge') {
       sound.merge(e.kind, e.chain);
+      mixed?.buzz(e.kind);
       buzz(6 + e.kind * 3 + Math.min(4, e.chain - 1) * 3);
     } else if (e.type === 'whales') {
       sound.whales();
@@ -156,7 +158,8 @@ function frame(dt: number): void {
     shown = Math.min(game.score, shown + Math.max(1, Math.ceil((game.score - shown) * Math.min(1, dt * 14))));
     score(shown);
   }
-  if (nextShown !== game.next) {
+  // 안경을 쓴 동안에는 화면의 작은 그림을 그리지 않는다
+  if (nextShown !== game.next && !mixed?.on) {
     nextShown = game.next;
     stage.portrait($<HTMLCanvasElement>('next'), nextShown, 'drowsy');
     $('next').setAttribute('aria-label', `다음은 ${ANIMALS[nextShown]!.name}`);
@@ -206,11 +209,12 @@ function loop(now: number): void {
   const real = (now - last) / 1000;
   const dt = Math.min(0.1, real);
   last = now;
-  if (paused || lost) return;
+  if (paused || lost || mixed?.on) return;
   // 놓을 수 있는 네 동물이 다 빚어질 때까지 잠깐
   if (!open) {
     if (!stage.herd.ready([0, 1, 2, 3])) return;
     open = true;
+    mixed?.prepare();
     canvas.classList.add('open');
   }
   if (stage.quality.frame(real)) nextShown = -1;
@@ -222,6 +226,7 @@ let lost = false;
 canvas.addEventListener('webglcontextlost', (e) => {
   e.preventDefault();
   lost = true;
+  mixed?.leave();
   sorry('화면을 다시 그리고 있어요');
 });
 canvas.addEventListener('webglcontextrestored', () => {
@@ -229,7 +234,52 @@ canvas.addEventListener('webglcontextrestored', () => {
   sorry('');
   resize();
 });
-document.addEventListener('visibilitychange', () => sound.sleep(document.hidden));
+document.addEventListener('visibilitychange', () => {
+  if (!mixed?.on) sound.sleep(document.hidden);
+});
+
+// ---------- 혼합현실: 되는 안경에서만 단추가 보이고, 그때만 받는다
+
+let mixed: Mixed | null = null;
+const into = $<HTMLButtonElement>('mr');
+const why = $('why');
+/** 전화의 화면 속 혼합현실은 손이 화면에 닿아야만 해서 이 게임에는 맞지 않는다: 안경에서만 (알까기와 같다) */
+const phone = /Android.*Mobile/.test(navigator.userAgent) && !/Quest|Oculus|VR|XR/.test(navigator.userAgent);
+
+async function look(): Promise<void> {
+  const ok = !phone && ((await navigator.xr?.isSessionSupported('immersive-ar').catch(() => false)) ?? false);
+  // 헤드셋인데 http 주소로 연 경우에만 알려 준다
+  why.textContent = !ok && !isSecureContext && /Quest|OculusBrowser/.test(navigator.userAgent) ? 'https 주소로 열어 주세요' : '';
+  if (ok && !mixed) {
+    const { Mixed } = await import('./xr/mixed.ts');
+    mixed ??= new Mixed({
+      stage, sound, start, frame, release,
+      get game() { return game; },
+      get shown() { return shown; },
+      get done() { return !$('result').hidden; },
+      get aim() { return aim; },
+      set aim(x) { aim = x; },
+      back: () => {
+        sound.sleep(document.hidden);
+        resize();
+      },
+    });
+    if (open) mixed.prepare();
+  }
+  into.hidden = !ok || !mixed;
+}
+into.addEventListener('click', () => {
+  sound.unlock();
+  why.textContent = '';
+  into.disabled = true;
+  mixed!
+    .enter()
+    .catch((e: unknown) => {
+      console.warn('혼합현실을 켜지 못함', e);
+      why.textContent = '켜지 못했어요. 다시 눌러 주세요';
+    })
+    .finally(() => (into.disabled = false));
+});
 
 resize();
 start(testing && query.get('seed') ? Number(query.get('seed')) : undefined);
@@ -237,6 +287,17 @@ requestAnimationFrame((t) => {
   last = t;
   loop(t);
 });
+
+async function boot(): Promise<void> {
+  // 흉내 기기는 만드는 중에 주소에 ?emu를 붙였을 때만 (완성본에는 안 들어간다)
+  if (import.meta.env.DEV && query.has('emu')) {
+    const { installEmulator } = await import('./dev/emu.ts');
+    installEmulator({ get game() { return game; }, get mixed() { return mixed; }, get aim() { return aim; }, stage, start }, into);
+  }
+  navigator.xr?.addEventListener('devicechange', () => void look());
+  await look();
+}
+void boot().catch((e: unknown) => console.warn('혼합현실을 준비하지 못함', e));
 
 if (testing) {
   void import('./dev/panel.ts').then(({ panel }) => panel({

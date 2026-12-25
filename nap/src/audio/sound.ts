@@ -85,6 +85,14 @@ export class Sound {
     this.tone(c, [f * 3.01, f * 3.01], 0.22, vol * 0.16, { wait, attack: 0.004 });
   }
 
+  /** 구름 위의 동물을 살며시 집어 든다 (혼합현실) */
+  pick(): void {
+    const c = this.ready('pick', 0.08);
+    if (!c) return;
+    this.rustle(c, 600, 1500, 0.14, 0.08);
+    this.tone(c, [330, 440], 0.12, 0.05, { attack: 0.03 });
+  }
+
   /** 솜구름이 흩어진다 */
   drop(): void {
     const c = this.ready('drop', 0.04);

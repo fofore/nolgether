@@ -15,6 +15,8 @@ const FACES: Record<string, Partial<Pose>> = {
   peek: { eyeR: 0.75 },
   happy: { happy: 1 },
   awake: { eyeL: 1, eyeR: 1 },
+  e6: { eyeL: 0.55, eyeR: 0.65 },
+  e85: { eyeL: 0.8, eyeR: 0.9 },
   stretch: { mouth: 0.9, happy: 1, paws: 1, tall: 1.14, headPitch: -0.2 },
 };
 const faces = (q.get('faces') ?? Object.keys(FACES).join(',')).split(',');
@@ -43,7 +45,7 @@ herd.begin();
 kinds.forEach((kind, i) => faces.forEach((f, j) => {
   herd.put({
     kind, x: (i - (kinds.length - 1) / 2) * cell, y: ((faces.length - 1) / 2 - j) * cell - 0.1 + 100, z: 0, r: 1, turn: 0, a: 0, b: 0, tall: 1, yaw: Number(q.get('yaw') ?? 0), pitch: 0,
-    eyeL: 0, eyeR: 0, mouth: 0, tongue: 0, headPitch: 0, headYaw: 0, headRoll: 0, happy: 0, earL: 0, earR: 0, tail: 0, breath: 0, fade: 1, warm: 0, paws: 0, solid: false, ...FACES[f],
+    eyeL: 0, eyeR: 0, mouth: 0, tongue: 0, headPitch: 0, headYaw: 0, headRoll: 0, happy: 0, earL: 0, earR: 0, tail: 0, breath: 0, fade: 1, warm: 0, paws: 0, solid: false, hug: false, close: false, near: -1, ...FACES[f],
   });
 }));
 herd.end();

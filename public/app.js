@@ -786,8 +786,8 @@
   // 방 없이 혼자 하는 게임. 방에서 하는 게임 목록(games/)에는 없고 홈페이지에만 있다.
   const SOLO_GAMES = [
     { key: 'puzzle', title: '숲속 대소동', line: '셋씩 모아 특수 동물 부르기', page: '/puzzle/' },
-    { key: 'nap', title: '동물 낮잠', line: '같은 동물끼리 모아 재우기', page: '/nap/' },
-  ].map(g => ({ ...g, solo: true, kinds: ['online'], devices: ['폰', 'PC'], meta: ['1명', '혼자서'] }));
+    { key: 'nap', title: '동물 낮잠', line: '같은 동물끼리 모아 재우기', page: '/nap/', devices: ['폰', 'PC', 'VR'] },
+  ].map(g => ({ solo: true, kinds: ['online'], devices: ['폰', 'PC'], meta: ['1명', '혼자서'], ...g }));
   const HOME_GAMES = GAME_LIST.map(g => ({
     ...g,
     line: HOME_LINE[g.key] || g.tagline,
@@ -984,6 +984,8 @@
             ${gameOpen(g, 'hm-btn light', '게임하기', 'vr')}
           </div>
         </article>
+        <h2 class="hm-h">혼자 하는 게임</h2>
+        ${gameGrid(SOLO_GAMES.filter(x => x.devices.includes('VR')))}
         <h2 class="hm-h">미리보기</h2>
         ${gameGrid([DRAGON])}`;
     }

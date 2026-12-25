@@ -31,9 +31,15 @@ class Build {
   readonly kind: number[] = [];
   readonly idx: number[] = [];
   private readonly parts: [number, number][] = [];
+  private readonly fine: number;
+  constructor(fine: number) {
+    this.fine = fine;
+  }
 
   /** f(u, v) → [x, y, z, 무늬 u, 무늬 v]. 앞뒤는 상관없다 (양면) */
   sheet(nu: number, nv: number, kind: number, f: (u: number, v: number) => readonly [number, number, number, number, number]): void {
+    if (nu > 8) nu = Math.round(nu * this.fine);
+    if (nv > 8) nv = Math.round(nv * this.fine);
     const from = this.pos.length / 3;
     const i0 = this.idx.length;
     for (let j = 0; j <= nv; j++) {
@@ -107,9 +113,14 @@ function ring(u: number, i: number, front = FRONT): [number, number, number] {
   return [x1, z0 + r + d, side + 2 * arc + back + d];
 }
 
-function shape(): THREE.BufferGeometry {
-  const b = new Build();
+/** room = 진짜 책상 위: 깔개와 벽의 빛이 없고, 들어 올려 볼 수 있으므로 밑이 막혀 있다. 그물도 성기게 */
+function shape(room: boolean): THREE.BufferGeometry {
+  const b = new Build(room ? 0.62 : 1);
   const pad = 0.03;
+  /** 앞 가장자리의 안감은 밧줄 밑으로 내려간다: 스치듯 만나면 이음매가 들쭉날쭉하다 */
+  const sink = (x: number, z: number, edge = FRONT): number => 0.17 * Math.max(0, 1 - (edge + bow(Math.max(0, Math.min(W, x))) - z) / 0.38);
+  /** 옆 안감의 앞 끝. 위에서는 밧줄을 따라 뒤로 둥글게 돌아간다 */
+  const edge = (y: number): number => FRONT - 1 + Math.sqrt(Math.max(0, 1 - Math.max(0, y - (H + 0.16 - 1)) ** 2));
   // 안감: 벽 → 둥근 모서리 → 바닥
   b.sheet(84, 56, LINING, (u, v) => {
     const wall = 0.72;
@@ -125,22 +136,28 @@ function shape(): THREE.BufferGeometry {
       i = pad + (1 - Math.cos(a)) * (C - pad);
       along = H - C + a * C;
     }
-    const [x, z, d] = ring(u, i);
+    const [x, far, d] = ring(u, i);
     const [, , all] = ring(1, i);
-    return [x, y, z, d - all / 2, along];
+    const z = Math.min(far, edge(y));
+    const a = Math.max(0, (v - wall) / (1 - wall)) * (Math.PI / 2);
+    const down = sink(x, z, edge(y));
+    return [x + (x < W / 2 ? -down : down) * Math.cos(a), y - down * Math.sin(a), z, d - all / 2, along];
   });
   b.sheet(44, 24, LINING, (u, v) => {
     const x = C + u * (W - 2 * C);
     const z = BACK + C + v * (FRONT + bow(x) - BACK - C);
-    return [x, pad, z, x - 5, H - C + 2.67 + (z - BACK - C)];
+    return [x, pad - sink(x, z), z, x - 5, H - C + 2.67 + (z - BACK - C)];
   });
   // 바닥 앞쪽 모서리와 앞면 사이의 안감 (옆이 둥글게 올라가는 곳)
   for (const k of [0, 1]) {
     b.sheet(8, 10, LINING, (u, v) => {
       const a = u * (Math.PI / 2);
-      const x = C - Math.sin(a) * (C - pad);
-      const y = C - Math.cos(a) * (C - pad);
-      const z = FRONT + v * bow(x);
+      const at = C - Math.sin(a) * (C - pad);
+      // 옆 안감과 조금 겹친다 (살짝 밑에서): 사이에 점 같은 틈이 없게
+      const z = FRONT - 0.08 + v * (bow(at) + 0.08);
+      const R = C - pad + 0.012 + sink(at, z);
+      const x = C - Math.sin(a) * R;
+      const y = C - Math.cos(a) * R;
       return [k ? W - x : x, y, z, z * 1.3, a * C];
     });
   }
@@ -172,21 +189,31 @@ function shape(): THREE.BufferGeometry {
     const p = half[i]!;
     if (Math.abs(p.x - 5) > 0.25) loop.push(new THREE.Vector3(W - p.x, p.y, p.z));
   }
-  b.tube(loop, ROPE, 12, true, TRIM);
+  b.tube(loop, ROPE, room ? 16 : 12, true, TRIM);
 
   // 엮은 겉: 옆과 뒤, 그리고 앞의 낮은 띠
   b.sheet(64, 30, WEAVE, (u, v) => {
-    const y = FOOT + 0.05 + v * (H - 0.05 - FOOT);
     const [x, z, d] = ring(u, -0.62 - 0.16 * Math.sin(v * 2.6), FRONT + 0.1);
+    // 가까이에서 돌려 보면 앞쪽 위 모서리가 밧줄 밖으로 나와 보인다: 밧줄처럼 둥글게
+    const k = room ? Math.max(0, Math.min(1, z - FRONT + 1.1)) : 0;
+    const y = FOOT + 0.05 + v * (H - 0.05 - FOOT - 1.3 * (1 - Math.sqrt(1 - k * k)));
     return [x, y, z, d, y];
   });
-  b.sheet(56, 16, WEAVE, (u, v) => {
-    const x = -0.66 + u * (W + 1.32);
-    const s = Math.min(x, W - x);
-    const top = s < 0.02 ? H - 0.8 : s < C ? C - Math.sqrt(Math.max(0, C * C - (C - s) ** 2)) - 0.12 : -0.12;
-    const y = FOOT + 0.05 + v * (Math.min(top, H) - FOOT - 0.05);
-    return [x, y, FRONT + 0.06 + bow(x) + 0.14 * Math.sin(Math.max(0, Math.min(1, (y - FOOT) / -FOOT)) * Math.PI), x, y];
+  const front = (x: number, y: number): readonly [number, number, number, number, number] =>
+    [x, y, FRONT + 0.06 + bow(x) + 0.14 * Math.sin(Math.max(0, Math.min(1, (y - FOOT) / -FOOT)) * Math.PI), x, y];
+  // 양옆의 높은 데와 가운데의 낮은 띠는 따로: 한 장이면 둘을 잇는 비스듬한 조각이 밧줄 밖으로 비어져 나온다
+  const EDGE = -0.05;
+  b.sheet(54, 16, WEAVE, (u, v) => {
+    // 둥근 모서리는 각도로 고르게 나눈다: 가파른 데서도 밧줄 속에 머문다
+    const k = Math.min(u, 1 - u) * 4;
+    const a = Math.min(1, k) * (Math.PI / 2);
+    const R = C - EDGE;
+    const s = k < 1 ? C - R * Math.cos(a) : C + (k - 1) * (W / 2 - C);
+    return front(u < 0.5 ? s : W - s, FOOT + 0.05 + v * (C - R * Math.sin(a) - FOOT - 0.05));
   });
+  for (const k of [0, 1]) {
+    b.sheet(3, 16, WEAVE, (u, v) => front((k ? W - EDGE : -0.66) + u * (0.66 + EDGE), FOOT + 0.05 + v * (H - 0.8 - FOOT - 0.05)));
+  }
 
   // 담요: 바구니 안에서 테두리를 넘어 앞으로 늘어진다
   b.sheet(40, 40, BLANKET, (u, v) => {
@@ -206,12 +233,12 @@ function shape(): THREE.BufferGeometry {
   });
 
   // 둥글게 엮은 깔개와 그 앞의 방석
-  b.sheet(64, 10, RUG, (u, v) => {
+  if (!room) b.sheet(64, 10, RUG, (u, v) => {
     const a = u * Math.PI * 2;
     const r = 0.01 + v * 10.6;
     return [5 + Math.cos(a) * r, FOOT + (v > 0.95 ? -0.1 : 0), 1.2 + Math.sin(a) * r * 0.86, a, r];
   });
-  b.sheet(48, 20, CUSHION, (u, v) => {
+  b.sheet(room ? 78 : 48, 20, CUSHION, (u, v) => {
     const a = u * Math.PI * 2;
     const e = (v - 0.5) * Math.PI;
     const k = Math.abs(Math.cos(e)) ** 0.5;
@@ -219,7 +246,16 @@ function shape(): THREE.BufferGeometry {
     const dent = Math.max(0, Math.sin(e)) * Math.exp(-((1 - Math.sin(e)) * 7));
     return [PILLOW.x + Math.cos(a) * k * PILLOW.w * seam, PILLOW.y + Math.sin(e) * (e > 0 ? 0.74 : 0.58) - dent * 0.2, PILLOW.z + Math.sin(a) * k * PILLOW.d * seam, a, v];
   });
-  b.sheet(1, 1, WALL, (u, v) => [5 + (u - 0.5) * 60, 9 + (v - 0.5) * 44, -7, u, v]);
+  if (room) {
+    b.sheet(24, 2, WEAVE, (u, v) => {
+      const x = -0.6 + u * (W + 1.2);
+      // 뒤 모서리는 둥글다
+      const s = Math.max(0, ROUND - Math.min(x + 0.6, W + 0.6 - x));
+      const back = BACK - 0.5 + ROUND - Math.sqrt(ROUND * ROUND - s * s);
+      const z = back + v * (FRONT + bow(x) - back);
+      return [x, FOOT + 0.06, z, x, z];
+    });
+  } else b.sheet(1, 1, WALL, (u, v) => [5 + (u - 0.5) * 60, 9 + (v - 0.5) * 44, -7, u, v]);
   return b.done();
 }
 
@@ -428,9 +464,9 @@ const FRAG = `
 		gl_FragColor.rgb = mix( vec3( 0.0510, 0.0627, 0.0667 ), gl_FragColor.rgb, alpha );
 	}`;
 
-export function makeBasket(shared: Shared): THREE.Mesh {
+export function makeBasket(shared: Shared, room = false): THREE.Mesh {
   const mat = new THREE.ShaderMaterial({ uniforms: { ...shared }, vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide });
-  const mesh = new THREE.Mesh(shape(), mat);
+  const mesh = new THREE.Mesh(shape(room), mat);
   mesh.frustumCulled = false;
   mesh.renderOrder = 1;
   return mesh;

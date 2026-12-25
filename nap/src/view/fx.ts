@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { EYE, LIGHT, SHINE, type Shared } from './light.ts';
 
 type Kind = 'puff' | 'feather' | 'star' | 'zed' | 'bubble' | 'glow' | 'bead';
-const MOST: Record<Kind, number> = { puff: 160, feather: 48, star: 64, zed: 16, bubble: 16, glow: 12, bead: 72 };
+const MOST: Record<Kind, number> = { puff: 160, feather: 48, star: 64, zed: 16, bubble: 16, glow: 12, bead: 96 };
 
 const VERT = `
 	${LIGHT}
@@ -211,6 +211,11 @@ export class Effects {
       this.words.push({ sprite, canvas, age: 1, life: 0, x: 0, y: 0, size: 1 });
       this.group.add(sprite);
     }
+  }
+
+  /** 두 눈으로 볼 때: 뒤에 있는 점이 앞의 것에 덧그려지면 눈이 어긋난다 */
+  solid(on: boolean): void {
+    (this.swarms.bead.mesh.material as THREE.Material).depthTest = on;
   }
 
   clear(): void {
