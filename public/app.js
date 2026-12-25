@@ -983,23 +983,8 @@
         ${gameGrid(games.filter(g => g.call))}`;
     }
     if (tab.key === 'vr') {
-      const [g, ...rest] = gamesOf(HOME_GAMES, 'vr');
       return `${lead}
-        <article class="hm-solo">
-          <div class="pic">${cover(g.key, '(min-width: 900px) 720px, 100vw')}</div>
-          <div class="txt">
-            <h2>${esc(g.title)}</h2>
-            <p class="hm-line">${esc(g.line)}</p>
-            <ul>
-              <li>내 책상 위에 뜨는 바둑판</li>
-              <li>맨손으로 튕기기, 컨트롤러도</li>
-              <li>친구와 넷까지, 컴퓨터와도</li>
-            </ul>
-            ${gameOpen(g, 'hm-btn light', '게임하기', 'vr')}
-          </div>
-        </article>
-        <h2 class="hm-h">다른 게임</h2>
-        ${gameGrid(rest)}
+        ${gameGrid(gamesOf(HOME_GAMES, 'vr'))}
         <h2 class="hm-h">미리보기</h2>
         ${gameGrid([DRAGON])}`;
     }
