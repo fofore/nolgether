@@ -1,6 +1,6 @@
 'use strict';
 
-// 겨루기: 동물 낮잠과 숲속 대소동의 심판. 약속은 shared/room/README.md.
+// 겨루기: 동물 낮잠과 동물 퍼즐 깨기의 심판. 약속은 shared/room/README.md.
 // 판은 저마다의 화면에서 하고, 여기는 언제 시작하고 끝나는지와 지금까지의 합만 맡는다.
 // 숫자는 화면과 함께 쓰는 ES 모듈이라 import()로만 부를 수 있다. 못 불러와도 다른 게임은 돌아가야 한다.
 let RULES = null;
@@ -12,7 +12,7 @@ const env = name => Number(process.env[name]) || null;
 const AWAY_MS = env('VERSUS_AWAY_MS') || 8000;
 /** 동물 낮잠: 시간이 끝난 뒤 마지막 점수를 기다리는 시간 */
 const DONE_MS = env('VERSUS_DONE_MS') || 4000;
-/** 숲속 대소동: 시간이 끝나기 직전에 보낸 것이 오는 시간 */
+/** 동물 퍼즐 깨기: 시간이 끝나기 직전에 보낸 것이 오는 시간 */
 const TAIL_MS = 800;
 const LOOK_MS = 200;
 
@@ -21,7 +21,7 @@ const count = n => Number.isSafeInteger(n) && n >= 0;
 /**
  * @param o.rows 화면이 보내는 값: 처음 값(first)과, 새 값이 말이 되는지(fits: 새 값, 지난 값, 이 판이 시작한 지 몇 초, 숫자)
  * @param o.by 이것이 큰 사람이 이긴다
- * @param o.pull 둘의 합의 차가 끝까지 벌어지면 바로 끝난다 (숲속 대소동)
+ * @param o.pull 둘의 합의 차가 끝까지 벌어지면 바로 끝난다 (동물 퍼즐 깨기)
  * @param o.last 시간이 끝난 뒤 마지막 점수를 따로 받는다 (동물 낮잠)
  */
 function versus({ info, rows, by, pull = false, last = false }) {

@@ -1,6 +1,6 @@
 'use strict';
 
-// 숲속 대소동의 겨루기: 밧줄을 끝까지 당기거나, 2분 뒤에 더 당긴 사람이 이긴다. 판은 puzzle/ 폴더의 화면, 심판은 versus.js.
+// 동물 퍼즐 깨기의 겨루기: 밧줄을 끝까지 당기거나, 2분 뒤에 더 당긴 사람이 이긴다. 판은 puzzle/ 폴더의 화면, 심판은 versus.js.
 const { versus, count } = require('./versus');
 
 /** 이보다 빨리 늘어나는 합은 없다: 한꺼번에 one의 열 배와, 그 뒤로 1초에 두 배씩 */
@@ -9,7 +9,7 @@ const most = (s, one) => (s <= 0 ? 0 : one * (10 + 2 * s));
 module.exports = versus({
   info: {
     key: 'puzzle',
-    title: '숲속 대소동',
+    title: '동물 퍼즐 깨기',
     tagline: '셋씩 모아 밧줄을 내 쪽으로 당겨요!',
     minPlayers: 2,
     maxPlayers: 2,

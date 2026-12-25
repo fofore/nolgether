@@ -279,7 +279,7 @@ async function run(): Promise<void> {
 
   const pages = new RoomPages({
     key: 'puzzle',
-    title: '숲속 대소동',
+    title: '동물 퍼즐 깨기',
     line: '셋씩 모아 신비한 동물을 불러요',
     how: '동물을 밀어 자리를 바꿔요',
     many: '친구와 1:1',

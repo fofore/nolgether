@@ -8,7 +8,7 @@ const code = roomCode();
 
 const pages = new RoomPages({
   key,
-  title: nap ? '동물 낮잠' : '숲속 대소동',
+  title: nap ? '동물 낮잠' : '동물 퍼즐 깨기',
   line: nap ? '같은 동물끼리 모아 재워요' : '셋씩 모아 신비한 동물을 불러요',
   how: nap ? '옆으로 움직여 고르고 손을 떼요' : '동물을 밀어 자리를 바꿔요',
   many: nap ? '친구와 열까지' : '친구와 1:1',

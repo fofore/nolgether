@@ -77,13 +77,13 @@
     slide: 0, // 홈페이지 맨 위 큰 그림: 몇 번째
     slideHeld: false, // 직접 넘겼으면 true: 더는 저절로 넘기지 않는다
     homeGame: null, // 홈페이지에서 고른 게임 (방을 만들면 그 게임이 골라져 있다)
-    seat: null, // 자리를 바꾸려고 먼저 누른 사람 (알까기, 숲속 대소동)
+    seat: null, // 자리를 바꾸려고 먼저 누른 사람 (알까기, 동물 퍼즐 깨기)
     homeKind: null, // 그 게임을 누른 탭에 맞는 방의 종류
     roomInfo: null, // 초대 링크 화면: { code, status: 'loading'|'ok'|'missing'|'error', data }
     showQr: false, // 대기실: QR 크게 보기
   };
 
-  // 자기 화면이 있는 게임(알까기, 숲속 대소동, 동물 낮잠)의 [방 만들기]가 여는 주소: /#make/게임/종류
+  // 자기 화면이 있는 게임(알까기, 동물 퍼즐 깨기, 동물 낮잠)의 [방 만들기]가 여는 주소: /#make/게임/종류
   const making = location.hash.match(/^#make\/(\w+)(?:\/(\w+))?$/);
   if (making && route.view === 'home') {
     ui.homeMode = 'create';
@@ -578,7 +578,7 @@
     render();
   });
 
-  // 겨루기(동물 낮잠, 숲속 대소동)의 지금 점수. 화면 전체를 다시 그리지 않고 숫자와 자리만 고친다.
+  // 겨루기(동물 낮잠, 동물 퍼즐 깨기)의 지금 점수. 화면 전체를 다시 그리지 않고 숫자와 자리만 고친다.
   socket.on('game:signal', ({ from, round, ...now }) => {
     const g = state && state.game;
     const seat = from && g && g.round === round && g.seats.find(s => s.id === from);
@@ -1203,7 +1203,7 @@
   }
 
   // 누가 어디에 앉는지. 둘뿐이면 정할 것이 없어서 안 보인다. 알까기는 짝수째가 검은 돌, 홀수째가 흰 돌 (games/alkkagi.js의 seating),
-  // 숲속 대소동은 앞의 두 사람이 겨룬다 (games/versus.js의 seating).
+  // 동물 퍼즐 깨기는 앞의 두 사람이 겨룬다 (games/versus.js의 seating).
   function seatingBlock(enabled) {
     if (!state.seating || state.seating.order.length < 3) return '';
     const { order, seats } = state.seating;
@@ -2644,7 +2644,7 @@
       <div class="waiting">끝나면 대기실에서 같이 골라요</div>` : ''}`;
   }
 
-  // ------------------------------------------------------------ 겨루기 (동물 낮잠, 숲속 대소동)
+  // ------------------------------------------------------------ 겨루기 (동물 낮잠, 동물 퍼즐 깨기)
 
   // 큰 화면(TV)과, 구경하거나 늦게 온 사람이 보는 점수판. 겨루는 사람은 자기 판(/nap/r/코드, /puzzle/r/코드)에 있다.
   // 여기서는 뼈대만 그리고, 바뀌는 숫자와 자리는 versusLive가 넣는다 (state와 game:signal 모두).

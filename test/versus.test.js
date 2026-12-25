@@ -1,6 +1,6 @@
 'use strict';
 
-// 겨루기(동물 낮잠, 숲속 대소동): 놀게더의 방에서 시작해 가상의 사람들이 겨루고 대기실로 돌아온다. 서로 상관없는 부분은 한꺼번에 돌린다.
+// 겨루기(동물 낮잠, 동물 퍼즐 깨기): 놀게더의 방에서 시작해 가상의 사람들이 겨루고 대기실로 돌아온다. 서로 상관없는 부분은 한꺼번에 돌린다.
 const { spawn } = require('child_process');
 const path = require('path');
 const assert = require('assert');
@@ -228,7 +228,7 @@ const parts = {
     for (const bad of [pull(19, 3), pull(20, 2), pull(20.5, 3), pull(1e6, 3), pull(20, 1e6), pull(20, 3, ''), pull(20, 3, `${BOARD}0`), pull(20, 3, '가'.repeat(56)), pull(20, 3, null), nap(40)]) assert.ok(!(await x.tell(bad)), JSON.stringify(bad));
     await y.until(p => p.heard.length === 1, '한 번');
     assert.deepEqual(y.heard, [{ from: id(x), round: 1, ...pull(20, 3) }]);
-    assert.ok(!(await x.act('done', { round: 1, ...pull(20, 3) })), '숲속 대소동에는 없다');
+    assert.ok(!(await x.act('done', { round: 1, ...pull(20, 3) })), '동물 퍼즐 깨기에는 없다');
     assert.equal(game(y).limit, LIMIT);
     // 쏟아부으면 버리지만, 그 다음 것은 간다
     const many = await Promise.all(Array.from({ length: 200 }, (_, i) => x.tell(pull(20, 3 + Math.floor(i / 50)))));
@@ -297,7 +297,7 @@ const parts = {
     assert.ok(await b2.tell(nap(9)));
   },
 
-  async '숲속 대소동: 끝까지 당기면 바로 끝, 비기기, 시간이 다 되면'() {
+  async '동물 퍼즐 깨기: 끝까지 당기면 바로 끝, 비기기, 시간이 다 되면'() {
     const [{ list: [a, b] }, { list: [x, y] }] = await Promise.all([play('puzzle', ['가', '나']), play('puzzle', ['다', '라'], { port: QUICK })]);
     await a.tell(pull(LIMIT - 1, 4));
     await b.tell(pull(30));
@@ -327,7 +327,7 @@ const parts = {
     assert.deepEqual(game(x).result, { how: 'time', places: [{ id: id(y), place: 1 }, { id: id(x), place: 2 }] });
   },
 
-  async '숲속 대소동: 방장이 두 사람을 고르고 나머지는 구경'() {
+  async '동물 퍼즐 깨기: 방장이 두 사람을 고르고 나머지는 구경'() {
     const { list, code } = await room('puzzle', ['가', '나', '다', '라'], { kind: 'vr' });
     const [a, b, c, d] = list;
     const names = p => p.state.seating.order.map(x => p.state.roster[x].name).join('');

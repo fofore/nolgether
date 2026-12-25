@@ -157,7 +157,7 @@ const sendPage = (res, template, preview) => {
 const readPage = file => fs.readFileSync(path.join(PUBLIC_DIR, file), 'utf8');
 const OWN_PAGES = {
   alkkagi: { title: '알까기 - 놀게더', description: '돌을 튕겨 상대 돌을 모두 떨어뜨려요. 친구와 넷까지, 컴퓨터와도. VR·폰·PC에서 설치 없이 바로.' },
-  puzzle: { title: '숲속 대소동 - 놀게더', description: '숲속 동물을 셋씩 모으면 백호, 용, 불사조, 구미호가 나타나요. 친구와 1:1, 컴퓨터와도. VR·폰·PC에서 설치 없이 바로.' },
+  puzzle: { title: '동물 퍼즐 깨기 - 놀게더', description: '숲속 동물을 셋씩 모으면 백호, 용, 불사조, 구미호가 나타나요. 친구와 1:1, 컴퓨터와도. VR·폰·PC에서 설치 없이 바로.' },
   nap: { title: '동물 낮잠 - 놀게더', description: '졸린 동물을 바구니에 눕히고, 같은 동물끼리 모아 더 큰 동물로 키워요. 친구와 열까지, 혼자서도. VR·폰·PC에서 설치 없이 바로.' },
 };
 for (const [key, page] of Object.entries(OWN_PAGES)) {
@@ -431,7 +431,7 @@ function viewFor(room, playerId) {
     roster: Object.fromEntries(room.players.map(p => [p.id, { name: p.name, color: p.color }])),
     gameKey: room.gameKey,
     settings: room.settings[room.gameKey],
-    // 대기실에서 자리를 미리 보여 주는 게임(알까기, 숲속 대소동)
+    // 대기실에서 자리를 미리 보여 주는 게임(알까기, 동물 퍼즐 깨기)
     seating: !room.game && GAMES[room.gameKey].seating ? GAMES[room.gameKey].seating(ctxFor(room), room.settings[room.gameKey]) : null,
     catalog: CATALOG,
     game: room.game ? { key: room.game.key, ...GAMES[room.game.key].view(room.game, ctxFor(room), playerId) } : null,

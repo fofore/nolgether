@@ -72,7 +72,7 @@
 - `src/sim/` 규칙과 물리와 컴퓨터. 화면을 모르는 순수 계산이라 서버도 그대로 쓴다. 더하기·빼기·곱하기·나누기·제곱근만 써서 어느 기기에서나 끝자리까지 같다. 숫자는 `numbers.js`, 맵은 `maps.js`
 - `src/numbers.ts` 손맛의 숫자 (당기는 길이, 바늘, 집는 거리, 시간)
 - `src/input/` 손, 컨트롤러, 마우스, 손가락을 "꼬집기" 하나로. `pull.ts` 당겨 놓기, `needle.ts` 흔들리는 바늘과 휘는 정도, `pick.ts` 고르기
-- `../shared/table/` 두 손으로 판 잡기. 동물 낮잠, 숲속 대소동과 함께 쓴다: 고치면 세 놀이가 다 바뀐다. 쓰는 법은 그 안의 `README.md`. `three`는 이 폴더의 것을 쓴다 (`vite.config.ts`의 `dedupe`, `tsconfig.json`의 `paths`)
+- `../shared/table/` 두 손으로 판 잡기. 동물 낮잠, 동물 퍼즐 깨기와 함께 쓴다: 고치면 세 놀이가 다 바뀐다. 쓰는 법은 그 안의 `README.md`. `three`는 이 폴더의 것을 쓴다 (`vite.config.ts`의 `dedupe`, `tsconfig.json`의 `paths`)
 - `src/flow.ts` 차례. 상대는 `Rival`: 컴퓨터(`Computer`) 또는 친구(`online.ts`)
 - `src/online.ts` 같이하기의 화면 쪽: 연결, 돌아오기, 서버의 판과 맞추기, 겨누는 모습. 혼자 할 때는 서버에 연결하지 않는다
 - 같이하기의 서버 쪽은 이 폴더 밖에 있다: 방과 사람은 놀게더의 `server.js`, 심판은 `games/alkkagi.js`

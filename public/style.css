@@ -1198,7 +1198,7 @@ body.screen .ak-side .chip { font-size: 22px; min-height: 50px; line-height: 36p
 body.screen .ak-stones { gap: 12px; }
 body.screen .ak-stones i { width: 40px; height: 40px; }
 
-/* ---------- 겨루기의 점수판 (동물 낮잠, 숲속 대소동) */
+/* ---------- 겨루기의 점수판 (동물 낮잠, 동물 퍼즐 깨기) */
 
 .vs-clock { font-variant-numeric: tabular-nums; }
 .vs-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }

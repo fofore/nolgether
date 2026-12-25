@@ -159,7 +159,7 @@ export class Signs {
     // 글꼴은 글자 묶음마다 따로 받아진다: 올 때마다 다시 그린다
     const redo = (): void => this.all.forEach((p) => p.forget());
     document.fonts?.addEventListener('loadingdone', redo);
-    void document.fonts?.load(`700 40px 'Pretendard Variable'`, '숲속 대소동 치운 동물 처음부터 정말 다시? 소리 켬 끔 나가기 나갈까요? 동물을 꼬집어 옆으로 밀어요 방아쇠로 집어 이겼어요! 비겼어요! 졌지만 잘했어요! 한 판 더 같이 친구를 기다리는 중 다시 연결하는 중 게임이 끝났어요 대기실로 다른 창에서 하고 있어요 잠시 나갔어요 컴퓨터 시작! 나 0123456789:').then(redo, () => {});
+    void document.fonts?.load(`700 40px 'Pretendard Variable'`, '동물 퍼즐 깨기 치운 동물 처음부터 정말 다시? 소리 켬 끔 나가기 나갈까요? 동물을 꼬집어 옆으로 밀어요 방아쇠로 집어 이겼어요! 비겼어요! 졌지만 잘했어요! 한 판 더 같이 친구를 기다리는 중 다시 연결하는 중 게임이 끝났어요 대기실로 다른 창에서 하고 있어요 잠시 나갔어요 컴퓨터 시작! 나 0123456789:').then(redo, () => {});
   }
 
   /** 판이 움직였을 때만 다시 놓는다: 고개를 움직여도 가만히 있다 */
@@ -233,7 +233,7 @@ export class Signs {
       this.drawFar(m, s.mini);
     } else
       this.count.draw(`${s.count}`, (_, word) => {
-        word('숲속 대소동', 0.018, 0.026, 0.0165, SUB, 'left', 500);
+        word('동물 퍼즐 깨기', 0.018, 0.026, 0.0165, SUB, 'left', 500);
         const w = word('치운 동물', 0.018, 0.058, 0.022, INK, 'left');
         word(String(s.count), 0.018 + w + 0.01, 0.0575, 0.028, MINT, 'left', 800);
       });

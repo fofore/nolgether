@@ -35,7 +35,7 @@ export interface Seat {
   score?: number;
   big?: number;
   out?: boolean;
-  /** 숲속 대소동: 이 판에서 지금까지 당긴 힘의 합, 보낸 낙엽의 합, 지금 판의 모습 */
+  /** 동물 퍼즐 깨기: 이 판에서 지금까지 당긴 힘의 합, 보낸 낙엽의 합, 지금 판의 모습 */
   sum?: number;
   leaves?: number;
   board?: string;
@@ -57,7 +57,7 @@ export interface Table {
   me?: { id: string };
   /** 비기면 둘 다 place 1 */
   result: null | { places: { id: string; place: number }[]; how: 'time' | 'pull' };
-  /** 숲속 대소동: 끝까지 당기는 힘 (RULES.puzzle.limit) */
+  /** 동물 퍼즐 깨기: 끝까지 당기는 힘 (RULES.puzzle.limit) */
   limit?: number;
 }
 /** 놀게더의 방 (server.js의 viewFor)에서 여기서 쓰는 것 */
@@ -71,7 +71,7 @@ interface SiteState {
 export type End = 'over' | 'missing' | 'replaced';
 
 const ANSWER_MS = 8000;
-/** 점수를 보내는 사이: 동물 낮잠은 1초에 4번, 숲속 대소동은 5번까지 */
+/** 점수를 보내는 사이: 동물 낮잠은 1초에 4번, 동물 퍼즐 깨기는 5번까지 */
 const GAP: Record<Key, number> = { nap: 250, puzzle: 200 };
 /** 시계 맞추기: 이어지면 잇달아 몇 번, 그 뒤로는 가끔 */
 const CLOCK = { first: 6, gap: 160, later: 5000 } as const;
