@@ -587,6 +587,26 @@ async function main() {
     assert.equal((await fetch(`${URL}/api/room/abc`)).status, 404, 'bad room code');
     console.log('✓ 텔레파시: 2명 제한, 같은 선택이면 통함, 텔레파시 지수 / 방 링크 미리보기');
 
+    // ---------------- 알까기: 같은 방에서 시작했다가 돌아온다 (자세한 것은 test/alkkagi.test.js)
+    await again.call('game:end');
+    await again.until(s => !s.game, 'lobby before alkkagi');
+    await again.call('lobby:select', { gameKey: 'alkkagi' });
+    assert.ok((await again.call('game:start')).ok, 'alkkagi start');
+    await Promise.all(pair.map(p => p.until(s => s.game && s.game.key === 'alkkagi' && s.game.me, 'alkkagi')));
+    const black = again.state.game.me.side === 0 ? again : mate;
+    assert.ok((await black.call('game:action', { type: 'shot', n: 0, stone: 2, dx: 0, dz: -1, power: 0.5 })).ok, 'alkkagi shot');
+    await Promise.all(pair.map(p => p.until(s => s.game.match.shots === 1, 'alkkagi next turn')));
+    assert.ok((await mate.call('game:action', { type: 'quit' })).ok);
+    await Promise.all(pair.map(p => p.until(s => !s.game && s.code === code && s.players.length === 2, 'back in lobby')));
+    const onlineRoom = client('멀리');
+    await onlineRoom.ready;
+    assert.ok((await onlineRoom.call('room:create', { name: '멀리', token: onlineRoom.token, kind: 'online' })).ok);
+    assert.equal((await onlineRoom.until(s => s.kind === 'online', 'online room')).gameKey, 'chosung');
+    assert.equal((await onlineRoom.call('lobby:select', { gameKey: 'mafia' })).ok, false, 'mafia is not an online game');
+    await onlineRoom.call('room:leave');
+    onlineRoom.socket.disconnect();
+    console.log('✓ 알까기: 같은 방에서 시작하고 돌아오기 / 방의 종류마다 그 종류의 게임만');
+
     // ---------------- 초성 배틀
     await again.call('game:end');
     await again.call('lobby:select', { gameKey: 'chosung' });

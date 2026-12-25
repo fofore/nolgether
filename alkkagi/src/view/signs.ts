@@ -1,5 +1,5 @@
 // 혼합현실에서 판 곁에 서는 작은 표지판들. 손으로 닿거나 가리켜서 꼬집는다.
-// 뒤: 누구 차례인지와 남은 돌. 오른쪽: 단추. 앞: 자리 옮기기 손잡이. 왼쪽: 친구를 기다릴 때의 방 코드. 끝나면 판 위: 쪽지.
+// 뒤: 누구 차례인지와 남은 돌. 오른쪽: 단추. 앞: 자리 옮기기 손잡이. 끝나면 판 위: 쪽지.
 import * as THREE from 'three';
 import type { Plate } from '../input/pick.ts';
 import { BOARD, bounds, type BoardMap } from '../sim/index.js';
@@ -28,12 +28,14 @@ export interface Card {
   glad: boolean;
   /** 첫째 단추. id가 ''이면 눌리지 않고, null이면 없다 */
   yes: { id: string; label: string } | null;
-  /** 나가기 단추의 글 */
-  no: string;
+  /** 둘째 단추: 나가기 */
+  no: { id: string; label: string };
 }
 
 export interface SignText {
   turn: string;
+  /** 여럿이 두거나 구경할 때: 지금 칠 사람과 그 편. 있으면 turn 대신 보인다 */
+  up: { name: string; tag: string; ours: boolean } | null;
   /** 내 차례라 눈에 띄게 */
   mine: boolean;
   /** 나, 상대 */
@@ -43,8 +45,6 @@ export interface SignText {
   white: boolean;
   all: number;
   card: Card | null;
-  /** 친구를 기다리는 방의 코드 (없으면 '') */
-  code: string;
   /** 친구와 두는 중 (난이도와 처음부터가 없다) */
   duo: boolean;
   level: string;
@@ -68,6 +68,9 @@ function board(g: CanvasRenderingContext2D, w: number, h: number, r: number, fil
   round(g, 2, 2, w - 4, h - 4, r, EDGE);
   round(g, 6, 6, w - 12, h - 12, r - 4, fill);
 }
+
+/** 사람 이름이 든 글 */
+const named = (s: string): boolean => s.includes('님이');
 
 /** 칸에 넘치면 글자를 줄여 언제나 한 줄 */
 function word(g: CanvasRenderingContext2D, s: string, x: number, y: number, size: number, color: string, most: number, align: CanvasTextAlign = 'center', plain = false): void {
@@ -169,7 +172,6 @@ export class Signs {
   ]);
   private readonly grip = new Panel(0.19, 0.036, [['grip', 0, 0, 0.19, 0.036]]);
   private readonly leave = new Panel(0.15, 0.064, [['quit', 0.01, 0.01, 0.13, 0.044]]);
-  private readonly code = new Panel(0.17, 0.12, []);
   private readonly card = new Panel(0.32, 0.185, [
     ['quit', 0.018, 0.115, 0.13, 0.052],
     ['again', 0.158, 0.115, 0.144, 0.052],
@@ -187,12 +189,10 @@ export class Signs {
     this.status.at((b.x0 + b.x1) / 2, BOARD.thick + 0.05, b.z0 - 0.08, -0.32).mesh.scale.setScalar(1.22);
     this.menu.at(b.x1 + 0.12, 0.075, 0.03, -0.75, -0.25);
     this.leave.at(b.x1 + 0.12, 0.05, 0.03, -0.75, -0.25);
-    this.code.at(b.x0 - 0.125, 0.07, 0.0, -0.75, 0.25);
     this.tip.at((b.x0 + b.x1) / 2, BOARD.thick + 0.148, b.z0 - 0.112, -0.32).mesh.scale.setScalar(1.15);
     this.grip.at((b.x0 + b.x1) / 2, 0.022, b.z1 + 0.055, -0.8);
     this.card.at((b.x0 + b.x1) / 2, BOARD.thick + 0.15, 0.02, -0.42);
-    this.card.plates[2]!.id = 'quit';
-    this.all = [this.status, this.menu, this.leave, this.code, this.grip, this.card, this.tip];
+    this.all = [this.status, this.menu, this.leave, this.grip, this.card, this.tip];
     this.group.add(...this.all.map((p) => p.mesh));
     // 글꼴은 글자 묶음마다 따로 받아진다: 새 묶음이 올 때마다 다시 그려야 몇 글자만 다른 글꼴로 남지 않는다
     document.fonts?.addEventListener('loadingdone', this.redo);
@@ -204,7 +204,8 @@ export class Signs {
   private readonly study = (): void => {
     this.redo();
     this.learn('나 컴퓨터 내 차례 생각 중 자리 옮기기 처음부터 다시 하기 난이도 쉬움 보통 어려움 나가기 나갈까요? 한 번 더 눌러요 이겼어요! 졌어요 무승부! 0123456789');
-    this.learn('친구를 기다리는 중 방 코드 친구 차례 연결 중 친구가 잠시 나갔어요 바늘이 가운데일 때 놓아요 아직 안 와요 더 기다리기 처음으로 한 판 더 하재요 사라졌어요 다른 곳에서 이어서');
+    this.learn('우리 편 상대 편 검은 돌 흰 돌 구경하는 중이에요 빼고 하기 이 이겼어요!');
+    this.learn('친구를 기다리는 중 친구 차례 연결 중 친구가 잠시 나갔어요 오고 있어요 바늘이 가운데일 때 놓아요 안 와요 더 기다리기 한 판 더 하재요 게임이 끝났어요 대기실로 방이 사라졌어요 다른 창에서 하고 있어요');
   };
 
   private readonly redo = (): void => this.all.forEach((p) => p.forget());
@@ -221,6 +222,7 @@ export class Signs {
     if (this.pop <= 0.9) return this.none;
     const [quit, yes, only] = this.card.plates;
     this.able.length = 0;
+    quit!.id = only!.id = s.card.no.id;
     this.able.push(s.card.yes ? quit! : only!);
     if (s.card.yes?.id) {
       yes!.id = s.card.yes.id;
@@ -242,16 +244,18 @@ export class Signs {
     this.status.mesh.visible = !card;
     this.menu.mesh.visible = !card && !s.duo;
     this.leave.mesh.visible = !card && s.duo;
-    this.code.mesh.visible = !card && s.code !== '';
 
-    this.status.draw(`${s.turn}|${s.mine}|${s.left}|${s.names}|${s.white}`, (g, w, h) => {
+    const { up } = s;
+    this.status.draw(`${s.turn}|${up?.name}|${up?.tag}|${s.mine}|${s.left}|${s.names}|${s.white}`, (g, w, h) => {
       board(g, w, h, 54);
-      round(g, w / 2 - 172, 26, 344, 96, 48, s.mine ? MINT : FIELD);
-      word(g, s.turn, w / 2, 74, 58, s.mine ? MINT_INK : INK, 310);
+      // 편이 있으면 양쪽 글이 짧아서("우리", "상대") 이름이 넓게 들어간다
+      const wide = up?.tag ? 620 : 344;
+      round(g, (w - wide) / 2, 26, wide, 96, 48, s.mine ? MINT : FIELD);
+      word(g, up ? `${up.tag ? `${up.tag} · ` : ''}${up.name} 차례` : s.turn, w / 2, 74, 58, s.mine ? MINT_INK : up?.ours ? MINT : INK, wide - 34, 'center', !!up);
       s.names.forEach((name, who) => {
         const dir = who === 0 ? 1 : -1;
         const x = who === 0 ? 44 : w - 44;
-        word(g, name, x, 74, 46, INK, 240, who === 0 ? 'left' : 'right', s.duo);
+        word(g, name, x, 74, 46, INK, up?.tag ? 110 : 240, who === 0 ? 'left' : 'right', s.duo);
         for (let i = 0; i < s.all; i++) stone(g, x + dir * (28 + i * 68), 180, 27, (who === 1) !== s.white, i < s.left[who]!);
       });
     });
@@ -259,7 +263,7 @@ export class Signs {
     if (s.tip) {
       this.tip.draw(s.tip, (g, w, h) => {
         board(g, w, h, h / 2 - 2);
-        word(g, s.tip, w / 2, h / 2, 50, INK, w - 70);
+        word(g, s.tip, w / 2, h / 2, 50, INK, w - 70, 'center', named(s.tip));
       });
     }
     const names: Record<string, string> = { again: s.again, level: s.level, quit: s.quit };
@@ -279,13 +283,6 @@ export class Signs {
       round(g, x, y, bw, bh, 26, on ? MINT : FIELD);
       word(g, s.quit, x + bw / 2, y + bh / 2, 46, on ? MINT_INK : SUB, bw - 36);
     });
-    if (s.code) {
-      this.code.draw(s.code, (g, w, h) => {
-        board(g, w, h, 44);
-        word(g, '방 코드', w / 2, 58, 46, SUB, w - 60);
-        word(g, s.code, w / 2, 170, 148, MINT, w - 60);
-      });
-    }
     this.grip.draw(`${hot === 'grip'}`, (g, w, h) => {
       const on = hot === 'grip';
       board(g, w, h, h / 2 - 2, on ? MINT : PANEL);
@@ -293,16 +290,16 @@ export class Signs {
     });
     if (!card) return;
     const { yes } = card;
-    this.card.draw(`${card.title}|${card.line}|${card.no}|${yes?.id}|${yes?.label}|${hot}`, (g, w, h, at) => {
+    this.card.draw(`${card.title}|${card.line}|${card.no.label}|${yes?.id}|${yes?.label}|${hot}`, (g, w, h, at) => {
       board(g, w, h, 60);
-      word(g, card.title, w / 2, card.line ? 112 : 140, 118, card.glad ? MINT : INK, w - 80);
+      word(g, card.title, w / 2, card.line ? 112 : 140, 118, card.glad ? MINT : INK, w - 80, 'center', named(card.title));
       word(g, card.line, w / 2, 220, 46, SUB, w - 80, 'center', s.duo);
       const button = (key: string, label: string, fill: string, color: string): void => {
         const [x, y, bw, bh] = at(key);
         round(g, x, y, bw, bh, 36, fill);
         word(g, label, x + bw / 2, y + bh / 2, 58, color, bw - 40);
       };
-      button(yes ? 'quit' : 'only', card.no, hot === 'quit' ? '#46535A' : FIELD, hot === 'quit' ? INK : SUB);
+      button(yes ? 'quit' : 'only', card.no.label, hot === card.no.id ? '#46535A' : FIELD, hot === card.no.id ? INK : SUB);
       if (yes) button('again', yes.label, !yes.id ? '#1F2527' : hot === yes.id ? '#C4F5E1' : MINT, yes.id ? MINT_INK : SUB);
     });
   }

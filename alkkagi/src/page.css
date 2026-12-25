@@ -107,16 +107,12 @@ input:focus { border-color: var(--accent); outline: 1px solid var(--accent); out
 .say { text-align: center; color: var(--bad); font-weight: 500; font-size: 14px; white-space: normal; word-break: keep-all; }
 .say:empty { display: none; }
 
-/* ---------- 초대받은 화면, 방 */
+/* ---------- 친구와 두기 전의 화면 */
 
 .side .card { text-align: center; padding: 24px 20px 20px; gap: 12px; }
 p.big { font-weight: 800; font-size: 24px; line-height: 1.3; letter-spacing: -0.02em; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }
 .line { color: var(--sub); font-size: 15px; margin-top: -8px; overflow: hidden; text-overflow: ellipsis; }
 .line:empty { display: none; }
-#ask, #ticket { display: flex; flex-direction: column; gap: 12px; }
-#ticket { align-items: center; }
-#number { font-weight: 800; font-size: 68px; line-height: 1.1; letter-spacing: 8px; margin-right: -8px; font-variant-numeric: tabular-nums; color: var(--accent); user-select: all; -webkit-user-select: all; }
-#qr { margin-bottom: 4px; border-radius: 14px; padding: 6px; width: 160px; height: 160px; background: #fff; }
 .how { text-align: center; font-size: 15px; }
 #why { text-align: center; color: var(--sub); font-size: 14px; }
 #why:empty { display: none; }
@@ -136,6 +132,7 @@ p.big { font-weight: 800; font-size: 24px; line-height: 1.3; letter-spacing: -0.
   color: var(--ink);
   cursor: pointer;
   white-space: nowrap;
+  text-decoration: none;
   transition: background-color 0.15s ease;
 }
 .btn:disabled { opacity: 0.6; cursor: default; }
@@ -163,12 +160,17 @@ p.big { font-weight: 800; font-size: 24px; line-height: 1.3; letter-spacing: -0.
 .bar > .btn { padding: 0; width: 88px; }
 .turn { font-weight: 700; font-size: 18px; line-height: 44px; padding: 0 20px; border-radius: 22px; background: var(--over); }
 .turn.mine { background: var(--accent); color: var(--accent-ink); }
-.score, #where, #tip { border-radius: 19px; background: var(--over); }
+/* 여럿이거나 구경할 때: 편, 이름, 차례를 한 줄에. 긴 이름만 줄어든다 */
+.turn { min-width: 0; max-width: 100%; }
+.turn:has(b) { display: flex; gap: 6px; }
+.turn small { flex: none; font-size: 14px; font-weight: 600; color: var(--sub); }
+.turn small:empty { display: none; }
+.turn b { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 700; }
+.turn.ours, .turn.ours small { color: var(--accent); }
+.score, #tip { border-radius: 19px; background: var(--over); }
 .score { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 16px; font-size: 14px; }
 .score i { width: 1px; height: 16px; background: #4a5457; margin: 0 4px; }
 .score b { overflow: hidden; text-overflow: ellipsis; max-width: 92px; }
-#where { height: 38px; padding: 0 18px; display: flex; align-items: center; gap: 8px; font-size: 15px; color: var(--sub); }
-#where b { font-weight: 800; font-size: 22px; letter-spacing: 2px; font-variant-numeric: tabular-nums; color: var(--accent); }
 .dots { display: flex; gap: 4px; flex: none; }
 .dots u { width: 14px; height: 14px; border-radius: 50%; background: radial-gradient(circle at 34% 28%, #6b7074, #08090a 62%); box-shadow: 0 0 0 1.5px #8d9795; transition: transform 0.25s; }
 .dots.white u { background: radial-gradient(circle at 34% 28%, #fff, #e4e6e3 70%); box-shadow: none; }
@@ -189,7 +191,7 @@ p.big { font-weight: 800; font-size: 24px; line-height: 1.3; letter-spacing: -0.
 @keyframes up { from { transform: translateY(40px); opacity: 0; } }
 
 @media (min-width: 900px) { #result { align-items: center; justify-content: flex-end; padding-right: 7vw; } }
-@media (max-height: 480px) { .score, #where { position: fixed; bottom: 12px; left: 12px; } #tip { margin-bottom: 0; } #result { align-items: center; justify-content: flex-end; } }
+@media (max-height: 480px) { .score { position: fixed; bottom: 12px; left: 12px; } #tip { margin-bottom: 0; } #result { align-items: center; justify-content: flex-end; } }
 @media (hover: hover) {
   .btn:hover { background: #2a3235; }
   .btn.primary:hover { background: #98e8c7; }
@@ -203,8 +205,14 @@ p.big { font-weight: 800; font-size: 24px; line-height: 1.3; letter-spacing: -0.
 @media (prefers-reduced-motion: reduce) { #result .card { animation: none; } .btn, .dots u { transition: none; } }
 /* 전화에서는 두 칸이 한눈에 들어오게 */
 @media (max-height: 860px) { .cover img { aspect-ratio: 16 / 7; } }
+@media (max-width: 479px) {
+  #hud.team .bar { grid-template-columns: 1fr auto; }
+  #hud.team .turn { grid-column: 1; justify-self: start; }
+  #hud.team #out { grid-column: 2; }
+}
 @media (max-width: 359px) {
   .bar { grid-template-columns: 78px 1fr 78px; gap: 6px; }
   .bar > .btn { width: 78px; min-width: 0; font-size: 14px; }
   .turn { padding: 0 14px; font-size: 16px; }
+  #hud.team .score { padding: 0 12px; gap: 6px; }
 }

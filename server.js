@@ -8,7 +8,6 @@ const crypto = require('crypto');
 const express = require('express');
 const { Server } = require('socket.io');
 const QRCode = require('qrcode');
-const createAlkkagi = require('./alkkagi/server/rooms.cjs');
 
 const GAMES = {
   chosung: require('./games/chosung'),
@@ -23,6 +22,7 @@ const GAMES = {
   ghost: require('./games/ghost'),
   telepathy: require('./games/telepathy'),
   weknow: require('./games/weknow'),
+  alkkagi: require('./games/alkkagi'),
 };
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -33,7 +33,11 @@ const CREATE_MAX_PER_IP = 20;
 const HOST_GRACE_MS = 15000;
 // 연결이 끊겨도 이 시간 동안은 게임에 남아 있는 것으로 본다 (카톡에 잠깐 갔다 오기, 새로 고침).
 const PRESENCE_GRACE_MS = Number(process.env.PRESENCE_GRACE_MS) || 20000;
-const ROOM_TTL_MS = 3 * 60 * 60 * 1000;
+const ROOM_TTL_MS = Number(process.env.ROOM_TTL_MS) || 3 * 60 * 60 * 1000;
+// 저장하지 않고 바로 전하는 소식(game:signal)을 한 연결이 보낼 수 있는 양: 한꺼번에 burst개, 그 뒤로 1초에 rate개
+const SIGNAL = { burst: 50, rate: 30 };
+// 방의 종류(모여서 놀기, 멀리서 놀기, VR·MR)와 처음에 골라져 있는 게임. 대기실에는 그 종류의 게임만 보인다 (게임마다 info.kinds).
+const KINDS = { meet: 'chosung', online: 'chosung', vr: 'alkkagi' };
 // 참가자 색: 어두운 바탕에서 서로 잘 구분되는 차분한 색. 앞에서부터 차례로 쓴다.
 const COLORS = [
   '#F0875F', '#6AAAF2', '#5FB04E', '#F3D46E', '#B07BE8', '#DC5A94',
@@ -126,17 +130,12 @@ function renderIndex(req, res) {
 }
 
 app.disable('x-powered-by');
-app.get('/healthz', (req, res) => res.json({ ok: true, rooms: rooms.size + alkkagi.count() }));
-// 방 번호는 알까기 방과 함께 쓴다: 알까기 방의 번호면 그쪽으로 보낸다.
-app.get('/r/:code', (req, res, next) => (alkkagi.has(req.params.code) ? res.redirect(302, `/alkkagi/r/${req.params.code}`) : next()));
+app.get('/healthz', (req, res) => res.json({ ok: true, rooms: rooms.size }));
 app.get(['/', '/index.html', '/r/:code', '/screen/:code'], renderIndex);
 // 초대 링크로 들어온 사람에게 보여줄 방 정보. 누구나 볼 수 있는 내용(방장 이름, 인원, 게임)만 준다.
 app.get('/api/room/:code', (req, res) => {
   res.set('Cache-Control', 'no-store');
-  const code = req.params.code;
-  const alk = alkkagi.info(code);
-  if (alk) return res.json({ exists: true, alkkagi: true, ...alk });
-  const room = /^\d{4}$/.test(code) ? rooms.get(code) : null;
+  const room = rooms.get(req.params.code);
   if (!room) return res.status(404).json({ exists: false });
   const host = activePlayers(room).find(p => p.id === room.hostId);
   const game = GAMES[room.game ? room.game.key : room.gameKey];
@@ -151,16 +150,32 @@ app.get('/api/room/:code', (req, res) => {
 // 알까기(혼합현실·폰·PC)는 alkkagi/ 폴더에서 따로 만들어 public/alkkagi 에 넣어 둔 화면을 그대로 내보낸다.
 // 끝의 / 가 없으면 화면 속 파일을 못 찾으므로 붙여 준다.
 const ALKKAGI_TEMPLATE = fs.readFileSync(path.join(PUBLIC_DIR, 'alkkagi', 'index.html'), 'utf8');
-app.get(['/alkkagi', '/alkkagi/index.html', '/alkkagi/r/:code'], (req, res) => {
-  if (req.path === '/alkkagi') return res.redirect(302, '/alkkagi/');
-  const room = alkkagi.info(req.params.code);
-  const tags = metaTags({
-    title: !room ? '알까기 - 놀게더' : room.hostName ? `${room.hostName}님이 알까기에 초대했어요` : '알까기 한 판 해요!',
-    description: room ? `방 코드 ${req.params.code} · 링크를 누르면 설치 없이 바로 둘이 한 판!` : '돌을 튕겨 상대 돌을 모두 떨어뜨려요. 친구와 둘이, 컴퓨터와도. VR·폰·PC에서 설치 없이 바로.',
-    url: room ? alkkagi.url(req.params.code) : `${PUBLIC_URL}/alkkagi/`,
-  });
+const alkkagiPage = (res, preview) => {
   res.set('Cache-Control', 'no-cache');
-  res.type('html').send(ALKKAGI_TEMPLATE.replace('<!--META-->', () => tags));
+  res.type('html').send(ALKKAGI_TEMPLATE.replace('<!--META-->', () => metaTags(preview)));
+};
+app.get(['/alkkagi', '/alkkagi/index.html'], (req, res) => {
+  if (req.path === '/alkkagi') return res.redirect(302, '/alkkagi/');
+  alkkagiPage(res, {
+    title: '알까기 - 놀게더',
+    description: '돌을 튕겨 상대 돌을 모두 떨어뜨려요. 친구와 넷까지, 컴퓨터와도. VR·폰·PC에서 설치 없이 바로.',
+    url: `${PUBLIC_URL}/alkkagi/`,
+  });
+});
+// 방에서 알까기를 두는 동안의 판. 두고 있지 않은 방이면(예전 초대 링크도) 대기실로 보낸다.
+app.get('/alkkagi/r/:code', (req, res) => {
+  const { code } = req.params;
+  const room = rooms.get(code);
+  if (!room || !room.game || room.game.key !== 'alkkagi') {
+    return res.redirect(302, `/r/${encodeURIComponent(code)}${new URL(req.url, 'http://x').search}`);
+  }
+  alkkagiPage(res, previewFor(`/r/${code}`, code));
+});
+// 숲속 대소동은 puzzle/ 폴더에서 따로 만들어 public/puzzle 에 넣어 둔다. 아직 홈페이지에는 안 보이고 주소로만 들어온다.
+app.get(['/puzzle', '/puzzle/index.html'], (req, res) => {
+  if (req.path === '/puzzle') return res.redirect(302, '/puzzle/');
+  res.set('Cache-Control', 'no-cache');
+  res.sendFile(path.join(PUBLIC_DIR, 'puzzle', 'index.html'));
 });
 // 동물 목욕탕은 bath/ 폴더에서 따로 만들어 public/bath 에 넣어 둔다. 아직 홈페이지에는 안 보이고 주소로만 들어온다.
 app.get(['/bath', '/bath/index.html'], (req, res) => {
@@ -171,7 +186,7 @@ app.get(['/bath', '/bath/index.html'], (req, res) => {
 app.use(express.static(PUBLIC_DIR, { index: false }));
 app.get('/qr/:code.svg', async (req, res) => {
   if (!/^\d{4}$/.test(req.params.code)) return res.sendStatus(404);
-  const svg = await QRCode.toString(alkkagi.has(req.params.code) ? alkkagi.url(req.params.code) : joinUrl(req.params.code), {
+  const svg = await QRCode.toString(joinUrl(req.params.code), {
     type: 'svg',
     margin: 1,
     color: { dark: '#2B2118', light: '#FFFFFF' },
@@ -184,20 +199,9 @@ app.get('/qr/:code.svg', async (req, res) => {
 const rooms = new Map(); // code -> room
 const bindings = new Map(); // socket.id -> { code, playerId } | { code, screen: true }
 const createLog = new Map(); // ip -> 최근 방 생성 시각들
-const alkkagi = createAlkkagi({
-  io,
-  publicUrl: PUBLIC_URL,
-  newCode,
-  isFull,
-  allowCreate: socket => allowCreate(clientIp(socket)),
-  siteHas: code => rooms.has(code),
-  cleanName,
-  nameError,
-  cleanToken,
-});
 
 function isFull() {
-  return rooms.size + alkkagi.count() >= MAX_ROOMS;
+  return rooms.size >= MAX_ROOMS;
 }
 
 // 호스팅 서비스의 프록시가 맨 뒤에 실제 접속 IP를 붙인다. 앞쪽 값은 사용자가 꾸며낼 수 있다.
@@ -223,16 +227,17 @@ function joinUrl(code) {
 function newCode() {
   let code;
   do code = String(1000 + Math.floor(Math.random() * 9000));
-  while (rooms.has(code) || alkkagi.has(code));
+  while (rooms.has(code));
   return code;
 }
 
-function createRoom() {
+function createRoom(kind, gameKey) {
   const room = {
     code: newCode(),
     players: [],
     hostId: null,
-    gameKey: 'chosung',
+    kind,
+    gameKey: inKind(gameKey, kind) ? gameKey : KINDS[kind],
     settings: Object.fromEntries(Object.entries(GAMES).map(([k, g]) => [k, { ...g.defaultSettings }])),
     game: null,
     screens: new Set(),
@@ -241,6 +246,10 @@ function createRoom() {
   };
   rooms.set(room.code, room);
   return room;
+}
+
+function inKind(gameKey, kind) {
+  return Object.hasOwn(GAMES, gameKey) && GAMES[gameKey].info.kinds.includes(kind);
 }
 
 function deleteRoom(room) {
@@ -253,8 +262,12 @@ function activePlayers(room) {
   return room.players.filter(p => !p.left);
 }
 
+// 글의 방향을 뒤집거나 안 보이는 글자는 이름에서 뺀다.
+const HIDDEN_CHARS = /[\u0000-\u001f\u007f-\u009f\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069]/g; // eslint-disable-line no-control-regex
+
 function cleanName(raw) {
-  return String(raw || '').replace(/\s+/g, ' ').trim().slice(0, 10);
+  const name = (typeof raw === 'string' ? raw : '').replace(/\s+/g, ' ').replace(HIDDEN_CHARS, '').trim().slice(0, 10);
+  return name.replace(/[\uD800-\uDBFF]$/, '').trim(); // 열 글자에서 그림 글자가 반으로 잘렸으면
 }
 
 function nameError(room, name) {
@@ -401,6 +414,7 @@ function ctxFor(room) {
     isConnected: id => activePlayers(room).some(p => p.id === id && isPresent(p)),
     isAway: id => activePlayers(room).some(p => p.id === id && !p.connected && isPresent(p)),
     sync: () => sync(room),
+    end: () => endGame(room),
   };
 }
 
@@ -413,10 +427,13 @@ function viewFor(room, playerId) {
     screenUrl: `${PUBLIC_URL}/screen/${room.code}`,
     me: me ? { id: me.id, name: me.name, isHost: room.hostId === me.id } : null,
     hostId: room.hostId,
+    kind: room.kind,
     players: activePlayers(room).map(p => ({ id: p.id, name: p.name, color: p.color, connected: p.connected })),
     roster: Object.fromEntries(room.players.map(p => [p.id, { name: p.name, color: p.color }])),
     gameKey: room.gameKey,
     settings: room.settings[room.gameKey],
+    // 대기실에서 자리를 미리 보여 주는 게임(알까기)
+    seating: !room.game && GAMES[room.gameKey].seating ? GAMES[room.gameKey].seating(ctxFor(room), room.settings[room.gameKey]) : null,
     catalog: CATALOG,
     game: room.game ? { key: room.game.key, ...GAMES[room.game.key].view(room.game, ctxFor(room), playerId) } : null,
   };
@@ -437,7 +454,6 @@ function sync(room) {
 // ---------------------------------------------------------------- sockets
 
 io.on('connection', socket => {
-  alkkagi.connect(socket);
   const current = () => {
     const b = bindings.get(socket.id);
     const room = b && rooms.get(b.code);
@@ -473,7 +489,8 @@ io.on('connection', socket => {
     if (!token) return { ok: false, error: '잘못된 요청이에요.' };
     if (isFull()) return { ok: false, error: '지금은 방을 더 만들 수 없어요. 잠시 후 다시 시도해 주세요.' };
     if (!allowCreate(clientIp(socket))) return { ok: false, error: '방을 너무 많이 만들었어요. 잠시 후 다시 시도해 주세요.' };
-    const room = createRoom();
+    const kind = Object.hasOwn(KINDS, msg.kind) ? msg.kind : 'meet';
+    const room = createRoom(kind, msg.gameKey);
     const name = cleanName(msg.name);
     const error = nameError(room, name);
     if (error) {
@@ -537,7 +554,7 @@ io.on('connection', socket => {
   });
 
   on('lobby:select', hostOnly((room, host, msg) => {
-    if (room.game || !GAMES[msg.gameKey]) return { ok: false };
+    if (room.game || !inKind(msg.gameKey, room.kind)) return { ok: false };
     room.gameKey = msg.gameKey;
   }));
 
@@ -552,7 +569,7 @@ io.on('connection', socket => {
     const { info } = GAMES[room.gameKey];
     const count = activePlayers(room).filter(p => p.connected).length;
     if (count < info.minPlayers) return { ok: false, error: `${info.title}은(는) 최소 ${info.minPlayers}명이 필요해요.` };
-    if (info.maxPlayers && count > info.maxPlayers) return { ok: false, error: `${info.title}은(는) ${info.maxPlayers}명만 할 수 있어요.` };
+    if (info.maxPlayers && !info.watch && count > info.maxPlayers) return { ok: false, error: `${info.title}은(는) ${info.maxPlayers}명만 할 수 있어요.` };
     // 설정에 따라 인원 조건이 달라지는 게임(예: 유령 받아쓰기 팀전)
     const mod = GAMES[room.gameKey];
     const settingError = mod.startError && mod.startError(mod.normalizeSettings(room.settings[room.gameKey] || {}), count);
@@ -561,7 +578,7 @@ io.on('connection', socket => {
   }));
 
   on('game:restart', hostOnly(room => {
-    if (!room.game) return { ok: false };
+    if (!room.game || GAMES[room.game.key].info.page) return { ok: false }; // 자기 화면이 있는 게임은 거기서 다시 한다
     const key = room.game.key;
     endGame(room);
     room.gameKey = key;
@@ -590,18 +607,37 @@ io.on('connection', socket => {
     return result;
   });
 
+  // 판을 바꾸지 않는 소식(알까기의 겨누는 모습)을 방의 다른 사람들에게 그대로 전한다. 너무 잦으면 버린다.
+  let budget = SIGNAL.burst;
+  let budgetAt = Date.now();
+  on('game:signal', msg => {
+    const now = Date.now();
+    budget = Math.min(SIGNAL.burst, budget + ((now - budgetAt) / 1000) * SIGNAL.rate);
+    budgetAt = now;
+    const { room, player } = current();
+    const mod = room && room.game && GAMES[room.game.key];
+    if (budget < 1 || !player || !mod || !mod.signal) return { ok: false };
+    budget -= 1;
+    const out = mod.signal(room.game, player.id, msg);
+    if (!out) return { ok: false };
+    (out.late ? socket.volatile : socket).to(room.code).emit('game:signal', out.msg);
+  });
+
   socket.on('disconnect', () => unbind(socket));
 });
 
 setInterval(() => {
   const now = Date.now();
   for (const room of rooms.values()) {
-    if (now - room.lastActive > ROOM_TTL_MS) deleteRoom(room);
+    if (now - room.lastActive <= ROOM_TTL_MS) continue;
+    deleteRoom(room);
+    // 아직 열어 둔 화면은 연결을 끊는다: 스스로 다시 이으면서 방이 없어진 것을 안다
+    for (const id of io.sockets.adapter.rooms.get(room.code) || []) io.sockets.sockets.get(id)?.conn.close();
   }
   for (const [ip, times] of createLog) {
     if (!times.some(t => now - t < CREATE_WINDOW_MS)) createLog.delete(ip);
   }
-}, 10 * 60 * 1000).unref();
+}, Math.min(10 * 60 * 1000, ROOM_TTL_MS / 2)).unref();
 
 // 재배포할 때 호스팅 서비스가 SIGTERM을 보낸다. 열린 연결을 정리하고 종료한다.
 process.on('SIGTERM', () => {

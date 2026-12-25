@@ -24,6 +24,8 @@ const info = {
   maxPlayers: 10,
   recommended: '5~10명',
   minutes: '20분',
+  kinds: ['meet', 'online'],
+  call: true, // 말로 하는 게임: 멀리서는 통화를 켜고
 };
 
 const catalog = {};

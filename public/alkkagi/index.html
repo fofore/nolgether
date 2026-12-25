@@ -11,8 +11,8 @@
     <!-- 로고 세 글자만 -->
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&text=%EB%86%80%EA%B2%8C%EB%8D%94&display=swap" media="print" onload="this.media='all'" />
     <link id="font" rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'" />
-    <script type="module" crossorigin src="/alkkagi/assets/index-BylzXqBG.js"></script>
-    <link rel="stylesheet" crossorigin href="/alkkagi/assets/index-IH19bSIi.css">
+    <script type="module" crossorigin src="/alkkagi/assets/index-CrI-e-Oz.js"></script>
+    <link rel="stylesheet" crossorigin href="/alkkagi/assets/index-B99cEhvM.css">
   </head>
   <body>
     <canvas id="view" hidden></canvas>
@@ -20,13 +20,11 @@
     <div id="hud" hidden>
       <div class="bar">
         <button id="redo" type="button" class="btn small">처음부터</button>
-        <button id="invite" type="button" class="btn small" data-share hidden>초대하기</button>
         <span id="turn" class="turn"></span>
         <button id="out" type="button" class="btn small">나가기</button>
       </div>
-      <p id="where" hidden>방 코드 <b></b></p>
       <div id="score" class="score">
-        <b>나</b><span id="mine" class="dots"></span>
+        <b id="self">나</b><span id="mine" class="dots"></span>
         <i></i>
         <span id="yours" class="dots white"></span><b id="rival"></b>
       </div>
@@ -60,9 +58,8 @@
         <p id="why" role="status"></p>
       </section>
       <section class="card">
-        <h2>같이하기<small>친구와 둘이</small></h2>
-        <input class="nick" type="text" maxlength="10" placeholder="닉네임 (안 써도 돼요)" aria-label="닉네임" autocomplete="off" />
-        <button id="make" type="button" class="btn primary big">방 만들기</button>
+        <h2>같이하기<small>친구와 넷까지</small></h2>
+        <a id="make" class="btn primary big" href="/#make/alkkagi">방 만들기</a>
         <form id="enter" class="row">
           <input id="code" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="방 코드" aria-label="방 코드" autocomplete="off" enterkeyhint="go" />
           <button type="submit" class="btn">입장</button>
@@ -73,35 +70,24 @@
       <a href="/alkkagi/credits.html">저작권 표시</a>
     </main>
 
-    <!-- 초대 링크로 들어온 화면 -->
-    <main id="join" class="side" hidden>
-      <header class="top"><b class="logo">놀게더</b><button id="back" type="button" class="exit">나가기</button></header>
-      <form class="card">
-        <p id="host" class="big" role="status"></p>
-        <p id="hint" class="line"></p>
-        <div id="ask">
-          <input class="nick" type="text" maxlength="10" placeholder="닉네임 (안 써도 돼요)" aria-label="닉네임" autocomplete="off" enterkeyhint="go" />
-          <button id="come" type="submit" class="btn primary big">입장하기</button>
-        </div>
-        <p id="refused" class="say" role="alert"></p>
-      </form>
-    </main>
-
-    <!-- 방: 친구를 기다리거나, 혼합현실에 들어가기 전 -->
+    <!-- 놀게더의 방에서 시작한 판: 연결하는 동안과, 혼합현실에 들어가기 전 -->
     <main id="room" class="side" hidden>
-      <header class="top"><h1>대기실<small>알까기</small></h1><button id="exit" type="button" class="exit">나가기</button></header>
+      <header class="top"><h1>알까기</h1><button id="exit" type="button" class="exit">나가기</button></header>
       <section class="card">
-        <p id="state" class="big" role="status"></p>
+        <p id="state" class="big" role="status">연결하는 중</p>
         <p id="with" class="line"></p>
-        <div id="ticket">
-          <p id="number" aria-label="방 코드"></p>
-          <img id="qr" alt="초대 QR 코드" width="148" height="148" />
-          <button type="button" class="btn primary big" data-share>초대 링크 보내기</button>
-        </div>
-        <button id="into" type="button" class="btn big">혼합현실로 들어가기</button>
-        <button id="flat" type="button" class="btn big">판 먼저 보기</button>
+        <p id="against" class="line"></p>
+        <button id="into" type="button" class="btn primary big" hidden></button>
+        <button id="flat" type="button" class="btn big" hidden></button>
         <p id="trip" class="say" role="alert"></p>
       </section>
     </main>
+    <script>
+      // 방에서 온 사람에게는 놀이를 받는 동안에도 시작 화면이 잠깐 보이지 않게
+      if (/\/r\/\d{4}\/?$/.test(location.pathname)) {
+        document.getElementById('start').hidden = true;
+        document.getElementById('room').hidden = false;
+      }
+    </script>
   </body>
 </html>

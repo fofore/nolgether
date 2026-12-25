@@ -13,6 +13,7 @@ const info = {
   minPlayers: 4,
   recommended: '4~10명',
   minutes: '15분',
+  kinds: ['meet'],
 };
 
 const catalog = {};

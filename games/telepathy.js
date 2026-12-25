@@ -13,6 +13,7 @@ const info = {
   maxPlayers: 2,
   recommended: '2명 전용',
   minutes: '5분',
+  kinds: ['meet', 'online'],
 };
 
 const catalog = { categories: DATA.categories.map(c => c.name) };
