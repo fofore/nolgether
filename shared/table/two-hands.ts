@@ -27,6 +27,9 @@ class Hold {
   kind: InputKind = 'hand';
   /** 지금 자리 */
   readonly at = new Vector3();
+  /** 재어 온 그대로의 자리와, 거기서 at까지 봐준 만큼 (손가락이 오므라들며 흐른 것) */
+  readonly raw = new Vector3();
+  readonly skip = new Vector3();
   /** 잡은 테두리가 손에서 떨어진 만큼: 광선으로 잡으면 멀다 */
   readonly off = new Vector3();
   /** 잡은 곳 (판 기준) */
@@ -96,6 +99,8 @@ export class TwoHands {
   private readonly loose = [1, 1, 1];
   private readonly past = [false, false, false];
   private readonly was = [new Vector3(), new Vector3()] as const;
+  /** 둘째 손이 잡은 뒤 판이 가만히 있을 남은 시간 */
+  private still = 0;
   /** 두 손으로 함께 톡: 먼저 놓은 손이 톡이었는지, 앞의 것이 끝난 시각 */
   private half = false;
   private clapT = -9;
@@ -164,21 +169,32 @@ export class TwoHands {
     const h = this.holds[hand as 0 | 1];
     Object.assign(h, { on: true, kind, t, rim: on !== null, touch, far: 0, both: false });
     h.at.copy(at);
+    h.raw.copy(at);
     h.grab.copy(at);
     h.off.subVectors(on ?? at, at);
     this.table.toField(h.spot.addVectors(at, h.off));
     // 혼자 잡은 손은 다른 손을 기다릴 뿐, 아무것도 안 바꾼다
     if (!this.moving) return;
     this.arrive();
+    for (const v of this.holds) v.skip.set(0, 0, 0);
+    // 컨트롤러는 단추를 눌러도 손잡이가 흐르지 않는다
+    this.still = this.holds.some((v) => v.kind === 'hand') ? TABLE.still : 0;
     this.start();
   }
 
   move(hand: number, x: number, y: number, z: number): void {
     const h = this.holds[hand as 0 | 1];
     if (!h.on) return;
-    h.at.set(x, y, z);
-    h.far = Math.max(h.far, h.at.distanceTo(h.grab));
-    h.trail.set([this.clock, x, y, z], (h.n++ % TRAIL) * 4);
+    h.raw.set(x, y, z);
+    h.far = Math.max(h.far, h.raw.distanceTo(h.grab));
+    if (!this.moving) h.at.copy(h.raw);
+    else if (this.still > 0) {
+      // 손가락이 마저 오므라드는 동안에는 꼬집은 점이 저절로 흐른다: 두 손 다 그만큼은 움직인 것으로 치지 않는다.
+      // 그보다 크게 움직였으면 벌써 끌고 가는 것이니 곧바로 따라간다. 봐준 만큼은 놓을 때까지 그대로라 툭 튀지 않는다
+      h.skip.subVectors(h.raw, h.at);
+      if (h.skip.length() > TABLE.hurry) this.still = 0;
+    } else h.at.subVectors(h.raw, h.skip);
+    h.trail.set([this.clock, ...h.at.toArray()], (h.n++ % TRAIL) * 4);
     if (this.moving) this.follow();
   }
 
@@ -331,6 +347,7 @@ export class TwoHands {
   tick(real: number, head: Vector3): void {
     const { table } = this;
     this.clock += real;
+    this.still -= real;
     this.head.copy(head);
     const d = wrap(this.wantYaw - table.yaw);
     let moved = Math.abs(d) > 1e-5;
@@ -455,12 +472,12 @@ export class TwoHands {
   }
 
   /**
-   * 위아래로 포개어 잡았는지 (같은 옆의 위와 아래): 1이면 바로 위아래.
+   * 위아래로 포개어 잡았는지 (같은 옆의 위와 아래): 1이면 바로 위아래. 가까이 나란히 잡은 것은 아니다.
    * 어느 쪽으로 도는지 알 수 없으니 돌리지 않고, 위의 손이 뒤로 간 만큼 눕는다. 벌리는 것은 키우는 것일 뿐이다
    */
   private get stacked(): number {
-    const { x, z } = this.line0;
-    return this.upright ? clamp(2 - Math.hypot(x, z) / TABLE.stack, 0, 1) : 0;
+    const { x, y, z } = this.line0;
+    return this.upright ? clamp(2 - Math.hypot(x, z) / TABLE.stack, 0, 1) * clamp(Math.abs(y) / TABLE.stack - 0.5, 0, 1) : 0;
   }
 
   /** 두 손을 이은 줄 v로 본 기운 각도: 먼 쪽이 높으면 양수. 서 있는 테두리면 잡은 두 곳의 높이 차이가 그대로가 되는 각도 */
@@ -555,9 +572,7 @@ export class TwoHands {
     const [l, r] = holds;
     for (const i of [0, 1] as const) this.tip(i, this.v[i]);
     a.subVectors(this.v[1], this.v[0]);
-    const wide = Math.max(0.02, this.apart + a.length() - this.between);
-    const grow = this.beyond(0, Math.log(wide / this.apart), TABLE.twoSize);
-    this.sizeTo(1, this.size0 + grow);
+    let long = a.length();
     // 두 손이 위아래로 포개져 방향을 모르면 앞서 재어 둔 대로
     if (Math.hypot(a.x, a.z) > LINE) this.round = wrap(Math.atan2(a.x, a.z) - this.line);
     // 기울기는 앞자리가 손을 따라 함께 돈 만큼만 돌려놓고 잰다: 플레이어를 바라보느라 돈 것을 손을 든 것으로 치지 않는다
@@ -565,13 +580,19 @@ export class TwoHands {
     // 앞뒤로 벌어진 만큼 믿는다
     const turn = wrap(this.round - this.led);
     const deep = this.depth(a, turn);
-    const slant = this.slope(a, turn);
     const [up, down] = [this.v[0].y - was[0].y, this.v[1].y - was[1].y];
     const lift = clamp(up + down, -Math.abs(up - down), Math.abs(up - down));
     const { stacked } = this;
+    // 눕는 것은, 한 손을 들어 눕히는 만큼은 두 손이 벌어진 것으로 치지 않는다: 크기는 그대로. 판은 방구석 헌터와 같게 둔다
+    if (table.way < 0) long = Math.hypot(a.x, a.y - (1 - deep) * (1 - stacked) * Math.sign(down - up) * Math.abs(lift), a.z);
+    const wide = Math.max(0.02, this.apart + long - this.between);
+    const grow = this.beyond(0, Math.log(wide / this.apart), TABLE.twoSize);
+    this.sizeTo(1, this.size0 + grow);
+    const slant = this.slope(a, turn);
     let more = deep * wrap(slant - this.slant) + (1 - deep) * (lift - this.lift) * table.way * TABLE.liftTilt * DEG;
     const pole = Math.atan2(a.z, a.y);
-    if (stacked) more += stacked * (wrap(pole - this.pole) - more);
+    // 두 손의 높이가 비슷해지면 이은 줄의 각도는 떨림일 뿐이다
+    if (stacked) more += stacked * (clamp(Math.hypot(a.y, a.z) / TABLE.stack - 0.5, 0, 1) * wrap(pole - this.pole) - more);
     this.more += more;
     [this.slant, this.lift, this.pole] = [slant, lift, pole];
     const lean = this.beyond(2, this.more, TABLE.twoTilt * DEG);

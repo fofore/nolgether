@@ -135,6 +135,29 @@ export function tableTest(tools: Tools): void {
     ok(`${what}: 두 손으로 옮기기`, slip < 0.006 && went.distanceTo(new Vector3(0.05, 0.08, -0.1)) < 0.012 && table.size === 1 && table.tilt === 0, { 밀린cm: n2(slip * 100), 옮긴cm: went.toArray().map((v) => n2(v * 100)) });
     ok(`${what}: 무엇을 할 수 있는지 글로`, ask[0] === '잡고 옮기기' && ask[1] === '벌려서 크게' && ask2[0] === '들어서 기울기' && ask2[1] === '벌려서 크게', { 대면: ask, 잡으면: ask2 });
 
+    // ── 쥐는 동안에는 그대로 ── 손가락이 오므라들며 꼬집은 점이 1cm쯤 흐른다
+    const drifts: number[] = [];
+    for (const [size, tilt] of [[0.6, 0], [1, 20], [1.6, 0]] as const) {
+      home();
+      set(size, tilt, 10);
+      const was = [table.size * 100, table.tilt / DEG, table.heading / DEG, table.centre.y * 1000];
+      [L, R] = [side(-1), side(1)];
+      put('left', L.toArray());
+      put('right', R.toArray());
+      if (!pad) {
+        near('left');
+        near('right');
+      }
+      emu.run(0.3);
+      // 두 손이 거의 함께, 한달음에
+      if (pad) for (const s of ['left', 'right'] as const) emu.press(s, 'trigger', true);
+      else emu.run(0.1, (k) => (['left', 'right'] as const).forEach((s, i) => emu.pinch(s, NEARLY + (1 - NEARLY) * Math.min(1, Math.max(0, k * 1.4 - i * 0.4)))));
+      emu.run(0.4);
+      if (hands.held === 2) drifts.push(Math.max(...[table.size * 100, table.tilt / DEG, table.heading / DEG, table.centre.y * 1000].map((v, i) => Math.abs(v - was[i]!))));
+      letGo();
+    }
+    ok(`${what}: 두 손으로 쥐는 동안 판은 그대로`, drifts.length === 3 && Math.max(...drifts) < 1.5, { '가장 많이 바뀐 것(%, 도, mm)': drifts.map(n2) });
+
     // ── 키우고 줄이기, 끝과 100% ──
     home();
     [L, R] = [side(-1), side(1)];

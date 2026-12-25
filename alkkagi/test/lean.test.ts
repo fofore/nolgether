@@ -26,10 +26,10 @@ const make = (shape = basket, range: readonly [number, number] = [-45, 0]) => {
   const hands = new TwoHands(table, { notch: () => seen.notch++, clapped: () => seen.clapped++, settled() {} });
   hands.place(head, 0, -1, { ahead: 0.56, below: 0.46, lowest: 0.25 });
   /** 두 손으로 잡고(놀이의 자리) 방에서 옮긴다. go(k)는 두 손이 움직인 길이 */
-  const drag = (l: P, r: P, go: (k: number) => readonly [P, P]): number => {
+  const drag = (l: P, r: P, go: (k: number) => readonly [P, P], kind: 'hand' | 'controller' = 'hand'): number => {
     const from = [l, r].map((p) => table.toRoom(new Vector3(...p)));
     const at = from.map((p) => p.clone());
-    from.forEach((p, i) => hands.grab(i, 'hand', 0, p, p, true));
+    from.forEach((p, i) => hands.grab(i, kind, 0, p, p, true));
     for (let i = 1; i <= 150; i++) {
       const by = go(Math.min(1, i / 60));
       by.forEach((d, h) => {
@@ -152,7 +152,7 @@ test('앞뒤나 위아래로 떨어진 두 곳을 잡으면 밧줄이 손을 따
     const { table, drag } = make();
     const [a, b] = [l, r].map((p) => [table.toRoom(new Vector3(...p)), want.table.toRoom(new Vector3(...p))]) as [Vector3[], Vector3[]];
     // 30도 누웠을 때 두 곳이 있을 자리로 손을 옮긴다
-    const off = drag([...l], [...r], (k) => [a[1]!.clone().sub(a[0]!).multiplyScalar(k).toArray(), b[1]!.clone().sub(b[0]!).multiplyScalar(k).toArray()]);
+    const off = drag([...l], [...r], (k) => [a[1]!.clone().sub(a[0]!).multiplyScalar(k).toArray(), b[1]!.clone().sub(b[0]!).multiplyScalar(k).toArray()], 'controller');
     near(table.tilt / DEG, -30, 2.5);
     near(table.size, 1, 0.03);
     assert.ok(off < 0.012, `${off}`);
