@@ -227,7 +227,7 @@ const parts = {
     await y.until(p => p.heard.length === 1, '한 번');
     assert.deepEqual(y.heard, [{ from: id(x), round: 1, ...pull(20, 3) }]);
     assert.ok(!(await x.act('done', { round: 1, ...pull(20, 3) })), '숲속 대소동에는 없다');
-    assert.equal(game(y).limit, 60);
+    assert.equal(game(y).limit, LIMIT);
     // 쏟아부으면 버리지만, 그 다음 것은 간다
     const many = await Promise.all(Array.from({ length: 200 }, (_, i) => x.tell(pull(20, 3 + Math.floor(i / 50)))));
     assert.ok(many.filter(Boolean).length < 90);
@@ -297,15 +297,15 @@ const parts = {
 
   async '숲속 대소동: 끝까지 당기면 바로 끝, 비기기, 시간이 다 되면'() {
     const [{ list: [a, b] }, { list: [x, y] }] = await Promise.all([play('puzzle', ['가', '나']), play('puzzle', ['다', '라'], { port: QUICK })]);
-    await a.tell(pull(59, 4));
+    await a.tell(pull(LIMIT - 1, 4));
     await b.tell(pull(30));
-    await a.tell(pull(89, 4));
+    await a.tell(pull(LIMIT + 29, 4));
     await sleep(40);
-    assert.deepEqual([game(a).phase, seat(a, b).sum], ['play', 0], '차이가 59: 아직. 판 전체는 다시 안 온다');
-    await a.tell(pull(90, 5));
+    assert.deepEqual([game(a).phase, seat(a, b).sum], ['play', 0], '차이가 하나 모자라다: 아직. 판 전체는 다시 안 온다');
+    await a.tell(pull(LIMIT + 30, 5));
     await all([a, b], phase('result'), '끝');
     assert.deepEqual(game(b).result, { how: 'pull', places: [{ id: id(a), place: 1 }, { id: id(b), place: 2 }] });
-    assert.deepEqual(game(b).seats.map(s => [s.sum, s.leaves]), [[90, 5], [30, 0]]);
+    assert.deepEqual(game(b).seats.map(s => [s.sum, s.leaves]), [[LIMIT + 30, 5], [30, 0]]);
     assert.ok(!(await b.tell(pull(200))), '끝난 뒤에는 안 받는다');
     for (const p of [a, b]) await p.act('again');
     await all([a, b], p => game(p).round === 2, '둘째 판');
@@ -436,7 +436,7 @@ const parts = {
     assert.ok((await other.join(code)).ok);
     await a.until(p => p.events.includes('replaced'), '다른 창');
     assert.ok(!(await a.act('again')));
-    assert.ok(await other.tell(pull(86, 1)));
+    assert.ok(await other.tell(pull(LIMIT + 26, 1)));
     await back.until(phase('result'), '끝까지 당김');
   },
 
@@ -560,7 +560,11 @@ const parts = {
   },
 };
 
+/** 밧줄을 끝까지 당기는 힘. 균형을 고쳐도 시험은 그대로 */
+let LIMIT = 0;
+
 async function main() {
+  LIMIT = (await import('../shared/room/rules.js')).RULES.puzzle.limit;
   const servers = await Promise.all([startServer(QUICK, { VERSUS_PLAY_MS: '1200' }), startServer(LONG, { VERSUS_PLAY_MS: '60000' }), startServer(SMALL, { VERSUS_PLAY_MS: '60000', ROOM_TTL_MS: '1000' })]);
   let bad = 0;
   try {
