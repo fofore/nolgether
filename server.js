@@ -115,7 +115,9 @@ function renderIndex(req, res) {
     ['name', 'twitter:image', image],
   ].map(([attr, key, value]) => `<meta ${attr}="${key}" content="${escapeAttr(value)}">`).join('\n  ');
   res.set('Cache-Control', 'no-cache');
-  res.type('html').send(INDEX_TEMPLATE.replace('<!--META-->', tags));
+  // 홈페이지가 연결을 기다리지 않고 바로 게임을 보여줄 수 있게, 보이는 게임 목록을 함께 넣는다.
+  const list = `<script type="application/json" id="game-list">${JSON.stringify(CATALOG.games).replace(/</g, '\\u003c')}</script>`;
+  res.type('html').send(INDEX_TEMPLATE.replace('<!--META-->', () => `${tags}\n  ${list}`));
 }
 
 app.disable('x-powered-by');

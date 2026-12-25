@@ -50,7 +50,9 @@
     mjFrom: null, // 대세를 따르라: 방장이 합치려고 먼저 누른 답 묶음
     error: '',
     confirm: null, // { message, okLabel, onOk }
-    homeMode: null, // 첫 화면: null(고르기) | 'create'(방 만들기) | 'join'(초대받았어요)
+    homeMode: null, // 홈페이지: null(둘러보기) | 'create'(방 만들기)
+    homeTab: location.hash === '#online' ? 'online' : 'meet', // 모여서 놀기 | 떨어져서 놀기
+    homeGame: null, // 홈페이지에서 고른 게임 (방을 만들면 그 게임이 골라져 있다)
     roomInfo: null, // 초대 링크 화면: { code, status: 'loading'|'ok'|'missing'|'error', data }
     showQr: false, // 대기실: QR 크게 보기
   };
@@ -117,6 +119,7 @@
     store.del(KEY.room);
     state = null;
     ui.homeMode = null;
+    ui.homeGame = null;
     ui.showQr = false;
     history.replaceState(null, '', `/${location.search}`);
     route.view = 'home';
@@ -222,8 +225,12 @@
         const name = (ui.values.name || '').trim();
         if (!name) return toast('닉네임을 입력해 주세요.');
         store.set(KEY.name, name);
+        const picked = ui.homeGame;
         const res = await request('room:create', { name, token });
-        if (res.ok) enterRoom(res.code);
+        if (!res.ok) return;
+        enterRoom(res.code);
+        ui.homeGame = null;
+        if (picked) await request('lobby:select', { gameKey: picked });
         return;
       }
       case 'join': {
@@ -236,13 +243,31 @@
         if (res.ok) enterRoom(res.code);
         return;
       }
+      case 'home-tab':
+        ui.homeTab = data.tab === 'online' ? 'online' : 'meet';
+        history.replaceState(null, '', `/${location.search}${ui.homeTab === 'online' ? '#online' : ''}`);
+        return render();
       case 'home-mode': {
+        if (data.mode && !ui.homeMode) ui.homeScroll = window.scrollY; // 뒤로 오면 보던 자리로
         ui.homeMode = data.mode || null;
+        ui.homeGame = data.game || null;
         render();
-        // 비어 있는 첫 칸에 바로 입력할 수 있게 한다.
-        const input = ui.homeMode && document.getElementById(ui.homeMode === 'join' ? 'code' : 'name');
-        if (input && !input.value) input.focus();
+        window.scrollTo(0, ui.homeMode ? 0 : ui.homeScroll || 0);
+        const input = ui.homeMode && document.getElementById('name');
+        if (input && !input.value) input.focus(); // 비어 있으면 바로 입력할 수 있게
         return;
+      }
+      // 방 코드만 먼저 받고, 초대 링크로 온 것과 같은 화면(방 정보 + 닉네임)으로 간다.
+      case 'home-code': {
+        const code = (ui.values.code || '').trim();
+        if (!/^\d{4}$/.test(code)) return toast('4자리 방 코드를 입력해 주세요.');
+        ui.values.code = '';
+        ui.roomInfo = null;
+        history.replaceState(null, '', `/r/${code}${location.search}`);
+        route.view = 'join';
+        route.code = code;
+        render();
+        return window.scrollTo(0, 0);
       }
       case 'go-home':
         return leaveRoom();
@@ -636,22 +661,158 @@
       if (!state) return `<main class="page"><div class="card center"><p class="big-text">큰 화면 연결 중...</p>${ui.error ? `<p class="error">${esc(ui.error)}</p>` : ''}</div></main>`;
       return state.game ? gamePage() : screenLobby();
     }
-    if (connecting) return '<main class="page"><div class="waiting">연결 중...</div></main>';
+    // 홈페이지는 연결을 기다리지 않고 바로 보여준다 (들어가 있던 방이 있으면 그 방으로 돌아가는 중).
+    if (connecting && (route.view !== 'home' || store.get(KEY.room))) return '<main class="page"><div class="waiting">연결 중...</div></main>';
     if (!state || !state.me) return route.view === 'join' ? joinPage() : homePage();
     return state.game ? gamePage() : lobbyPage();
   }
 
+  // ------------------------------------------------------------ 홈페이지
+
+  const GAME_LIST = (() => {
+    try { return JSON.parse(document.getElementById('game-list').textContent); } catch { return []; }
+  })();
+
+  // 홈페이지에 보일 그림 글자, 바탕색, 한 줄 소개.
+  const HOME_ART = {
+    chosung: ['ㅊㅅ', '#FF6B3D', '초성 보고 먼저 맞히기'],
+    liar: ['쉿', '#8E5BD0', '숨은 라이어 찾기'],
+    whoami: ['나?', '#2F80ED', '나만 모르는 내 단어'],
+    balance: ['VS', '#E0457B', '둘 중 하나, 다수 맞히기'],
+    majority: ['다들', '#1E9E6A', '남들과 같은 답 쓰기'],
+    image: ['콕!', '#E89A00', '제일 그럴 것 같은 사람'],
+    nunchi: ['벌떡', '#00998B', '겹치지 않게 일어나기'],
+    society: ['결사', '#3A3F5C', '숨은 수장 찾아내기'],
+    telepathy: ['찌릿', '#C2559E', '둘이 얼마나 통할까'],
+    weknow: ['너?', '#4C7BD9', '주인공의 답 맞히기'],
+  };
+  // 떨어져서 놀 때: 바로 되는 게임과, 말로 하는 게임(통화를 켜고). 눈치 게임은 인터넷 속도 차이로 불공평해서 뺐다.
+  const ONLINE_NOW = ['chosung', 'balance', 'majority', 'image', 'telepathy', 'weknow'];
+  const ONLINE_CALL = ['liar', 'whoami', 'society'];
+
+  const peopleText = g => (g.minPlayers === g.maxPlayers ? `${g.minPlayers}명` : g.maxPlayers ? `${g.minPlayers}~${g.maxPlayers}명` : `${g.minPlayers}명부터`);
+  const gameArt = key => {
+    const [text, color] = HOME_ART[key] || ['놀', '#FF6B3D'];
+    return `<span class="hm-art" style="background:${color}" aria-hidden="true">${text}</span>`;
+  };
+
+  function homeGames(games) {
+    return `<div class="hm-games">${games.map(g => `
+      <button class="hm-game" data-act="home-mode" data-mode="create" data-game="${esc(g.key)}">
+        ${gameArt(g.key)}
+        <span class="hm-txt">
+          <span class="hm-name">${esc(g.title)}</span>
+          <span class="hm-desc">${esc((HOME_ART[g.key] || [])[2] || g.tagline)}</span>
+        </span>
+        <span class="hm-meta"><b>${peopleText(g)}</b>${esc(g.minutes)}</span>
+      </button>`).join('')}</div>`;
+  }
+
   function homePage() {
+    if (ui.homeMode === 'create') return createPage();
+    const online = ui.homeTab === 'online';
+    const tab = (key, title, desc, art) => `
+      <button class="hm-tab ${ui.homeTab === key ? 'on' : ''}" role="tab" aria-selected="${ui.homeTab === key}" data-act="home-tab" data-tab="${key}">
+        ${art}<span class="t">${title}</span><span class="d">${desc}</span>
+      </button>`;
     return `
-      <main class="page home">
+      <main class="page home hm">
         <header class="brand">
-          <div class="logo">놀게더<small>링크 하나로 다 같이, 설치 없이 바로 시작하는 파티게임</small></div>
+          <div class="logo">놀게더<small>설치 없이 링크 하나로 다 같이</small></div>
         </header>
-        ${homeBody()}
+        <form class="hm-code" data-act="home-code">
+          <label for="code">초대받았어요</label>
+          <input id="code" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="방 코드" autocomplete="off" enterkeyhint="go">
+          <button class="btn" type="submit">입장</button>
+        </form>
+        <div class="hm-tabs" role="tablist">
+          ${tab('meet', '모여서 놀기', '한자리에서 폰으로', ART_MEET)}
+          ${tab('online', '떨어져서 놀기', '각자 집에서 온라인', ART_ONLINE)}
+        </div>
+        ${online ? homeOnline() : homeMeet()}
         ${ui.error ? `<p class="error">${esc(ui.error)}</p>` : ''}
         ${bizFooter()}
       </main>`;
   }
+
+  const makeRoom = '<button class="btn primary big" data-act="home-mode" data-mode="create">방 만들기</button>';
+
+  function homeMeet() {
+    return `
+      ${makeRoom}
+      <section class="hm-sec">
+        <h2>모여서 하는 게임 <span>${GAME_LIST.length}</span></h2>
+        ${homeGames(GAME_LIST)}
+      </section>`;
+  }
+
+  function homeOnline() {
+    const pick = keys => keys.map(k => GAME_LIST.find(g => g.key === k)).filter(Boolean);
+    return `
+      <a class="hm-feature" href="/alkkagi/">
+        ${ART_ALKKAGI}
+        <span class="hm-txt">
+          <span class="hm-tags"><i class="vr">VR</i><i>폰</i><i>PC</i></span>
+          <span class="hm-name">알까기</span>
+          <span class="hm-desc">책상 위 돌 튕기기</span>
+          <span class="hm-note">지금은 컴퓨터와 한 판</span>
+        </span>
+        <span class="hm-go" aria-hidden="true">하기</span>
+      </a>
+      ${makeRoom}
+      <section class="hm-sec">
+        <h2>바로 하는 게임</h2>
+        ${homeGames(pick(ONLINE_NOW))}
+      </section>
+      <section class="hm-sec">
+        <h2>통화하며 하는 게임</h2>
+        <p class="hint">카톡이나 디스코드 통화를 켜고 하세요</p>
+        ${homeGames(pick(ONLINE_CALL))}
+      </section>`;
+  }
+
+  // 방 만들기: 홈페이지에서 게임을 골랐으면 그 게임을 위에 보여준다.
+  function createPage() {
+    const g = GAME_LIST.find(x => x.key === ui.homeGame);
+    return `
+      <main class="page home">
+        <header class="brand"><div class="logo">놀게더</div></header>
+        <form class="card" data-act="create">
+          ${g ? `
+          <div class="hm-picked">
+            ${gameArt(g.key)}
+            <span class="hm-txt"><span class="hm-name">${esc(g.title)}</span><span class="hm-desc">${peopleText(g)} · ${esc(g.minutes)}</span></span>
+          </div>
+          <p class="hm-about">${esc(g.tagline)}</p>` : '<div class="form-title">방 만들기</div>'}
+          <label class="label" for="name">내 닉네임</label>
+          <input id="name" maxlength="10" placeholder="예) 김대리" autocomplete="off" enterkeyhint="go">
+          <button class="btn primary big" type="submit">${g ? '이 게임으로 방 만들기' : '만들기'}</button>
+          <p class="hint center">게임은 방에서도 바꿀 수 있어요</p>
+        </form>
+        <button class="btn ghost small back" type="button" data-act="home-mode" data-mode="">← 뒤로</button>
+        ${ui.error ? `<p class="error">${esc(ui.error)}</p>` : ''}
+        ${bizFooter()}
+      </main>`;
+  }
+
+  // 그림: 탁자에 둘러앉은 폰 네 대 / 전파로 이어진 집 두 채 / 알까기 판.
+  const ART_MEET = `<svg class="hm-pic" viewBox="0 0 96 56" aria-hidden="true">
+    <ellipse cx="48" cy="30" rx="27" ry="17" fill="#E9B77A"/><ellipse cx="48" cy="27.5" rx="27" ry="17" fill="#F6CD94"/>
+    <g fill="#2B2118"><rect x="43" y="1" width="10" height="16" rx="2.5"/><rect x="43" y="38" width="10" height="16" rx="2.5"/><rect x="12" y="20" width="10" height="16" rx="2.5"/><rect x="74" y="20" width="10" height="16" rx="2.5"/></g>
+    <rect x="44.5" y="3.5" width="7" height="10" rx="1" fill="#7CC4F5"/><rect x="44.5" y="40.5" width="7" height="10" rx="1" fill="#FFD25E"/><rect x="13.5" y="22.5" width="7" height="10" rx="1" fill="#8FDDAA"/><rect x="75.5" y="22.5" width="7" height="10" rx="1" fill="#F5A3C0"/>
+  </svg>`;
+  const ART_ONLINE = `<svg class="hm-pic" viewBox="0 0 96 56" aria-hidden="true">
+    <path d="M36 22 Q48 8 60 22" fill="none" stroke="#FFC14D" stroke-width="4" stroke-linecap="round" stroke-dasharray="1 8"/>
+    <path d="M6 28 L22 13 L38 28 V50 H6Z" fill="#FFE2B8"/><path d="M3 30 L22 12 L41 30" fill="none" stroke="#D9683F" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><rect x="15" y="33" width="14" height="11" rx="2" fill="#7CC4F5"/>
+    <path d="M58 28 L74 13 L90 28 V50 H58Z" fill="#DDF0E4"/><path d="M55 30 L74 12 L93 30" fill="none" stroke="#3E9C74" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><rect x="67" y="33" width="14" height="11" rx="2" fill="#FFD25E"/>
+  </svg>`;
+  const ART_ALKKAGI = `<svg class="hm-board" viewBox="0 0 96 80" aria-hidden="true">
+    <path d="M18 12 H78 L92 60 H4Z" fill="#E8B46C"/><path d="M4 60 H92 V69 Q92 72 89 72 H7 Q4 72 4 69Z" fill="#BE8440"/>
+    <g stroke="#8A5A26" stroke-width="1" opacity=".75"><path d="M33 12 L26 60 M48 12 V60 M63 12 L70 60 M14.5 24 H81.5 M11 36 H85 M7.5 48 H88.5"/></g>
+    <ellipse cx="63" cy="25.5" rx="8" ry="6" fill="#C9BBA6"/><ellipse cx="63" cy="23.5" rx="8" ry="6" fill="#FFFDF8"/>
+    <ellipse cx="33" cy="50" rx="9.5" ry="7" fill="#8A5A26"/><ellipse cx="33" cy="47.5" rx="9.5" ry="7" fill="#23242A"/><ellipse cx="30.5" cy="45" rx="3" ry="1.6" fill="#7A7D88"/>
+    <path d="M42 42 L53 31.5" stroke="#FF6B3D" stroke-width="3.5" stroke-linecap="round"/><path d="M56 28.500 L48.500 30 L54.500 36Z" fill="#FF6B3D"/>
+  </svg>`;
 
   // 사업자 정보 (첫 화면 맨 아래). 주민등록번호는 공개하지 않는다.
   function bizFooter() {
@@ -663,42 +824,6 @@
         <div>Tel. <a href="tel:+821083494947">+82-10-8349-4947</a></div>
         <div>Email. <a href="mailto:fofore1@gmail.com">fofore1@gmail.com</a></div>
       </footer>`;
-  }
-
-  // 첫 화면: 먼저 [방 만들기]와 [초대받았어요] 중 하나를 고르고, 고른 쪽 입력칸만 보여준다.
-  function homeBody() {
-    const back = '<button class="btn ghost small back" type="button" data-act="home-mode" data-mode="">← 뒤로</button>';
-    if (ui.homeMode === 'create') {
-      return `
-        <form class="card" data-act="create">
-          <div class="form-title">방 만들기</div>
-          <label class="label" for="name">내 닉네임</label>
-          <input id="name" maxlength="10" placeholder="예) 김대리" autocomplete="off" enterkeyhint="go">
-          <button class="btn primary big" type="submit">만들기</button>
-        </form>
-        ${back}`;
-    }
-    if (ui.homeMode === 'join') {
-      return `
-        <form class="card" data-act="join">
-          <div class="form-title">초대받았어요</div>
-          <label class="label" for="code">방 코드</label>
-          <input id="code" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="4자리 숫자" autocomplete="off" enterkeyhint="next">
-          <label class="label" for="name">내 닉네임</label>
-          <input id="name" maxlength="10" placeholder="다른 사람에게 보일 이름" autocomplete="off" enterkeyhint="go">
-          <button class="btn primary big" type="submit">입장</button>
-        </form>
-        ${back}`;
-    }
-    return `
-      <div class="home-choices">
-        <button class="choice primary" data-act="home-mode" data-mode="create">
-          <span class="t">방 만들기</span><span class="d">내가 방장, 친구를 불러요</span>
-        </button>
-        <button class="choice" data-act="home-mode" data-mode="join">
-          <span class="t">초대받았어요</span><span class="d">방 코드로 들어가요</span>
-        </button>
-      </div>`;
   }
 
   // 초대 링크(/r/코드)로 들어왔지만 아직 방에 없는 사람이 보는 화면.

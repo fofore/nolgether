@@ -103,6 +103,7 @@ p { margin: 0; }
 #why { text-align: center; color: var(--muted); font-size: 14px; }
 #why:empty { display: none; }
 #start > a { align-self: center; color: var(--muted); font-size: 13px; padding: 6px 12px; }
+#start > a.home { font-size: 15px; font-weight: 600; }
 
 .btn {
   border: 0;
