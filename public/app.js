@@ -788,7 +788,7 @@
     nap: '같은 동물끼리 모아 재우기',
   };
 
-  // 맨 위 큰 그림에 차례로 나오는 게임 (앞 셋의 순서는 사용자가 정함). tint = 그림이 스며드는 바탕색, pc·phone = 그림에서 보일 자리(object-position).
+  // 맨 위 큰 그림에 차례로 나오는 게임 (앞 셋의 순서는 사용자가 정함). 아래 게임 목록도 이 순서로 시작한다. tint = 그림이 스며드는 바탕색, pc·phone = 그림에서 보일 자리(object-position).
   const FEATURED = [
     { key: 'liar', tint: '#160f1e', pc: '50% 40%', phone: '100% 50%' },
     { key: 'chosung', tint: '#1a0f08', pc: '50% 30%', phone: '100% 50%' },
@@ -801,14 +801,17 @@
   const peopleText = g => (g.minPlayers === g.maxPlayers ? `${g.minPlayers}명` : g.maxPlayers ? `${g.minPlayers}~${g.maxPlayers}명` : `${g.minPlayers}명부터`);
   const adviceText = g => (g.maxPlayers || g.recommended === `${g.minPlayers}명 이상` ? '' : `추천 ${g.recommended}`);
 
-  // 홈페이지의 게임 모두. 혼자서도 할 수 있는 게임은 방 만들기가 아니라 자기 시작 화면(info.page)으로 가고, 맨 앞에 온다.
+  // 홈페이지의 게임 모두. 추천 게임(FEATURED)이 그 순서대로 먼저 오고, 그다음이 혼자서도 할 수 있는 게임(info.page, 방 만들기가 아니라 자기 시작 화면으로 간다)이다.
   const ALONE = { alkkagi: '컴퓨터와도', puzzle: '컴퓨터와도', nap: '혼자서도' };
+  const homeRank = g => {
+    const i = FEATURED.findIndex(f => f.key === g.key);
+    return i >= 0 ? i : FEATURED.length + (g.page ? 0 : 1);
+  };
   const HOME_GAMES = GAME_LIST.map(g => ({
     ...g,
     line: HOME_LINE[g.key] || g.tagline,
     ...(g.page ? { devices: ['폰', 'PC', 'VR'], meta: [`1~${g.maxPlayers}명`, ALONE[g.key]] } : { devices: ['폰', 'PC'], meta: [peopleText(g), g.minutes] }),
-  })).sort((a, b) => Boolean(b.page) - Boolean(a.page));
-  // 게임은 아니고 구경만 하는 것. VR·MR 탭에만 있다.
+  })).sort((a, b) => homeRank(a) - homeRank(b));
   const homeGame = key => HOME_GAMES.find(g => g.key === key);
   const gamesOf = (list, kind) => list.filter(g => g.kinds.includes(kind));
 
