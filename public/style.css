@@ -1337,7 +1337,7 @@ body.screen .tally-row .who { width: 180px; font-size: 22px; }
 .hm .hm-lead { margin: 16px 0; color: var(--muted); font-size: 15px; line-height: 1.4; }
 .hm .hm-h { margin: 0 0 14px; font-size: 18px; font-weight: 700; line-height: 1.3; }
 .hm-h small { display: block; margin-top: 4px; font-size: 14px; font-weight: 400; color: var(--muted); }
-.hm .hm-grid + .hm-h { margin-top: 36px; }
+.hm .hm-grid + .hm-h, .hm .hm-solo + .hm-h { margin-top: 36px; }
 
 /* 게임 카드 */
 .hm-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 12px; }

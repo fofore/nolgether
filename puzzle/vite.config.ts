@@ -5,5 +5,10 @@ import { defineConfig } from 'vite';
 export default defineConfig({
   base: '/puzzle/',
   server: { port: 5220, strictPort: true },
-  build: { outDir: '../public/puzzle', emptyOutDir: true },
+  build: {
+    outDir: '../public/puzzle',
+    emptyOutDir: true,
+    // dragon.html = 입체 용 견본 (게임과 따로)
+    rollupOptions: { input: ['index.html', 'dragon.html'] },
+  },
 });

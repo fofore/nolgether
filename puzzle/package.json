@@ -9,7 +9,12 @@
     "test": "node --test \"test/*.test.js\""
   },
   "devDependencies": {
+    "@types/three": "^0.186.0",
+    "iwer": "^2.10.0",
     "typescript": "^7.0.2",
     "vite": "^8.3.5"
+  },
+  "dependencies": {
+    "three": "^0.186.1"
   }
 }

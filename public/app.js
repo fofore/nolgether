@@ -783,11 +783,19 @@
   const adviceText = g => (g.maxPlayers || g.recommended === `${g.minPlayers}명 이상` ? '' : `추천 ${g.recommended}`);
 
   // 홈페이지의 게임 모두. 알까기는 혼자서도 할 수 있어서 방 만들기가 아니라 자기 시작 화면(info.page)으로 간다.
+  // 방 없이 혼자 하는 게임. 방에서 하는 게임 목록(games/)에는 없고 홈페이지에만 있다.
+  const SOLO_GAMES = [
+    { key: 'puzzle', title: '숲속 대소동', line: '셋씩 모아 특수 동물 부르기', page: '/puzzle/' },
+    { key: 'nap', title: '동물 낮잠', line: '같은 동물끼리 모아 재우기', page: '/nap/' },
+  ].map(g => ({ ...g, solo: true, kinds: ['online'], devices: ['폰', 'PC'], meta: ['1명', '혼자서'] }));
   const HOME_GAMES = GAME_LIST.map(g => ({
     ...g,
     line: HOME_LINE[g.key] || g.tagline,
     ...(g.page ? { devices: ['폰', 'PC', 'VR'], meta: ['1~4명', '컴퓨터와도'] } : { devices: ['폰', 'PC'], meta: [peopleText(g), g.minutes] }),
   })).sort((a, b) => Boolean(b.page) - Boolean(a.page));
+  HOME_GAMES.splice(1, 0, ...SOLO_GAMES);
+  // 게임은 아니고 구경만 하는 것. VR·MR 탭에만 있다.
+  const DRAGON = { key: 'dragon', title: '용 미리보기', line: '책상 위로 솟아오르는 용', page: '/puzzle/dragon.html', solo: true, devices: ['폰', 'PC', 'VR'], meta: ['구경만'] };
   const homeGame = key => HOME_GAMES.find(g => g.key === key);
   const gamesOf = (list, kind) => list.filter(g => g.kinds.includes(kind));
 
@@ -797,7 +805,7 @@
   const topWithExit = attrs => `<header class="hm-top">${wordmark('div')}<button type="button" class="hm-exit" ${attrs}>나가기</button></header>`;
   // 게임을 여는 단추: 알까기는 링크, 나머지는 그 게임이 골라진 방 만들기. kind = 만들 방의 종류 (알까기는 주소 끝에 달아 보낸다)
   const gameOpen = (g, cls, inner, kind = 'meet') => (g.page
-    ? `<a class="${cls}" href="${g.page}${esc(location.search)}${kind === 'meet' ? '' : `#${kind}`}">${inner}</a>`
+    ? `<a class="${cls}" href="${g.page}${esc(location.search)}${kind === 'meet' || g.solo ? '' : `#${kind}`}">${inner}</a>`
     : `<button type="button" class="${cls}" data-act="home-mode" data-mode="create" data-game="${esc(g.key)}" data-kind="${kind}">${inner}</button>`);
   const cover = (key, sizes, attrs = '') => `<img src="/covers/${esc(key)}-s.webp" srcset="/covers/${esc(key)}-s.webp 600w, /covers/${esc(key)}.webp 1200w" sizes="${sizes}" width="1200" height="675" alt="" decoding="async" ${attrs}>`;
 
@@ -975,7 +983,9 @@
             </ul>
             ${gameOpen(g, 'hm-btn light', '게임하기', 'vr')}
           </div>
-        </article>`;
+        </article>
+        <h2 class="hm-h">미리보기</h2>
+        ${gameGrid([DRAGON])}`;
     }
     return lead + gameGrid(HOME_GAMES);
   }
