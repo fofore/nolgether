@@ -235,7 +235,7 @@ export class Sculpt {
   /** 겉면에 딱 붙는 얇은 동그라미 (벌린 입, 코) */
   patch(f: Shape, cx: number, cy: number, w: number, h: number, part: number, paint: Paint, lift = 0.012, bulge = 0, bow = 0): void {
     const start = this.count;
-    const [R, S] = [5, 16];
+    const [R, S] = this.fine < 0.6 ? [3, 12] : [5, 16];
     for (let j = 0; j <= R; j++) {
       for (let i = 0; i <= S; i++) {
         const a = (i / S) * Math.PI * 2;
@@ -258,7 +258,7 @@ export class Sculpt {
   /** 눈꺼풀: 공의 위 절반, 끝에 속눈썹 선 */
   dome(c: V3, r: V3, part: number, color: V3, lash: V3): void {
     const start = this.count;
-    const [R, S] = [5, 14];
+    const [R, S] = this.fine < 0.6 ? [5, 10] : [5, 14];
     for (let j = 0; j <= R; j++) {
       for (let i = 0; i <= S; i++) {
         const [a, e] = [(i / S) * Math.PI * 2, (j / R) * Math.PI * 0.5];

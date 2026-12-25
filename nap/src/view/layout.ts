@@ -37,10 +37,10 @@ export function fit(w: number, h: number, box: { top: number; height: number }, 
   const down = (end ? BASKET.h + 1.4 : TOP) - OUTER.bottom + front * 0.2 + 0.25;
   const unit = Math.min(w / across, box.height / down, 56);
   const l: Layout = { unit, look: 6, w, h, wide };
-  // 남는 자리는 아래에 더 준다: 바닥의 방석이 보인다
+  // 남는 자리는 아래에 더 준다: 바닥의 방석이 보이고, 긴 전화에서 들고 있는 동물 위가 휑하지 않다
   const need = down * unit;
   const spare = Math.max(0, box.height - need);
-  const bottom = box.top + box.height - spare * (wide || end ? 0.45 : 0.5) - 0.1 * unit;
+  const bottom = box.top + box.height - spare * (wide || end ? 0.45 : 0.78) - 0.1 * unit;
   for (let i = 0; i < 6; i++) {
     l.look += (project(l, 5, OUTER.bottom, front).y - bottom) / -l.unit;
     // 앞뒤로 깊어서 위가 잘리면 조금 더 물러난다

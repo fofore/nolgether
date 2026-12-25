@@ -1,5 +1,5 @@
 // 낮잠 바구니 화면: 판(Game)을 보고 그린다. 있었던 일(events)로 하품, 솜, 뒤척임, 기지개를 만든다.
-// 모든 것은 root 아래에 바구니 칸 단위로 있다. 나중에 진짜 책상에 올릴 때는 root의 크기와 자리만 바꾸고 room을 끄면 된다.
+// 모든 것은 root 아래에 바구니 칸 단위로 있다. 혼합현실(xr/)은 root의 크기와 자리를 바꾸고, 바구니와 동물을 가벼운 것으로 갈아 끼운다.
 import * as THREE from 'three';
 import { ANIMALS, BASKET, FEEL, PHYSICS, RULES } from '../numbers.js';
 import type { Game, Happening } from '../sim/game.js';
@@ -23,17 +23,36 @@ const ease = (t: number): number => t * t * (3 - 2 * t);
 /** 껴안으며 하나가 되는 두 마리, 꿈처럼 떠나는 고래 둘 */
 interface Leaving { s: Sleeper; x: number; y: number; z: number; tx: number; ty: number; age: number; life: number; dream: boolean; side: number }
 
+/** 혼합현실에서 갈아 끼우는 것 */
+export interface Room {
+  herd: Herd;
+  basket: THREE.Object3D;
+  camera: THREE.Camera;
+  /** 표지판 곁의 동물처럼 바구니 밖에 더 그릴 것 */
+  extra(herd: Herd, dt: number): void;
+}
+
+/** 껴안는 시간, 새 동물이 솜 사이로 나타나는 때 */
+const HUG = 0.12;
+const SHOW = 0.075;
+
 export class Stage {
   layout!: Layout;
   readonly fx: Effects;
-  readonly herd: Herd;
+  herd: Herd;
   readonly quality: Quality;
   readonly renderer: THREE.WebGLRenderer;
   readonly root = new THREE.Group();
-  private readonly scene = new THREE.Scene();
+  readonly scene = new THREE.Scene();
+  readonly shared = makeShared();
+  private room: Room | null = null;
+  /** 화면용 동물들 */
+  private readonly home: Herd;
+  /** 손에 들려 있는가 (혼합현실): 손을 따라 제자리에서 벗어난 만큼. 가로 자리는 언제나 aim */
+  readonly carry = { on: false, hot: false, y: 0, z: 0 };
+  private readonly hand = { y: 0, z: 0, hot: 0 };
   private readonly camera = new THREE.PerspectiveCamera(20, 1, 8, 120);
   private readonly basket: THREE.Mesh;
-  private readonly shared = makeShared();
   private readonly box: HTMLElement;
   private near!: Layout;
   private farther!: Layout;
@@ -57,10 +76,10 @@ export class Stage {
 
   constructor(box: HTMLElement, canvas: HTMLCanvasElement) {
     this.box = box;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, stencil: true, powerPreference: 'high-performance' });
     this.renderer.setClearColor(0x0d1011);
     this.renderer.toneMapping = THREE.NeutralToneMapping;
-    this.herd = new Herd(this.shared);
+    this.home = this.herd = new Herd(this.shared);
     this.fx = new Effects(this.shared);
     this.herd.hire();
     this.basket = makeBasket(this.shared);
@@ -72,13 +91,31 @@ export class Stage {
     });
   }
 
+  /** 진짜 책상 위로. null이면 다시 화면으로 (그 뒤에 resize를 부를 것) */
+  move(room: Room | null): void {
+    if (this.room) this.root.remove(this.room.herd.group, this.room.basket);
+    this.room = room;
+    this.herd = room?.herd ?? this.home;
+    this.basket.visible = this.home.group.visible = !room;
+    this.shared.uPane.value = room ? 0.45 : 1;
+    this.fx.solid(!!room);
+    this.carry.on = this.carry.hot = false;
+    if (room) this.root.add(room.herd.group, room.basket);
+    else {
+      this.root.position.set(0, 0, 0);
+      this.root.rotation.set(0, 0, 0);
+      this.root.scale.setScalar(1);
+      this.root.visible = true;
+    }
+  }
+
   resize(wide: boolean): void {
     const [w, h] = [innerWidth, innerHeight];
     const r = this.box.getBoundingClientRect();
     this.near = fit(w, h, r, wide);
     this.farther = fit(w, h, r, wide, true);
     this.layout = { ...this.near };
-    this.renderer.setSize(w, h, false);
+    if (!this.room) this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
   }
 
@@ -132,6 +169,9 @@ export class Stage {
     if (e.type === 'drop') {
       // 들고 있던 모습 그대로 이어지고, 받쳐 주던 솜구름은 흩어진다
       this.sleepers.set(e.id, this.held);
+      this.held.offY = this.hand.y;
+      this.held.offZ = this.hand.z;
+      this.hand.y = this.hand.z = 0;
       const p = find(e.id);
       if (p) {
         fx.fluff(this.hx, H - p.y - p.r * 0.7, HELD_Z, p.r * 0.75, 7, 0xffffff, 0.55);
@@ -199,7 +239,7 @@ export class Stage {
       const [px, py] = [at[i * 2]!, H - at[i * 2 + 1]!];
       const side = px < x || (px === x && !i) ? -1 : 1;
       if (dream) s.smile(9);
-      this.leaving.push({ s, x: px, y: py, z: this.deep(ids[i], s.pose.r), tx: dream ? W / 2 + side * 2.35 : x, ty: dream ? H + 16 : y, age: 0, life: dream ? 4.6 : 0.2, dream, side });
+      this.leaving.push({ s, x: px, y: py, z: this.deep(ids[i], s.pose.r), tx: dream ? W / 2 + side * 2.35 : x, ty: dream ? H + 16 : y, age: 0, life: dream ? 4.6 : HUG, dream, side });
     }
   }
 
@@ -213,7 +253,7 @@ export class Stage {
     this.brink += (clamp((FEEL.rimAt - room) / (FEEL.rimAt - 0.3), 0, 1) - this.brink) * Math.min(1, dt * 3);
     this.back = clamp(this.back + (g.over ? dt / 1.6 : -dt), 0, 1);
     this.shared.uDay.value = 1 + (g.over ? ease(this.back) * 0.12 : 0);
-    this.aimCamera();
+    if (!this.room) this.aimCamera();
 
     herd.begin();
     fx.begin();
@@ -239,8 +279,19 @@ export class Stage {
       q.y = H - (p.py + (p.y - p.py) * k);
       q.z = this.deep(p.id, p.full);
       q.r = p.r * PLUMP * (1 + s.swell);
+      if (s.born < 0.3) {
+        // 옛 둘이 포개진 다음에, 솜 사이로 나타난다
+        if (s.born < SHOW) continue;
+        q.r *= 0.82 + 0.18 * clamp((s.born - SHOW) / 0.08, 0, 1);
+      }
       q.solid = true;
+      q.close = false;
       if (fall) q.z += (HELD_Z - q.z) * clamp((q.y - H + 2) / 3, 0, 1);
+      if (s.offY || s.offZ) {
+        const back = Math.exp(-dt * 13);
+        q.y += s.offY *= back;
+        q.z += s.offZ *= back;
+      }
       herd.put(q);
       if (s.style === 'bubble' && s.asleep) this.snot(s, 1);
     }
@@ -260,17 +311,24 @@ export class Stage {
     }
     const grown = clamp(1 - (g.wait / PHYSICS.rate - 0.02) / (RULES.wait * 0.62), 0, 1);
     const pop = grown <= 0 ? 0 : 1 - (1 - grown) ** 3 * (1 - grown * 0.9);
+    const { carry, hand } = this;
+    const soon = Math.min(1, dt * 22);
+    hand.y += ((carry.on ? carry.y : 0) - hand.y) * soon;
+    hand.z += ((carry.on ? carry.z : 0) - hand.z) * soon;
+    hand.hot += ((carry.on || carry.hot ? 1 : 0) - hand.hot) * Math.min(1, dt * 12);
     if (!g.over && pop > 0.02) {
       const r = ANIMALS[g.held]!.r;
       const q = this.held.update(dt, { place: 'held', spin: 0, vx: this.hv, vy: 0, restless: 0, lean: 0, over: 0 });
       q.x = this.hx;
-      q.y = H + RULES.dropFrom + (this.calm ? 0 : Math.sin(this.time * 1.7) * 0.05);
-      q.z = HELD_Z;
-      q.r = r * PLUMP * pop;
+      const home = H + RULES.dropFrom + (this.calm ? 0 : Math.sin(this.time * 1.7) * 0.05);
+      q.y = home + hand.y;
+      q.z = HELD_Z + hand.z;
+      q.r = r * PLUMP * pop * (1 + 0.07 * hand.hot);
       q.turn = clamp(-this.hv * 0.012, -0.22, 0.22);
       q.solid = false;
+      q.close = true;
       herd.put(q);
-      this.cloud(q.x - clamp(this.hv * 0.01, -0.2, 0.2), q.y - r * 0.86 * pop, HELD_Z, r * pop);
+      this.cloud(q.x - clamp(this.hv * 0.01, -0.2, 0.2), home - r * 0.86 * pop, HELD_Z, r * pop);
     }
     this.guideOn = clamp(this.guideOn + (!g.over && pop > 0.6 ? dt * 6 : -dt * 10), 0, 1);
     if (this.guideOn > 0 && !g.over) this.guide(g, aim, this.guideOn);
@@ -279,10 +337,11 @@ export class Stage {
     this.leave(dt);
     this.roll(dt);
     this.snores(g, dt);
+    this.room?.extra(herd, dt);
 
-    herd.end();
+    herd.end(dt);
     fx.end();
-    this.renderer.render(this.scene, this.camera);
+    this.renderer.render(this.scene, this.room?.camera ?? this.camera);
   }
 
   /** 곁에 있는 동물 쪽으로 살짝 기댄다 */
@@ -332,13 +391,17 @@ export class Stage {
     const y = H - g.landing(x).y;
     const from = H + RULES.dropFrom - r - 0.75;
     const color = GUIDE;
+    const flat = this.room !== null;
+    const dot = flat ? 0.078 : 0.05;
     const step = 0.62;
     const run = this.calm ? 0 : (this.time * 0.8) % step;
-    for (let d = from - run; d > y + r * 1.03 + 0.12; d -= step) this.fx.put('bead', x, d, 0.3, 0.06, 0.06, 0.06, color, 0.5 * k * clamp((from - d) * 2, 0, 1));
+    for (let d = from - run; d > y + r * 1.03 + 0.12; d -= step) this.fx.put('bead', x, d, 0.3, dot * 1.2, dot * 1.2, dot * 1.2, color, (flat ? 0.85 : 0.5) * k * clamp((from - d) * 2, 0, 1));
     const n = Math.max(12, Math.round(r * 15));
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2 + (this.calm ? 0 : this.time * 0.25);
-      this.fx.put('bead', x + Math.cos(a) * r, y + Math.sin(a) * r, 0.3, 0.05, 0.05, 0.05, color, 0.6 * k);
+      this.fx.put('bead', x + Math.cos(a) * r, y + Math.sin(a) * r, 0.3, dot, dot, dot, color, (flat ? 0.85 : 0.6) * k);
+      // 옆에서도 공처럼 보이게 누운 동그라미 하나 더
+      if (flat) this.fx.put('bead', x + Math.cos(a) * r, y, 0.3 + Math.sin(a) * r, dot, dot, dot, color, 0.6 * k);
     }
   }
 
@@ -369,14 +432,16 @@ export class Stage {
         this.cloud(p.x, p.y - p.r * 0.84, p.z, p.r * 0.9 * out * p.fade);
         if (Math.random() < dt * 7) this.fx.stars(p.x, p.y - p.r, p.z, p.r * 0.6, 1);
       } else {
-        // 서로 다가가 폭 안긴다
-        p.x = o.x + (o.tx - o.x) * ease(t);
-        p.y = o.y + (o.ty - o.y) * ease(t);
-        // 새로 생긴 동물의 등 뒤로 쏙: 겹쳐 보이지 않게
-        p.z = o.z - t * p.r * 1.1;
+        // 서로 다가가 볼을 맞대고 폭 안긴다: 뚫고 지나가지 않고, 맞닿은 데가 눌리며 한 덩이가 된다
+        const k = 0.66 * ease(t);
+        p.x = o.x + (o.tx - o.x) * k;
+        p.y = o.y + (o.ty - o.y) * k;
+        // 새 동물이 앞에 나타나면 그 뒤로 숨는다 (둘이 겹쳐 비치지 않게)
+        const hide = clamp((o.age - SHOW + 0.02) / 0.03, 0, 1);
+        p.z = o.z * (1 - t) - hide * 1.7;
         p.happy = 1;
-        p.r = ANIMALS[p.kind]!.r * (1 - t * 0.5);
-        p.turn += -o.side * -0.02;
+        p.r = ANIMALS[p.kind]!.r * PLUMP * (1 - t * 0.1 - hide * 0.12);
+        p.solid = p.hug = true;
       }
       this.herd.put(p);
     }
@@ -428,7 +493,7 @@ export class Stage {
     const size = el.clientWidth || Number(el.getAttribute('width')) || 44;
     const px = Math.round(size * Math.min(3, window.devicePixelRatio || 1));
     const canvas = this.renderer.domElement;
-    if (px > canvas.width || px > canvas.height) return;
+    if (this.room || px > canvas.width || px > canvas.height) return;
     if (el.width !== px) el.width = el.height = px;
     const p = new Sleeper(kind, 1, () => 0.4).pose;
     Object.assign(p, { x: 5, y: 60, z: 0, r: 1, solid: false, turn: 0.04 }, face === 'happy' ? { happy: 1, eyeL: 0, eyeR: 0 } : face === 'asleep' ? { eyeL: 0, eyeR: 0 } : { eyeL: 0.62, eyeR: 0.62 });

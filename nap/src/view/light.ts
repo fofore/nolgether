@@ -15,6 +15,8 @@ export interface Shared {
   uNoise: THREE.IUniform<THREE.DataTexture>;
   /** 빛의 세기: 끝나고 모두 깨면 조금 밝아진다 */
   uDay: THREE.IUniform<number>;
+  /** 창살 무늬의 또렷함 0~1. 진짜 방에는 이 창문이 없으므로 혼합현실에서는 옅게 */
+  uPane: THREE.IUniform<number>;
 }
 
 /** 털 결과 천의 얼룩에 쓰는 잔무늬 */
@@ -53,7 +55,7 @@ function grain(): THREE.DataTexture {
 export function makeShared(): Shared {
   const herd = new THREE.DataTexture(new Float32Array(COLS * ROWS * 4), COLS, ROWS, THREE.RGBAFormat, THREE.FloatType);
   herd.needsUpdate = true;
-  return { uHerd: { value: herd }, uCount: { value: 0 }, uTime: { value: 0 }, uNoise: { value: grain() }, uDay: { value: 1 } };
+  return { uHerd: { value: herd }, uCount: { value: 0 }, uTime: { value: 0 }, uNoise: { value: grain() }, uDay: { value: 1 }, uPane: { value: 1 } };
 }
 
 /** 꼭짓점과 점 셰이더 모두에서 쓰는 빛 */
@@ -63,6 +65,7 @@ export const LIGHT = `
 	uniform int uCount;
 	uniform float uTime;
 	uniform float uDay;
+	uniform float uPane;
 	const vec3 SUN = vec3( -0.4243, 0.6684, 0.6109 );
 	vec4 herd( int col, int row ) { return texelFetch( uHerd, ivec2( col, row ), 0 ); }
 	/** 동그란 것 하나가 해를 가리는 정도 (멀수록 흐리게) */
@@ -89,7 +92,7 @@ export const SHINE = `
 		vec2 g = ( q - vec2( 0.9, 0.6 ) ) / vec2( 7.2, 8.6 );
 		vec2 f = abs( fract( g ) - 0.5 );
 		float bar = smoothstep( 0.5, 0.455, f.x ) * smoothstep( 0.5, 0.46, f.y );
-		return mix( 0.42, 1.0, bar );
+		return mix( 1.0 - 0.58 * uPane, 1.0, bar );
 	}
 	const vec3 KEY = vec3( 1.0, 0.85, 0.63 ) * 2.25;
 	vec3 sky( vec3 n ) {

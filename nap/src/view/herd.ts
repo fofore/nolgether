@@ -38,6 +38,12 @@ export interface Pose {
   paws: number;
   /** 다른 것과 맞닿는 몸인가 */
   solid: boolean;
+  /** 하나가 되려고 껴안은 둘: 서로만 맞닿는다 */
+  hug: boolean;
+  /** 손에 들려 눈앞에 있다: 언제나 가장 곱게 (혼합현실) */
+  close: boolean;
+  /** 지금 얼마나 고운 그물로 보이는가 0~1. -1이면 처음 (herd가 바꾼다) */
+  near: number;
 }
 
 const VERT = `
@@ -46,7 +52,7 @@ const VERT = `
 	attribute vec4 aBase;
 	attribute vec4 aMark;
 	attribute vec4 aInfo;
-	attribute vec2 aInst;
+	attribute vec3 aInst;
 	uniform vec3 uPivot[ ${PARTS} ];
 	uniform float uNap;
 	uniform float uNod;
@@ -58,7 +64,7 @@ const VERT = `
 	varying vec3 vP;
 	varying vec3 vSee;
 	varying vec2 vSun;
-	varying vec3 vMood;
+	varying vec4 vMood;
 	vec2 spin( vec2 p, float a ) { float c = cos( a ); float s = sin( a ); return vec2( p.x * c - p.y * s, p.x * s + p.y * c ); }
 	void main() {
 		int id = int( aInst.x + 0.5 );
@@ -83,7 +89,10 @@ const VERT = `
 			float e = part == 7 ? face.x : face.y;
 			gone = gone || e < 0.05;
 			float a = mix( 0.9, -1.35, pow( clamp( e, 0.0, 1.0 ), 0.68 ) );
-			p.yz = spin( p.yz - o.yz, a ) + o.yz;
+			// 눈알을 따라 미끄러진다: 납작한 반구를 그대로 돌리면 반쯤 떴을 때 눈알이 눈꺼풀을 뚫는다 (납작한 정도는 sculpt.ts의 dome)
+			const vec2 LID = vec2( 1.24, 0.86 );
+			a = mix( asin( sin( a ) * LID.y / LID.x ), a, smoothstep( 0.55, 1.0, e ) );
+			p.yz = spin( ( p.yz - o.yz ) / LID, a ) * LID + o.yz;
 			n.yz = spin( n.yz, a );
 			// 졸린 눈꺼풀은 바깥쪽이 처진다
 			a = ( part == 7 ? 0.24 : -0.24 ) * smoothstep( 1.0, 0.7, e );
@@ -189,7 +198,7 @@ const VERT = `
 		vP = w;
 		vSee = eyeAt( modelViewMatrix ) - w;
 		vSun = vec2( sun, part == 5 || part == 6 ? 1.0 : ( part == 14 ? 2.0 : 0.0 ) );
-		vMood = vec3( etc.xy, me.w );
+		vMood = vec4( etc.xy, me.w, aInst.z );
 		gl_Position = projectionMatrix * modelViewMatrix * vec4( w, 1.0 );
 	}`;
 
@@ -203,7 +212,7 @@ const FRAG = `
 	varying vec3 vP;
 	varying vec3 vSee;
 	varying vec2 vSun;
-	varying vec3 vMood;
+	varying vec4 vMood;
 	void main() {
 		float t = vInfo.y;
 		vec2 at = vInfo.zw * 0.27;
@@ -213,9 +222,10 @@ const FRAG = `
 			alpha = smoothstep( 0.0, 0.3, g.r * 1.2 - t );
 			if ( alpha < 0.03 ) discard;
 		#endif
-		if ( vMood.x < 0.995 ) {
+		// 고운 그물과 성긴 그물은 점점이 나눠 그리며 갈아탄다: 둘을 더하면 언제나 한 마리
+		if ( vMood.x < 0.995 || vMood.w < 0.995 ) {
 			float d = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) );
-			if ( d > vMood.x ) discard;
+			if ( d > vMood.x || ( vMood.w > 0.0 ? d >= vMood.w : d < - vMood.w ) ) discard;
 		}
 		vec3 n = normalize( vN );
 		vec3 e = normalize( vSee );
@@ -243,11 +253,28 @@ const FRAG = `
 		gl_FragColor = vec4( lit, alpha );
 		#include <tonemapping_fragment>
 		#include <colorspace_fragment>
+		#ifdef ROOM
+			// 진짜 방이 비치는 화면: 털끝이 방에 스며들고, 몸 위에서는 비치지 않는다 (덮는 넓이와 짙기가 나눠 갖는다)
+			gl_FragColor.a = sqrt( alpha );
+			gl_FragColor.rgb *= gl_FragColor.a;
+		#endif
 	}`;
 
-interface Kind { toy: Toy; full: THREE.Mesh; fur: THREE.Mesh; ids: THREE.InstancedBufferAttribute; hairs: THREE.InstancedBufferAttribute }
+/** 화면 카드에 올라간 그물. 화면용과 혼합현실용이 나눠 쓴다 */
+interface Net { attrs: Record<string, THREE.BufferAttribute>; idx: THREE.BufferAttribute; thin: THREE.BufferAttribute }
+interface Kind { toy: Toy; net: Net; /** 빌려 온 모양 */ lent: boolean; full: THREE.Mesh; fur: THREE.Mesh; ids: THREE.InstancedBufferAttribute; hairs: THREE.InstancedBufferAttribute }
+/** 그릴 것: 몇째 줄의 동물을, 얼마나 (herd의 aInst.z) */
+type Draw = [row: number, cover: number];
 
 const MOST_LAYERS = 6;
+/** 화면용은 언제나 OWN. 혼합현실은 멀면 OWN(성긴 것), 가까우면 FINE(화면용 그물), 손에 든 것은 HELD(화면용이고 손을 가린다) */
+const [OWN, FINE, HELD] = [0, 1, 2];
+/** 혼합현실에서 곱게 보일 때 (임시값). big = 눈에 보이는 크기 (반지름 ÷ 거리), reach = 눈에서 (미터). 뒤의 수는 다시 성기게 될 때 */
+const NEAR = { big: [0.115, 0.1], reach: [0.36, 0.42], layers: 5, sec: 0.25 } as const;
+/** 털이 몇 겹일 때 (느리면 줄어든다) 손에 든 것 말고 세모를 얼마나 더 써도 되는지 */
+const SPARE = [0, 40000, 80000] as const;
+/** 손에 든 동물의 자리: 손은 여기를 비우지 않는다 (xr/hands-view.ts) */
+export const HELD_MARK = 1;
 
 export class Herd {
   readonly group = new THREE.Group();
@@ -255,20 +282,27 @@ export class Herd {
   layers = 5;
   count = 0;
   private readonly shared: Shared;
-  private readonly kinds: (Kind | null)[] = ANIMALS.map(() => null);
+  /** 혼합현실용이면 다 빚을 때까지 모양을 빌려 쓸 화면용 동물들 */
+  private readonly lender: Herd | null;
+  private readonly tiers: (Kind | null)[][] = [OWN, FINE, HELD].map(() => ANIMALS.map(() => null));
+  /** 보는 눈 (바구니 칸)과 한 칸의 길이 (방의 미터) */
+  readonly eye = new THREE.Vector3(0, 0, 1e4);
+  metre = 1;
   private readonly list: Pose[] = [];
   private readonly data: Float32Array;
 
-  constructor(shared: Shared) {
+  constructor(shared: Shared, lender: Herd | null = null) {
     this.shared = shared;
+    this.lender = lender;
     this.data = shared.uHerd.value.image.data as unknown as Float32Array;
   }
 
-  /** 일꾼에게 맡겨 둔다. 일꾼을 못 쓰면 쓸 때마다 그 자리에서 빚는다 */
-  hire(): void {
+  /** 일꾼에게 맡겨 둔다. 일꾼을 못 쓰면 쓸 때마다 그 자리에서 빚는다. rough = 그물의 성김 */
+  hire(rough = 1): void {
     try {
       const w = new Worker(new URL('./toy-worker.ts', import.meta.url), { type: 'module' });
       this.working = true;
+      w.postMessage(rough);
       w.onmessage = (e: MessageEvent<{ kind: number; toy: Toy }>) => {
         this.made.set(e.data.kind, e.data.toy);
         if (this.made.size === ANIMALS.length) w.terminate();
@@ -281,38 +315,46 @@ export class Herd {
   }
   /** 이 동물들이 다 빚어졌나 */
   ready(kinds: readonly number[]): boolean {
-    return !this.working || kinds.every((k) => this.kinds[k] || this.made.has(k));
+    return !this.working || kinds.every((k) => this.has(k));
+  }
+  private has(k: number): boolean {
+    return this.tiers[OWN]![k] !== null || this.made.has(k);
   }
   private working = false;
   private readonly made = new Map<number, Toy>();
 
   toy(kind: number): Toy {
-    return this.kind(kind).toy;
+    return this.kind(OWN, kind).toy;
   }
 
-  private kind(i: number): Kind {
-    const had = this.kinds[i];
-    if (had) return had;
-    const toy = this.made.get(i) ?? buildToy(i);
+  private kind(tier: number, i: number): Kind {
+    const had = this.tiers[tier]![i];
+    if (had && !(tier === OWN && had.lent && this.made.has(i))) return had;
+    if (had) this.scrap(had);
+    const own = tier === OWN ? this.made.get(i) : undefined;
+    const from = own ? undefined : this.lender?.kind(OWN, i);
+    const toy = own ?? from?.toy ?? buildToy(i);
     const { mesh: raw } = toy;
-    const attrs = {
+    const net: Net = from?.net ?? { idx: new THREE.BufferAttribute(raw.idx, 1), thin: new THREE.BufferAttribute(raw.thin, 1), attrs: {
       position: new THREE.BufferAttribute(raw.pos, 3),
       normal: new THREE.BufferAttribute(raw.nor, 3, true),
       aBase: new THREE.BufferAttribute(raw.base, 4, true),
       aMark: new THREE.BufferAttribute(raw.mark, 4, true),
       aInfo: new THREE.BufferAttribute(raw.info, 4),
-    };
-    const shape = (index: Uint16Array): THREE.InstancedBufferGeometry => {
+    } };
+    const shape = (index: THREE.BufferAttribute): THREE.InstancedBufferGeometry => {
       const g = new THREE.InstancedBufferGeometry();
-      for (const [name, a] of Object.entries(attrs)) g.setAttribute(name, a);
-      return g.setIndex(new THREE.BufferAttribute(index, 1));
+      for (const [name, a] of Object.entries(net.attrs)) g.setAttribute(name, a);
+      return g.setIndex(index);
     };
     const uniforms = { ...this.shared, uPivot: { value: toy.pivots.map((p) => new THREE.Vector3(...p)) }, uNap: { value: toy.nap }, uNod: { value: toy.nod }, uWide: { value: toy.broad ? new THREE.Vector2(0.42, 0.8) : new THREE.Vector2(0.12, 0.45) } };
     const make = (g: THREE.InstancedBufferGeometry, most: number, fur: boolean): [THREE.Mesh, THREE.InstancedBufferAttribute] => {
-      const at = new THREE.InstancedBufferAttribute(new Float32Array(most * 2), 2).setUsage(THREE.DynamicDrawUsage);
+      const at = new THREE.InstancedBufferAttribute(new Float32Array(most * 3), 3).setUsage(THREE.DynamicDrawUsage);
       g.setAttribute('aInst', at);
       g.instanceCount = 0;
-      const mat = new THREE.ShaderMaterial({ uniforms, vertexShader: VERT, fragmentShader: FRAG, defines: fur ? { FUR: 1 } : {}, alphaToCoverage: fur, side: THREE.FrontSide });
+      const mat = new THREE.ShaderMaterial({ uniforms, vertexShader: VERT, fragmentShader: FRAG, defines: { ...(fur ? { FUR: 1 } : {}), ...(fur && this.lender ? { ROOM: 1 } : {}) }, alphaToCoverage: fur, side: THREE.FrontSide });
+      if (fur && this.lender) Object.assign(mat, { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
+      if (tier === HELD) Object.assign(mat, { stencilWrite: true, stencilRef: HELD_MARK, stencilZPass: THREE.ReplaceStencilOp });
       const mesh = new THREE.Mesh(g, mat);
       mesh.frustumCulled = false;
       mesh.visible = false;
@@ -320,9 +362,21 @@ export class Herd {
       this.group.add(mesh);
       return [mesh, at];
     };
-    const [full, ids] = make(shape(raw.idx), ROWS, false);
-    const [fur, hairs] = make(shape(raw.thin), ROWS * MOST_LAYERS, true);
-    return (this.kinds[i] = { toy, full, fur, ids, hairs });
+    const [full, ids] = make(shape(net.idx), ROWS, false);
+    const [fur, hairs] = make(shape(net.thin), ROWS * MOST_LAYERS, true);
+    return (this.tiers[tier]![i] = { toy, net, lent: from !== undefined, full, fur, ids, hairs });
+  }
+  private scrap(k: Kind): void {
+    for (const m of [k.full, k.fur]) {
+      this.group.remove(m);
+      // 빌려 온 그물은 화면용이 아직 쓴다
+      if (k.lent) {
+        m.geometry.setIndex(null);
+        for (const name of Object.keys(k.net.attrs)) m.geometry.deleteAttribute(name);
+      }
+      m.geometry.dispose();
+      (m.material as THREE.Material).dispose();
+    }
   }
 
   begin(): void {
@@ -332,7 +386,7 @@ export class Herd {
     if (this.list.length < ROWS) this.list.push(p);
   }
 
-  end(): void {
+  end(dt = 0): void {
     const { list, data } = this;
     list.sort((a, b) => a.kind - b.kind);
     const n = (this.count = list.length);
@@ -362,7 +416,7 @@ export class Herd {
       for (let j = 0; j < n; j++) {
         if (j === i) continue;
         const q = list[j]!;
-        if (q.fade < 0.6 || (p.solid && !q.solid && q.y < p.y)) continue;
+        if (q.fade < 0.6 || p.hug !== q.hug || (p.solid && !q.solid && q.y < p.y)) continue;
         const gap = Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z) - p.r - q.r;
         if (gap < 1.6) by.push([gap - q.r * 0.1, j]);
       }
@@ -371,24 +425,55 @@ export class Herd {
     }
     this.shared.uHerd.value.needsUpdate = true;
 
-    let from = 0;
-    for (let k = 0; k < this.kinds.length; k++) {
-      let to = from;
-      while (to < n && list[to]!.kind === k) to++;
-      const num = to - from;
-      if (num || this.kinds[k]) {
-        const g = this.kind(k);
-        g.full.visible = num > 0;
-        g.fur.visible = num > 0 && this.layers > 0;
-        for (let i = 0; i < num; i++) {
-          g.ids.setXY(i, from + i, 0);
-          for (let l = 0; l < this.layers; l++) g.hairs.setXY(l * num + i, from + i, (l + 1) / this.layers);
-        }
-        (g.full.geometry as THREE.InstancedBufferGeometry).instanceCount = num;
-        (g.fur.geometry as THREE.InstancedBufferGeometry).instanceCount = num * this.layers;
-        if (num) g.ids.needsUpdate = g.hairs.needsUpdate = true;
+    if (this.lender) this.detail(dt);
+    const plan: Draw[][][] = this.tiers.map((t) => t.map(() => []));
+    for (let i = 0; i < n; i++) {
+      const p = list[i]!;
+      const k = this.lender ? p.near : 0;
+      if (k > 0) plan[p.close ? HELD : FINE]![p.kind]!.push([i, k]);
+      if (k < 1) plan[OWN]![p.kind]!.push([i, k > 0 ? -k : 1]);
+    }
+    plan.forEach((kinds, tier) => kinds.forEach((draws, k) => this.draw(tier, k, draws)));
+  }
+
+  private draw(tier: number, k: number, draws: readonly Draw[]): void {
+    const num = draws.length;
+    if (!num && !this.tiers[tier]![k]) return;
+    const g = this.kind(tier, k);
+    const layers = tier === OWN ? this.layers : NEAR.layers;
+    g.full.visible = num > 0;
+    g.fur.visible = num > 0 && layers > 0;
+    draws.forEach(([row, cover], i) => {
+      g.ids.setXYZ(i, row, 0, cover);
+      for (let l = 0; l < layers; l++) g.hairs.setXYZ(l * num + i, row, (l + 1) / layers, cover);
+    });
+    (g.full.geometry as THREE.InstancedBufferGeometry).instanceCount = num;
+    (g.fur.geometry as THREE.InstancedBufferGeometry).instanceCount = num * layers;
+    if (num) g.ids.needsUpdate = g.hairs.needsUpdate = true;
+  }
+
+  /** 눈에 크게 보이는 것부터 곱게. 손에 든 것은 언제나, 나머지는 세모가 남는 만큼 */
+  private detail(dt: number): void {
+    const { eye, metre, lender } = this;
+    let spare: number = SPARE[Math.min(this.layers, SPARE.length - 1)]!;
+    const seen = this.list.map((p) => {
+      const far = Math.max(1e-3, eye.distanceTo(p));
+      const now = p.near > 0.5 ? 1 : 0;
+      const want = p.close || p.r / far > NEAR.big[now]! || (far - p.r) * metre < NEAR.reach[now]!;
+      return { p, want, big: (p.close ? 1e3 : 1) * (p.r / far) * (now ? 1.25 : 1) };
+    });
+    seen.sort((a, b) => b.big - a.big);
+    for (const { p, want, big } of seen) {
+      let fine = want && lender!.has(p.kind);
+      if (fine && !p.close) {
+        const { mesh } = lender!.toy(p.kind);
+        const cost = (mesh.idx.length + mesh.thin.length * NEAR.layers) / 3;
+        fine = cost <= spare;
+        if (fine) spare -= cost;
       }
-      from = to;
+      // 화면에 처음 나오거나 손에 들면 바로, 아니면 서서히
+      if (p.near < 0 || (p.close && fine) || big === 0) p.near = fine ? 1 : 0;
+      else p.near = Math.max(0, Math.min(1, p.near + (fine ? dt : -dt) / NEAR.sec));
     }
   }
 }

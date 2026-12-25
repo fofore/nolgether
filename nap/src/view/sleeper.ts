@@ -62,7 +62,7 @@ export class Sleeper {
     this.style = STYLES[Math.floor(rand() * 4)]!;
     this.pose = {
       kind, r, x: 0, y: 0, z: 0, turn: 0, a: 0, b: 0, tall: 1, yaw: 0, pitch: 0, eyeL: 0.45, eyeR: 0.45, mouth: 0, tongue: 0,
-      headPitch: 0, headYaw: 0, headRoll: 0, happy: 0, earL: 0, earR: 0, tail: 0, breath: 0, fade: 1, warm: 0, paws: 0, solid: true,
+      headPitch: 0, headYaw: 0, headRoll: 0, happy: 0, earL: 0, earR: 0, tail: 0, breath: 0, fade: 1, warm: 0, paws: 0, solid: true, hug: false, close: false, near: -1,
     };
   }
 
@@ -73,8 +73,14 @@ export class Sleeper {
     this.vb -= k * 2 * nx * ny;
     this.vEars -= amount * 9;
   }
+  /** 손에서 놓인 자리와의 차이 (바구니 칸): 떨어지며 제자리로 돌아온다. 화면에서는 늘 0 */
+  offY = 0;
+  offZ = 0;
+  /** 태어난 지 */
+  born = 9;
   /** 둘이 하나로 부풀며 태어난다 */
   grow(): void {
+    this.born = 0;
     this.swell = -0.1;
     this.vs = 3.6;
   }
@@ -108,6 +114,7 @@ export class Sleeper {
   update(dt: number, m: Around): Pose {
     const p = this.pose;
     this.age += dt;
+    this.born += dt;
     const bed = m.place === 'bed';
     this.bed = bed ? this.bed + dt : 0;
 
