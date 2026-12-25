@@ -1,0 +1,16 @@
+{
+  "name": "bath",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test \"test/*.test.js\" \"test/*.test.ts\"",
+    "tune": "node test/tune.js"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vite": "^8.3.5"
+  }
+}
