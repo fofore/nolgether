@@ -45,8 +45,15 @@
     { key: 'all', name: '전체', lead: '지금 할 수 있는 게임 모두' },
     { key: 'meet', name: '모여서 놀기', lead: '한자리에서 각자 폰으로' },
     { key: 'online', name: '멀리서 놀기', lead: '혼자 또는 온라인으로' },
-    { key: 'vr', name: 'VR·MR', lead: '헤드셋으로 하는 게임' },
+    { key: 'vr', name: 'VR·MR', lead: 'VR 기기, PC, 모바일 모두 돼요' },
   ];
+  // 방의 종류. 방을 만들 때 고르고, 대기실에는 그 종류의 게임만 보인다 (어느 게임이 어디에 드는지는 games/*.js의 info.kinds).
+  const KINDS = [
+    { key: 'meet', name: '모여서 놀기', line: '한자리에서 각자 폰으로' },
+    { key: 'online', name: '멀리서 놀기', line: '온라인으로' },
+    { key: 'vr', name: 'VR·MR', line: 'VR 기기, PC, 모바일' },
+  ];
+  const kindOr = key => (KINDS.some(k => k.key === key) ? key : 'meet');
   const ARROW = d => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
 
   function tabOfHash() {
@@ -70,9 +77,19 @@
     slide: 0, // 홈페이지 맨 위 큰 그림: 몇 번째
     slideHeld: false, // 직접 넘겼으면 true: 더는 저절로 넘기지 않는다
     homeGame: null, // 홈페이지에서 고른 게임 (방을 만들면 그 게임이 골라져 있다)
+    homeKind: null, // 그 게임을 누른 탭에 맞는 방의 종류
     roomInfo: null, // 초대 링크 화면: { code, status: 'loading'|'ok'|'missing'|'error', data }
     showQr: false, // 대기실: QR 크게 보기
   };
+
+  // 알까기 시작 화면의 [방 만들기]가 여는 주소: /#make/게임/종류
+  const making = location.hash.match(/^#make\/(\w+)(?:\/(\w+))?$/);
+  if (making && route.view === 'home') {
+    ui.homeMode = 'create';
+    ui.homeGame = making[1];
+    ui.homeKind = kindOr(making[2]);
+    history.replaceState(null, '', `/${location.search}`);
+  }
 
   // 카카오톡 인앱 브라우저 등에서는 window.confirm이 막혀 있어서 화면 안에 직접 띄운다.
   function askConfirm(message, okLabel, onOk) {
@@ -156,7 +173,6 @@
       .catch(() => ({ status: 'error', data: null }))
       .then(result => {
         if (!ui.roomInfo || ui.roomInfo.code !== code) return;
-        if (result.data && result.data.alkkagi) return location.replace(`/alkkagi/r/${code}`); // 알까기 방의 번호
         ui.roomInfo = { code, ...result };
         render();
       });
@@ -240,15 +256,22 @@
   async function handle(act, data) {
     switch (act) {
       case 'create': {
+        // 게임을 골라 왔으면 바로, 아니면 종류 단추를 눌러야 만든다 (이름을 쓰고 엔터만 치면 자판만 닫는다).
+        const kind = data.kind || (homeGame(ui.homeGame) && ui.homeKind);
+        if (!kind) return document.activeElement.blur();
         const name = (ui.values.name || '').trim();
-        if (!name) return toast('닉네임을 입력해 주세요.');
+        if (!name) {
+          document.getElementById('name').focus();
+          return toast('닉네임을 입력해 주세요.');
+        }
+        if (ui.creating) return;
         store.set(KEY.name, name);
-        const picked = ui.homeGame;
-        const res = await request('room:create', { name, token });
+        ui.creating = true;
+        const res = await request('room:create', { name, token, kind, gameKey: ui.homeGame });
+        ui.creating = false;
         if (!res.ok) return;
         enterRoom(res.code);
         ui.homeGame = null;
-        if (picked) await request('lobby:select', { gameKey: picked });
         return;
       }
       case 'join': {
@@ -271,6 +294,7 @@
         if (data.mode && !ui.homeMode) ui.homeScroll = window.scrollY; // 뒤로 오면 보던 자리로
         ui.homeMode = data.mode || null;
         ui.homeGame = data.game || null;
+        ui.homeKind = data.kind || null;
         render();
         window.scrollTo(0, ui.homeMode ? 0 : ui.homeScroll || 0);
         const input = ui.homeMode && document.getElementById('name');
@@ -540,6 +564,7 @@
   socket.on('state', next => {
     state = next;
     clockOffset = next.now - Date.now();
+    goToBoard();
     render();
   });
 
@@ -697,7 +722,17 @@
     // 홈페이지는 연결을 기다리지 않고 바로 보여준다 (들어가 있던 방이 있으면 그 방으로 돌아가는 중).
     if (connecting && (route.view !== 'home' || store.get(KEY.room))) return '<main class="page"><div class="waiting">연결 중...</div></main>';
     if (!state || !state.me) return route.view === 'join' ? joinPage() : homePage();
+    if (seatedAt(state.game)) return '<main class="page"><div class="waiting">판으로 가는 중...</div></main>';
     return state.game ? gamePage() : lobbyPage();
+  }
+
+  // 알까기는 자기 화면(/alkkagi/r/코드)에서 둔다. 두는 사람은 그리로 가고, 끝나면 그 화면이 이리로 돌려보낸다.
+  const seatedAt = g => Boolean(g && g.key === 'alkkagi' && g.me);
+  let going = false;
+  function goToBoard() {
+    if (going || route.view === 'screen' || !seatedAt(state.game)) return;
+    going = true;
+    location.replace(`/alkkagi/r/${state.code}${location.search}`);
   }
 
   // ------------------------------------------------------------ 홈페이지
@@ -718,10 +753,8 @@
     society: '숨은 수장 찾아내기',
     telepathy: '둘이 얼마나 통할까',
     weknow: '주인공의 답 맞히기',
+    alkkagi: '책상 위 돌 튕기기',
   };
-  // 멀리서 놀 때: 바로 되는 게임과, 말로 하는 게임(통화를 켜고). 눈치 게임은 인터넷 속도 차이로 불공평해서 뺐다.
-  const ONLINE_NOW = ['chosung', 'balance', 'majority', 'image', 'telepathy', 'weknow'];
-  const ONLINE_CALL = ['liar', 'whoami', 'society'];
 
   // 맨 위 큰 그림에 차례로 나오는 게임. tint = 그림이 스며드는 바탕색, pc·phone = 그림에서 보일 자리(object-position).
   const FEATURED = [
@@ -736,22 +769,23 @@
   const peopleText = g => (g.minPlayers === g.maxPlayers ? `${g.minPlayers}명` : g.maxPlayers ? `${g.minPlayers}~${g.maxPlayers}명` : `${g.minPlayers}명부터`);
   const adviceText = g => (g.maxPlayers || g.recommended === `${g.minPlayers}명 이상` ? '' : `추천 ${g.recommended}`);
 
-  // 홈페이지의 게임 모두. 알까기는 놀게더 방이 아니라 자기 화면(/alkkagi/)으로 간다.
-  const ALKKAGI = { key: 'alkkagi', title: '알까기', line: '책상 위 돌 튕기기', devices: ['폰', 'PC', 'VR'], meta: ['1~2명', '컴퓨터와도'], href: '/alkkagi/' };
-  const HOME_GAMES = [ALKKAGI, ...GAME_LIST.map(g => ({
-    key: g.key, title: g.title, line: HOME_LINE[g.key] || g.tagline, devices: ['폰', 'PC'], meta: [peopleText(g), g.minutes],
-  }))];
+  // 홈페이지의 게임 모두. 알까기는 혼자서도 할 수 있어서 방 만들기가 아니라 자기 시작 화면(info.page)으로 간다.
+  const HOME_GAMES = GAME_LIST.map(g => ({
+    ...g,
+    line: HOME_LINE[g.key] || g.tagline,
+    ...(g.page ? { devices: ['폰', 'PC', 'VR'], meta: ['1~2명', '컴퓨터와도'] } : { devices: ['폰', 'PC'], meta: [peopleText(g), g.minutes] }),
+  })).sort((a, b) => Boolean(b.page) - Boolean(a.page));
   const homeGame = key => HOME_GAMES.find(g => g.key === key);
-  const pickGames = keys => keys.map(homeGame).filter(Boolean);
+  const gamesOf = (list, kind) => list.filter(g => g.kinds.includes(kind));
 
   const deviceText = g => g.devices.map(d => (d === 'VR' ? '<b>VR</b>' : d)).join(' · ');
   const wordmark = tag => `<${tag} class="hm-logo">놀게더</${tag}>`;
   // 나가는 단추는 어느 화면에서나 오른쪽 위 (대기실, 게임, 알까기도 같다).
   const topWithExit = attrs => `<header class="hm-top">${wordmark('div')}<button type="button" class="hm-exit" ${attrs}>나가기</button></header>`;
-  // 게임을 여는 단추: 알까기는 링크, 나머지는 그 게임이 골라진 방 만들기.
-  const gameOpen = (g, cls, inner) => (g.href
-    ? `<a class="${cls}" href="${g.href}">${inner}</a>`
-    : `<button type="button" class="${cls}" data-act="home-mode" data-mode="create" data-game="${esc(g.key)}">${inner}</button>`);
+  // 게임을 여는 단추: 알까기는 링크, 나머지는 그 게임이 골라진 방 만들기. kind = 만들 방의 종류 (알까기는 주소 끝에 달아 보낸다)
+  const gameOpen = (g, cls, inner, kind = 'meet') => (g.page
+    ? `<a class="${cls}" href="${g.page}${esc(location.search)}${kind === 'meet' ? '' : `#${kind}`}">${inner}</a>`
+    : `<button type="button" class="${cls}" data-act="home-mode" data-mode="create" data-game="${esc(g.key)}" data-kind="${kind}">${inner}</button>`);
   const cover = (key, sizes, attrs = '') => `<img src="/covers/${esc(key)}-s.webp" srcset="/covers/${esc(key)}-s.webp 600w, /covers/${esc(key)}.webp 1200w" sizes="${sizes}" width="1200" height="675" alt="" decoding="async" ${attrs}>`;
 
   // 대기실에서 쓰는 작은 그림. 방 상태가 올 때마다 다시 그려도 깜빡이지 않게 바로 푼다(sync).
@@ -897,45 +931,45 @@
       <span class="pic">${cover(g.key, '(min-width: 1100px) 275px, (min-width: 700px) 32vw, 47vw', 'loading="lazy"')}<span class="badge">${deviceText(g)}</span></span>
       <span class="name">${esc(g.title)}</span>
       <span class="hm-line">${esc(g.line)}</span>
-      <span class="meta">${g.meta.map(esc).join(' · ')}</span>`);
+      <span class="meta">${g.meta.map(esc).join(' · ')}</span>`, kindOr(ui.homeTab));
   }
   const gameGrid = games => `<div class="hm-grid">${games.map(gameCard).join('')}</div>`;
 
   function homePanel() {
     const tab = HOME_TABS.find(t => t.key === ui.homeTab) || HOME_TABS[0];
     const lead = `<p class="hm-lead">${tab.lead}</p>`;
-    if (tab.key === 'meet') return lead + gameGrid(HOME_GAMES.filter(g => !g.href));
+    if (tab.key === 'meet') return lead + gameGrid(gamesOf(HOME_GAMES, 'meet'));
     if (tab.key === 'online') {
+      const games = gamesOf(HOME_GAMES, 'online');
       return `${lead}
         <h2 class="hm-h">바로 하는 게임</h2>
-        ${gameGrid([ALKKAGI, ...pickGames(ONLINE_NOW)])}
+        ${gameGrid(games.filter(g => !g.call))}
         <h2 class="hm-h">통화하며 하는 게임<small>카톡이나 디스코드 통화를 켜고</small></h2>
-        ${gameGrid(pickGames(ONLINE_CALL))}`;
+        ${gameGrid(games.filter(g => g.call))}`;
     }
     if (tab.key === 'vr') {
+      const g = homeGame('alkkagi');
       return `${lead}
         <article class="hm-solo">
-          <div class="pic">${cover(ALKKAGI.key, '(min-width: 900px) 720px, 100vw')}</div>
+          <div class="pic">${cover(g.key, '(min-width: 900px) 720px, 100vw')}</div>
           <div class="txt">
-            <h2>${ALKKAGI.title}</h2>
-            <p class="hm-line">${ALKKAGI.line}</p>
+            <h2>${esc(g.title)}</h2>
+            <p class="hm-line">${esc(g.line)}</p>
             <ul>
               <li>내 책상 위에 뜨는 바둑판</li>
               <li>맨손으로 튕기기, 컨트롤러도</li>
               <li>친구와 둘이, 컴퓨터와도</li>
             </ul>
-            ${gameOpen(ALKKAGI, 'hm-btn light', '게임하기')}
-            <p class="hint">헤드셋이 없으면 폰·PC로도 돼요</p>
+            ${gameOpen(g, 'hm-btn light', '게임하기', 'vr')}
           </div>
         </article>`;
     }
     return lead + gameGrid(HOME_GAMES);
   }
 
-  // 방 만들기: 홈페이지에서 게임을 골랐으면 그 게임을 위에 보여준다.
+  // 방 만들기. 게임을 골라 왔으면 그 게임을 보여주고 바로 만들고, 아니면 어떻게 놀지 고르는 것이 곧 만들기다.
   function createPage() {
-    const info = GAME_LIST.find(x => x.key === ui.homeGame);
-    const g = info && homeGame(info.key);
+    const g = homeGame(ui.homeGame);
     return `
       <main class="hm">
         <div class="hm-narrow">
@@ -945,13 +979,19 @@
             <div class="pic">${cover(g.key, '(min-width: 480px) 440px, 100vw')}</div>
             <div class="head">
               <h1>${esc(g.title)}</h1>
-              <p class="meta">${g.meta.map(esc).join(' · ')}</p>
-              <p class="about">${esc(info.tagline)}</p>
+              <p class="meta">${[peopleText(g), g.minutes].map(esc).join(' · ')}</p>
+              <p class="about">${esc(g.tagline)}</p>
             </div>` : '<div class="head"><h1>방 만들기</h1></div>'}
             <label for="name">내 닉네임</label>
-            <input class="hm-input" id="name" maxlength="10" placeholder="예) 김대리" autocomplete="off" enterkeyhint="go">
-            <button class="hm-btn accent" type="submit">${g ? '이 게임으로 방 만들기' : '만들기'}</button>
-            <p class="hint">게임은 방에서도 바꿀 수 있어요</p>
+            <input class="hm-input" id="name" maxlength="10" placeholder="예) 김대리" autocomplete="off" enterkeyhint="${g ? 'go' : 'done'}">
+            ${g ? `
+            <button class="hm-btn accent" type="submit">이 게임으로 방 만들기</button>
+            <p class="hint">게임은 방에서도 바꿀 수 있어요</p>` : `
+            <div class="hm-kinds" role="group" aria-labelledby="kind-ask">
+              <p class="ask" id="kind-ask">어떻게 놀까요?</p>
+              ${KINDS.map(k => `<button type="button" class="hm-kind" data-act="create" data-kind="${k.key}"><span><b>${k.name}</b><small>${k.line}</small></span>${ARROW('M9 5l7 7-7 7')}</button>`).join('')}
+            </div>
+            <p class="hint">게임은 방에서 골라요</p>`}
           </form>
           ${ui.error ? `<p class="hm-error">${esc(ui.error)}</p>` : ''}
         </div>
@@ -1099,12 +1139,12 @@
 
         <section class="card" id="games">
           <div class="label">게임 고르기</div>
-          <div class="games">${state.catalog.games.map(g => `
+          <div class="games">${gamesOf(state.catalog.games, state.kind).map(g => `
             <button class="game-tile ${g.key === state.gameKey ? 'on' : ''}" data-act="select-game" data-game="${g.key}" aria-pressed="${g.key === state.gameKey}">
               ${smallCover(g.key)}
               <span class="name">${esc(g.title)}</span>
               <span class="meta">${peopleText(g)}</span>
-            </button>`).join('')}</div>
+            </button>`).join('')}${state.kind === 'vr' ? '<div class="game-tile soon">준비 중</div>'.repeat(2) : ''}</div>
           <div class="picked">${gameAbout}</div>
           ${settingsBlock(state.gameKey, state.settings, true)}
           ${notice ? `<p class="hint">${notice}</p>` : ''}
@@ -1248,7 +1288,7 @@
   function gamePage() {
     const g = state.game;
     const info = state.catalog.games.find(x => x.key === g.key);
-    const pages = { liar: liarPage, mafia: mafiaPage, majority: majorityPage, image: imagePage, nunchi: nunchiPage, society: societyPage, ghost: ghostPage, balance: balancePage, chosung: chosungPage, telepathy: telepathyPage, weknow: weknowPage, whoami: whoamiPage };
+    const pages = { liar: liarPage, mafia: mafiaPage, majority: majorityPage, image: imagePage, nunchi: nunchiPage, society: societyPage, ghost: ghostPage, balance: balancePage, chosung: chosungPage, telepathy: telepathyPage, weknow: weknowPage, whoami: whoamiPage, alkkagi: alkkagiPage };
     const body = pages[g.key](g);
     const screen = route.view === 'screen';
     return `
@@ -2535,6 +2575,25 @@
       ${waitingHost()}`;
   }
 
+  // ------------------------------------------------------------ alkkagi
+
+  // 큰 화면(TV)과, 두는 중에 들어와 기다리는 사람이 보는 화면. 두는 사람은 판(/alkkagi/r/코드)에 있다.
+  function alkkagiPage(g) {
+    const { winner, turn } = g.match;
+    const all = g.match.stones.length / 2;
+    const of = side => esc(person(g.seats.find(s => s.side === side).id).name);
+    const title = winner === null ? `${of(turn)}님 차례` : winner === 'draw' ? '무승부!' : `${of(winner)}님이 이겼어요!`;
+    const row = s => `
+        <div class="line">
+          ${pchip(s.id, s.away === null ? '' : 'off')}
+          <span class="ak-stones ${s.side ? 'white' : ''}" role="img" aria-label="남은 돌 ${g.left[s.side]}개">${Array.from({ length: all }, (_, i) => `<i class="${i < g.left[s.side] ? '' : 'gone'}"></i>`).join('')}</span>
+        </div>`;
+    return `
+      <div class="phase-head"><div class="step">${winner === null ? '두는 중이에요' : '한 판이 끝났어요'}</div><h2>${title}</h2></div>
+      <section class="card">${g.seats.map(row).join('')}</section>
+      ${state.me ? '<div class="waiting">끝나면 대기실에서 같이 골라요</div>' : ''}`;
+  }
+
   // ------------------------------------------------------------ telepathy
 
   function scoreCard(label, score, title, sub) {
@@ -2799,6 +2858,13 @@
       ${wrongList(g)}
       ${isHost() && !(me && me.isTurn) ? `<div class="actions"><button class="btn" ${gameAct('pass')}>${esc(turnName)}님 차례 넘기기</button><button class="btn ghost" ${gameAct('end')}>여기서 끝내기</button></div>` : ''}`;
   }
+
+  // 알까기 판이 대기실로 돌려보내며 남긴 한 줄 (alkkagi/src/saved.ts)
+  try {
+    const note = sessionStorage.getItem('nolgether.note');
+    sessionStorage.removeItem('nolgether.note');
+    if (note) toast(note);
+  } catch { /* 저장 불가 환경 */ }
 
   render();
 })();

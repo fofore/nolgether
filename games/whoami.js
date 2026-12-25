@@ -38,6 +38,8 @@ const info = {
   minPlayers: 2,
   recommended: '3~8명',
   minutes: '10분',
+  kinds: ['meet', 'online'],
+  call: true, // 말로 하는 게임: 멀리서는 통화를 켜고
 };
 
 const catalog = { categories: CATEGORIES.map(c => c.name), questions: DATA.questions };

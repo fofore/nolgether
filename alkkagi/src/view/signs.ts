@@ -1,5 +1,5 @@
 // 혼합현실에서 판 곁에 서는 작은 표지판들. 손으로 닿거나 가리켜서 꼬집는다.
-// 뒤: 누구 차례인지와 남은 돌. 오른쪽: 단추. 앞: 자리 옮기기 손잡이. 왼쪽: 친구를 기다릴 때의 방 코드. 끝나면 판 위: 쪽지.
+// 뒤: 누구 차례인지와 남은 돌. 오른쪽: 단추. 앞: 자리 옮기기 손잡이. 끝나면 판 위: 쪽지.
 import * as THREE from 'three';
 import type { Plate } from '../input/pick.ts';
 import { BOARD, bounds, type BoardMap } from '../sim/index.js';
@@ -43,8 +43,6 @@ export interface SignText {
   white: boolean;
   all: number;
   card: Card | null;
-  /** 친구를 기다리는 방의 코드 (없으면 '') */
-  code: string;
   /** 친구와 두는 중 (난이도와 처음부터가 없다) */
   duo: boolean;
   level: string;
@@ -169,7 +167,6 @@ export class Signs {
   ]);
   private readonly grip = new Panel(0.19, 0.036, [['grip', 0, 0, 0.19, 0.036]]);
   private readonly leave = new Panel(0.15, 0.064, [['quit', 0.01, 0.01, 0.13, 0.044]]);
-  private readonly code = new Panel(0.17, 0.12, []);
   private readonly card = new Panel(0.32, 0.185, [
     ['quit', 0.018, 0.115, 0.13, 0.052],
     ['again', 0.158, 0.115, 0.144, 0.052],
@@ -187,12 +184,11 @@ export class Signs {
     this.status.at((b.x0 + b.x1) / 2, BOARD.thick + 0.05, b.z0 - 0.08, -0.32).mesh.scale.setScalar(1.22);
     this.menu.at(b.x1 + 0.12, 0.075, 0.03, -0.75, -0.25);
     this.leave.at(b.x1 + 0.12, 0.05, 0.03, -0.75, -0.25);
-    this.code.at(b.x0 - 0.125, 0.07, 0.0, -0.75, 0.25);
     this.tip.at((b.x0 + b.x1) / 2, BOARD.thick + 0.148, b.z0 - 0.112, -0.32).mesh.scale.setScalar(1.15);
     this.grip.at((b.x0 + b.x1) / 2, 0.022, b.z1 + 0.055, -0.8);
     this.card.at((b.x0 + b.x1) / 2, BOARD.thick + 0.15, 0.02, -0.42);
     this.card.plates[2]!.id = 'quit';
-    this.all = [this.status, this.menu, this.leave, this.code, this.grip, this.card, this.tip];
+    this.all = [this.status, this.menu, this.leave, this.grip, this.card, this.tip];
     this.group.add(...this.all.map((p) => p.mesh));
     // 글꼴은 글자 묶음마다 따로 받아진다: 새 묶음이 올 때마다 다시 그려야 몇 글자만 다른 글꼴로 남지 않는다
     document.fonts?.addEventListener('loadingdone', this.redo);
@@ -204,7 +200,7 @@ export class Signs {
   private readonly study = (): void => {
     this.redo();
     this.learn('나 컴퓨터 내 차례 생각 중 자리 옮기기 처음부터 다시 하기 난이도 쉬움 보통 어려움 나가기 나갈까요? 한 번 더 눌러요 이겼어요! 졌어요 무승부! 0123456789');
-    this.learn('친구를 기다리는 중 방 코드 친구 차례 연결 중 친구가 잠시 나갔어요 바늘이 가운데일 때 놓아요 아직 안 와요 더 기다리기 처음으로 한 판 더 하재요 사라졌어요 다른 곳에서 이어서');
+    this.learn('친구를 기다리는 중 친구 차례 연결 중 친구가 잠시 나갔어요 오고 있어요 바늘이 가운데일 때 놓아요 안 와요 더 기다리기 한 판 더 하재요 게임이 끝났어요 대기실로 방이 사라졌어요 다른 창에서 하고 있어요');
   };
 
   private readonly redo = (): void => this.all.forEach((p) => p.forget());
@@ -242,7 +238,6 @@ export class Signs {
     this.status.mesh.visible = !card;
     this.menu.mesh.visible = !card && !s.duo;
     this.leave.mesh.visible = !card && s.duo;
-    this.code.mesh.visible = !card && s.code !== '';
 
     this.status.draw(`${s.turn}|${s.mine}|${s.left}|${s.names}|${s.white}`, (g, w, h) => {
       board(g, w, h, 54);
@@ -279,13 +274,6 @@ export class Signs {
       round(g, x, y, bw, bh, 26, on ? MINT : FIELD);
       word(g, s.quit, x + bw / 2, y + bh / 2, 46, on ? MINT_INK : SUB, bw - 36);
     });
-    if (s.code) {
-      this.code.draw(s.code, (g, w, h) => {
-        board(g, w, h, 44);
-        word(g, '방 코드', w / 2, 58, 46, SUB, w - 60);
-        word(g, s.code, w / 2, 170, 148, MINT, w - 60);
-      });
-    }
     this.grip.draw(`${hot === 'grip'}`, (g, w, h) => {
       const on = hot === 'grip';
       board(g, w, h, h / 2 - 2, on ? MINT : PANEL);

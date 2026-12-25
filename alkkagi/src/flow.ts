@@ -3,8 +3,7 @@
 import { TIME } from './numbers.ts';
 import { CLASSIC, Thinker, createMatch, left, makeRng, shoot, type BoardMap, type Level, type Match, type Roll, type RollEvent, type Shot } from './sim/index.js';
 
-/** wait = 친구가 아직 안 와서 돌만 놓여 있음 */
-export type Phase = 'wait' | 'aim' | 'think' | 'show' | 'roll' | 'over';
+export type Phase = 'aim' | 'think' | 'show' | 'roll' | 'over';
 
 /** 내가 아닌 쪽 */
 export interface Rival {
@@ -96,13 +95,6 @@ export class Flow {
     this.pass();
   }
 
-  /** 돌만 놓고 기다린다 */
-  wait(): void {
-    this.lay(createMatch(this.map, 0));
-    this.phase = 'wait';
-    this.sink.changed();
-  }
-
   private lay(m: Match): void {
     this.rival.drop();
     this.match = m;
@@ -115,14 +107,9 @@ export class Flow {
     for (let i = 0; i < this.match.players; i++) this.left.push(left(this.match, i));
   }
 
-  /** 구르는 중이면 다 구른 것으로 한다 (컴퓨터와 둘 때만) */
-  hurry(): void {
-    if (this.next) this.adopt(this.next);
-  }
-
   /** 한창 두는 중인지 (컴퓨터와는 한 수라도 뒀고 안 끝남) */
   get going(): boolean {
-    return this.phase !== 'over' && this.phase !== 'wait' && (this.match.shots > 0 || this.phase !== 'aim' || !!this.rival.judge);
+    return this.phase !== 'over' && (this.match.shots > 0 || this.phase !== 'aim' || !!this.rival.judge);
   }
 
   get mine(): boolean {

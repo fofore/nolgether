@@ -41,9 +41,8 @@ export class Game implements ScreenSink, FlowSink {
   readonly table = new Table();
   readonly sound = new Sound();
   readonly computer = new Computer();
-  /** 지금 두는 판: 컴퓨터와(solo) 또는 친구와 */
+  /** 지금 두는 판: 컴퓨터와 또는 친구와 */
   flow: Flow;
-  readonly solo: Flow;
   online: Online | null = null;
   readonly stones: StonesView;
   readonly signs: Signs;
@@ -126,7 +125,7 @@ export class Game implements ScreenSink, FlowSink {
     this.root.add(shade, new BoardView(this.map).group, this.stones.group, this.aim.mesh, this.dial.mesh, this.confetti.mesh, this.signs.group, this.room.group);
     this.scene.add(this.root, this.hands.group);
 
-    this.flow = this.solo = new Flow(this.computer, this, this.map);
+    this.flow = new Flow(this.computer, this, this.map);
     this.flow.begin(0);
 
     this.xr = new XrInput(this, this.now, this.head);
@@ -233,25 +232,12 @@ export class Game implements ScreenSink, FlowSink {
 
   // ── 친구와 ──────────────────────────────────────
 
-  /** 친구와 두는 판으로 바꾼다. 컴퓨터와 두던 판은 그대로 남는다 */
+  /** 친구와 두는 판으로 바꾼다 */
   meet(online: Online): void {
     if (this.online) return;
-    this.solo.hurry();
     this.online = online;
     this.flow = new Flow(online, this, this.map);
     online.show(this.flow);
-  }
-  /** 컴퓨터와 두던 판으로 돌아온다 */
-  part(): void {
-    if (!this.online) return;
-    this.dropAll();
-    this.confetti.stop();
-    this.online.show(null);
-    this.online = null;
-    this.flow = this.solo;
-    this.room.side(false);
-    this.stones.fresh(this.flow.match);
-    this.changed();
   }
 
   private readonly recentre = (): void => {
@@ -355,14 +341,13 @@ export class Game implements ScreenSink, FlowSink {
     const { id } = this.sure;
     const o = this.online;
     const mine = f.match.turn === f.me;
-    const wait = f.phase === 'wait';
     const away = !!o && o.awayAt !== null;
     const left = [f.left[f.me]!, f.left[1 - f.me]!] as const;
     const names = ['나', o ? o.friendName : '컴퓨터'] as const;
     let card: Card | null = null;
-    if (o?.ended) card = { title: END[o.ended][0], line: END[o.ended][1], glad: false, yes: null, no: '나가기' };
+    if (o?.ended) card = { title: END[o.ended], line: '', glad: false, yes: null, no: o.ended === 'replaced' ? '나가기' : '대기실로' };
     else if (over) {
-      const [me, friend] = o?.room ? [o.room.again[f.me], o.room.again[1 - f.me]] : [false, false];
+      const [me, friend] = o ? o.again : [false, false];
       card = {
         title: w === 'draw' ? '무승부!' : w === f.me ? '이겼어요!' : '졌어요',
         line: away ? '친구가 잠시 나갔어요' : friend ? '친구가 한 판 더 하재요' : `${names[0]} ${left[0]} : ${left[1]} ${names[1]}`,
@@ -373,19 +358,18 @@ export class Game implements ScreenSink, FlowSink {
     } else if (this.late) card = { title: '친구가 안 와요', line: '더 기다릴까요?', glad: false, yes: { id: 'stay', label: '더 기다리기' }, no: '나가기' };
     const help = this.taught ? '' : this.held?.pull.aim.ready ? WHEN : HOW[this.using];
     this.text = {
-      turn: o?.lost ? '연결 중' : wait ? '기다리는 중' : mine ? '내 차례' : o ? '친구 차례' : f.phase === 'think' ? '생각 중' : '컴퓨터 차례',
+      turn: o?.lost ? '연결 중' : mine ? '내 차례' : o ? '친구 차례' : f.phase === 'think' ? '생각 중' : '컴퓨터 차례',
       mine: f.mine,
       names,
       left,
       white: f.me === 1,
       all: this.map.starts[0]!.length,
       card,
-      code: wait && o?.room ? o.room.code : '',
       duo: !!o,
       level: `난이도 ${LEVELS[this.level].name}`,
       again: id === 'again' ? '정말 다시?' : '처음부터',
       quit: id === 'quit' ? '나갈까요?' : '나가기',
-      tip: o?.lost ? '연결이 끊겨 다시 잇는 중이에요' : wait ? '친구가 오면 바로 시작해요' : away ? '친구가 잠시 나갔어요' : help,
+      tip: o?.lost ? '연결이 끊겨 다시 잇는 중이에요' : away ? (o.coming ? '친구가 오고 있어요' : '친구가 잠시 나갔어요') : help,
     };
     this.onText(this.text);
   }

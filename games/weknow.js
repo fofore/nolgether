@@ -12,6 +12,7 @@ const info = {
   minPlayers: 2,
   recommended: '2~8명',
   minutes: '10분',
+  kinds: ['meet', 'online'],
 };
 
 const catalog = { categories: DATA.categories.map(c => c.name) };

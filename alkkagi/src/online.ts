@@ -1,5 +1,6 @@
 // 친구와 둘이: 서버와 이야기하고, 화면에는 상대(Rival)로 보인다.
-// 서버는 언제나 방 전체의 모습을 보낸다. 화면의 판이 그보다 한 수 뒤면 그 수를 굴려 보여 주고, 더 다르면 그대로 옮긴다.
+// 방과 사람은 놀게더의 대기실이 맡는다: 방장이 알까기를 시작하면 대기실이 이 화면을 열고, 끝나면 대기실로 돌아간다.
+// 서버는 언제나 판 전체의 모습을 보낸다. 화면의 판이 그보다 한 수 뒤면 그 수를 굴려 보여 주고, 더 다르면 그대로 옮긴다.
 // 판의 자리는 두 사람이 마주 앉은 모양이라, 둘째 사람(seat 1)은 반 바퀴 돌려 받는다: 내 돌이 언제나 내 앞이다.
 import type { Flow, Rival } from './flow.ts';
 import { CLASSIC, createMatch, type Match, type Shot } from './sim/index.js';
@@ -22,24 +23,35 @@ interface Answer {
   ok: boolean;
   /** 답이 안 왔다 */
   silent?: boolean;
-  error?: string;
-  /** 놀게더의 다른 방 번호였다 */
-  site?: boolean;
-  /** 자리를 비운 동안 친구가 나갔다 */
-  left?: boolean;
-  state?: RoomState;
 }
 
-/** 서버가 보내는 방 (server/rooms.cjs의 view) */
-export interface RoomState {
-  code: string;
-  url: string;
-  seat: number;
-  players: { name: string; away: number | null }[];
-  game: number;
-  again: boolean[];
-  match: { first: number; turn: number; shots: number; winner: Match['winner']; stones: [number, number, 0 | 1][] } | null;
+type Side = 0 | 1;
+interface Seat {
+  id: string;
+  side: Side;
+  /** 한 판 더 하자고 했다 */
+  again: boolean;
+  /** 판에 한 번이라도 왔다 */
+  came: boolean;
+  /** 자리를 비운 지 몇 ms인지. 있으면 null */
+  away: number | null;
+}
+/** 심판이 보내는 판 (games/alkkagi.js의 view) */
+interface Table {
+  key: 'alkkagi';
+  seats: Seat[];
+  /** 대기실에서 언제 시작한 게임의 몇째 판인지 */
+  started: number;
+  round: number;
+  match: { first: number; turn: number; shots: number; winner: Match['winner']; stones: [number, number, 0 | 1][] };
   last: (Shot & { n: number; by: number }) | null;
+  /** 내 자리. 두는 사람이 아니면 없다 */
+  me?: { side: Side };
+}
+/** 놀게더의 방 (server.js의 viewFor)에서 여기서 쓰는 것. 대기실이면 game이 없고, 다른 게임이면 key가 다르다 */
+export interface SiteState {
+  roster: Record<string, { name: string }>;
+  game: Table | null;
 }
 
 /** 친구가 겨누는 모습 */
@@ -47,13 +59,13 @@ export interface Line extends Shot {
   ready: boolean;
 }
 
-/** 방이 끝난 까닭 */
-export type End = 'left' | 'missing' | 'replaced';
+/** 판이 끝난 까닭: 방장이 끝냈거나 한 사람이 나감, 방이 없어졌거나 내 자리가 없음, 다른 창이 이어받음 */
+export type End = 'over' | 'missing' | 'replaced';
 /** 그때 보여 줄 글 */
-export const END: Record<End, readonly [title: string, line: string]> = {
-  left: ['친구가 나갔어요', ''],
-  missing: ['방이 사라졌어요', '새 방을 만들어 주세요'],
-  replaced: ['다른 창에서 하고 있어요', ''],
+export const END: Record<End, string> = {
+  over: '게임이 끝났어요',
+  missing: '방이 사라졌어요',
+  replaced: '다른 창에서 하고 있어요',
 };
 
 const ANSWER_MS = 8000;
@@ -77,12 +89,17 @@ function load(): Promise<void> {
 }
 
 export class Online implements Rival {
-  room: RoomState | null = null;
+  /** 지금 두는 판. 아직 못 받았으면 null */
+  table: Table | null = null;
   ended: End | null = null;
   /** 내 연결이 끊겨 다시 잇는 중 */
   lost = false;
+  /** 나가기를 눌렀다 */
+  leaving = false;
   /** 친구가 자리를 비운 때 (performance.now) */
   awayAt: number | null = null;
+  friendName = '친구';
+  readonly code: string;
   onChange: () => void = () => {};
   /** 혼합현실에서는 안경이 보이는지로 자리에 있는지를 안다 */
   session: XRSession | null = null;
@@ -98,8 +115,9 @@ export class Online implements Rival {
   private heard: { at: number; n: number; line: Line } | null = null;
   private told = { at: 0, on: false, key: '' };
 
-  constructor(token: string) {
+  constructor(token: string, code: string) {
     this.token = token;
+    this.code = code;
     const tell = (): void => this.tell();
     document.addEventListener('visibilitychange', tell);
     addEventListener('pageshow', tell);
@@ -107,112 +125,88 @@ export class Online implements Rival {
 
   // ── 방 ──────────────────────────────────────
 
-  /** 방에 있거나, 방이 끝난 것을 아직 보고 있다 */
-  get active(): boolean {
-    return this.room !== null || this.ended !== null;
+  private get friend(): Seat | null {
+    const t = this.table;
+    return t?.seats.find((s) => s.side !== t.me!.side) ?? null;
   }
-  get playing(): boolean {
-    return this.room?.match != null;
+  /** 친구가 처음 오는 중 */
+  get coming(): boolean {
+    return this.friend?.came === false;
   }
-  get friend(): RoomState['players'][number] | null {
-    const r = this.room;
-    return (r && r.players[1 - r.seat]) || null;
-  }
-  get friendName(): string {
-    return this.friend?.name || '친구';
-  }
-
-  create(name: string): Promise<Answer> {
-    return this.enter('alk:create', { name });
-  }
-  join(code: string, name: string): Promise<Answer> {
-    return this.enter('alk:join', { code, name });
-  }
-  /** 두던 방으로 돌아가기 */
-  resume(code: string): Promise<Answer> {
-    return this.enter('alk:resume', { code });
+  /** 한 판 더 하자고 했는지: 나, 친구 */
+  get again(): readonly [boolean, boolean] {
+    const t = this.table;
+    return [t?.seats.find((s) => s.side === t.me!.side)?.again === true, this.friend?.again === true];
   }
 
-  private async enter(event: string, msg: object): Promise<Answer> {
-    this.ended = null;
-    this.game = '';
+  /** 방에 잇는다. 그 뒤로는 끊겨도 스스로 다시 잇는다 */
+  async enter(): Promise<void> {
     try {
       await load();
     } catch {
-      return { ok: false, error: '서버에 연결하지 못했어요' };
+      this.lost = true;
+      this.onChange();
+      setTimeout(() => void this.enter(), 2000);
+      return;
     }
-    this.open();
-    const a = await this.request(event, { ...msg, token: this.token });
-    if (a.ok && a.state) {
-      this.take(a.state);
-      this.tell();
-    } else if (!this.room) this.close();
-    return a;
-  }
-
-  leave(): void {
-    const s = this.socket;
-    if (this.room && s?.connected) s.emit('alk:leave');
-    this.room = this.ended = null;
-    this.close();
-  }
-
-  private open(): void {
-    if (this.socket) return;
     const s = window.io!({ forceNew: true });
     this.socket = s;
     const on = (event: string, f: (msg: never) => void): void => s.on(event, (msg) => s === this.socket && f(msg));
     on('connect', () => void this.back());
     on('disconnect', (why: string) => {
       if (why === 'io server disconnect') s.connect();
-      this.lost = this.room !== null;
+      this.lost = true;
       this.heard = null;
       this.onChange();
     });
-    on('alk:state', (r: RoomState) => this.take(r));
-    on('alk:aim', (a: Partial<Line> & { n: number }) => {
+    on('state', (r: SiteState) => this.take(r));
+    on('game:signal', (a: Partial<Line> & { n: number }) => {
       this.heard = a.stone === undefined ? null : { at: performance.now(), n: a.n, line: a as Line };
     });
-    on('alk:left', () => this.end('left'));
-    on('alk:gone', () => this.end('missing'));
-    on('alk:replaced', () => this.end('replaced'));
+    on('kicked', () => this.end('missing'));
+    on('replaced', () => this.end('replaced'));
   }
 
-  private close(): void {
-    const s = this.socket;
-    this.socket = null;
-    this.lost = false;
-    this.unsent = this.heard = this.awayAt = null;
-    // 나간다는 말이 먼저 가게 조금 뒤에 끊는다
-    if (s) setTimeout(() => s.disconnect(), 300);
+  /** 나가기: 둘이 하는 게임이라 판이 끝나고 모두 대기실로 간다. 끊겨 있으면 이어진 뒤에 말한다 */
+  leave(): void {
+    if (this.ended) return;
+    this.leaving = true;
+    if (this.lost || !this.socket?.connected) return;
+    void this.request('game:action', { type: 'quit' }).then((a) => {
+      if (a.silent) this.redial();
+    });
   }
 
-  end(why: End): void {
-    this.room = null;
+  private end(why: End): void {
+    this.table = this.unsent = this.heard = this.awayAt = null;
+    this.game = '';
     this.ended = why;
-    this.close();
+    // 게임만 끝났으면 아직 방에 있다: 안경을 쓴 채로 새 판이 시작되면 그대로 이어 한다
+    if (why !== 'over') {
+      this.socket?.disconnect();
+      this.socket = null;
+    }
     this.onChange();
   }
 
-  /** 끊겼던 연결이 이어짐 */
+  /** 연결이 이어질 때마다 내 자리로 */
   private async back(): Promise<void> {
-    const code = this.room?.code;
-    if (!code) return;
     const s = this.socket;
-    const a = await this.request('alk:resume', { code, token: this.token });
-    if (s !== this.socket || !this.room) return;
-    if (a.ok && a.state) {
-      this.lost = false;
-      this.take(a.state);
-      this.tell();
-    } else if (!a.silent) this.end(a.left ? 'left' : 'missing');
-    else this.redial();
+    const a = await this.request('room:resume', { code: this.code, token: this.token });
+    if (s !== this.socket) return;
+    if (a.silent) return this.redial();
+    if (!a.ok) return this.end('missing');
+    this.lost = false;
+    if (this.leaving) this.leave();
+    this.tell();
+    if (this.table) this.sync(this.table); // 끊긴 사이에 친 수를 보낸다
+    this.onChange();
   }
 
   private request(event: string, msg: object): Promise<Answer> {
     const s = this.socket;
-    if (!s) return Promise.resolve({ ok: false, error: '연결이 끊겼어요' });
-    return new Promise((done) => s.timeout(ANSWER_MS).emit(event, msg, (err, res) => done(err ? { ok: false, silent: true, error: '서버 응답이 없어요' } : res)));
+    if (!s) return Promise.resolve({ ok: false, silent: true });
+    return new Promise((done) => s.timeout(ANSWER_MS).emit(event, msg, (err, res) => done(err ? { ok: false, silent: true } : res)));
   }
 
   /** 답이 없는 연결은 끊고 새로 잇는다: 전화가 잠들었다 깨면 끊긴 줄 모를 때가 있다 */
@@ -224,69 +218,73 @@ export class Online implements Rival {
   /** 내가 자리에 있는지 서버에 */
   tell(): void {
     const s = this.socket;
-    if (!this.room || !s?.connected || this.lost) return;
+    if (!this.table || !s?.connected || this.lost) return;
     const on = this.session ? this.session.visibilityState !== 'hidden' : !document.hidden;
-    s.timeout(4000).emit('alk:here', { on }, (err) => {
+    s.timeout(4000).emit('game:action', { type: 'here', on }, (err) => {
       if (err && on && s === this.socket) this.redial();
     });
   }
 
   // ── 판 맞추기 ──────────────────────────────────────
 
-  /** 보여 줄 판을 넘겨받는다. 판을 치우면 null */
-  show(f: Flow | null): void {
+  /** 보여 줄 판을 넘겨받는다 */
+  show(f: Flow): void {
     this.flow = f;
     this.game = '';
-    if (!f) return;
-    if (this.room) this.sync(this.room);
-    else f.wait();
+    if (this.table) this.sync(this.table);
   }
 
-  private take(r: RoomState): void {
-    this.room = r;
+  private take(r: SiteState): void {
+    const t = r.game?.key === 'alkkagi' && r.game.me ? r.game : null;
+    if (!t) {
+      if (this.ended !== 'over') this.end('over');
+      return;
+    }
+    const first = !this.table;
+    this.table = t;
+    this.ended = null;
+    this.friendName = r.roster[this.friend?.id ?? '']?.name || '친구';
     const away = this.friend?.away ?? null;
-    if (away !== null) {
-      this.awayAt = performance.now() - away;
-      this.heard = null;
-    } else this.awayAt = null;
-    this.sync(r);
+    this.awayAt = away === null ? null : performance.now() - away;
+    if (away !== null) this.heard = null;
+    this.sync(t);
+    if (first) this.tell();
     this.onChange();
   }
 
-  private sync(r: RoomState): void {
+  private sync(t: Table): void {
     const f = this.flow;
     if (!f) return;
-    f.me = r.seat;
-    const game = `${r.code}/${r.game}`;
-    if (!r.match || game !== this.game) {
+    f.me = t.me!.side;
+    const game = `${t.started}/${t.round}`;
+    if (game !== this.game) {
       this.game = game;
       this.unsent = null;
-      if (r.match) f.adopt(this.official(r));
-      else f.wait();
+      f.adopt(this.official(t));
       return;
     }
-    const behind = r.match.shots - f.match.shots;
+    const behind = t.match.shots - f.match.shots;
     if (this.unsent) {
-      if (r.match.shots > this.unsent.n) this.unsent = null;
-      else if (r.match.shots === this.unsent.n) return this.send();
+      if (t.match.shots > this.unsent.n) this.unsent = null;
+      else if (t.match.shots === this.unsent.n) return this.send();
     }
     if (f.phase === 'roll' ? behind >= 0 && behind <= 2 : behind === 0) return;
     // 친구가 친 수는 think가 돌려준다
-    if (behind === 1 && r.last?.by !== f.me && (f.phase === 'think' || f.phase === 'show')) return;
-    f.adopt(this.official(r));
+    if (behind === 1 && t.last?.by !== f.me && (f.phase === 'think' || f.phase === 'show')) return;
+    f.adopt(this.official(t));
   }
 
   /** 서버의 판을 내 쪽에서 본 모습으로 */
-  private official(r: RoomState): Match {
-    const m = r.match!;
-    const k = r.seat ? -1 : 1;
+  private official(t: Table): Match {
+    const m = t.match;
+    const k = t.me!.side ? -1 : 1;
     const base = createMatch(CLASSIC, m.first);
     return { ...base, turn: m.turn, shots: m.shots, winner: m.winner, stones: base.stones.map((s, i) => ({ ...s, x: m.stones[i]![0] * k, z: m.stones[i]![1] * k, on: m.stones[i]![2] === 1 })) };
   }
 
   /** 다시 하자고 한다 */
   rematch(): void {
-    this.socket?.emit('alk:again');
+    this.socket?.emit('game:action', { type: 'again' });
   }
 
   // ── 상대 노릇 (Rival) ──────────────────────────────────────
@@ -302,10 +300,10 @@ export class Online implements Rival {
 
   /** 친구가 겨누는 모습을 부드럽게 따라 그리다가, 친 수가 오면 돌려준다 */
   think(dt: number): Shot | null {
-    const { room: r, flow: f, line } = this;
-    if (!r?.match || !f) return null;
-    const { last } = r;
-    if (last && last.by !== f.me && r.match.shots === f.match.shots + 1) {
+    const { table: t, flow: f, line } = this;
+    if (!t || !f) return null;
+    const { last } = t;
+    if (last && last.by !== f.me && t.match.shots === f.match.shots + 1) {
       this.shown = line.stone === last.stone && line.ready;
       this.heard = null;
       line.stone = -1;
@@ -334,20 +332,20 @@ export class Online implements Rival {
   }
 
   judge(mine: Match): Match | null {
-    const r = this.room;
-    if (!r?.match) return null;
-    const behind = r.match.shots - mine.shots;
+    const t = this.table;
+    if (!t) return null;
+    const behind = t.match.shots - mine.shots;
     if (behind < 0) return null; // 서버가 아직 답하지 않았다
-    return behind === 1 ? mine : this.official(r); // 친구가 벌써 또 쳤으면 그 수도 굴려 보여 준다
+    return behind === 1 ? mine : this.official(t); // 친구가 벌써 또 쳤으면 그 수도 굴려 보여 준다
   }
 
   /** 내가 겨누는 모습. 멈췄으면 null */
   aim(a: Line | null): void {
     const { socket: s, flow: f, told } = this;
-    if (!s?.connected || this.lost || !this.playing || !f) return;
+    if (!s?.connected || this.lost || !this.table || !f) return;
     const n = f.match.shots;
     if (!a) {
-      if (told.on) s.emit('alk:aim', { n });
+      if (told.on) s.emit('game:signal', { n });
       told.on = false;
       return;
     }
@@ -356,23 +354,23 @@ export class Online implements Rival {
     if (told.on && t - told.at < (key === told.key ? AIM.still : AIM.gap)) return;
     this.told = { at: t, on: true, key };
     const { stone, dx, dz, power } = this.turn(a);
-    s.emit('alk:aim', { n, stone, dx, dz, power, ready: a.ready });
+    s.emit('game:signal', { n, stone, dx, dz, power, ready: a.ready });
   }
 
   private send(): void {
     const u = this.unsent;
     if (!u || this.lost || !this.socket?.connected) return; // 다시 이어지면 보낸다
-    void this.request('alk:shot', u).then((a) => {
+    void this.request('game:action', { type: 'shot', ...u }).then((a) => {
       if (this.unsent !== u || a.ok) return;
       if (a.silent) return this.redial();
       this.unsent = null;
-      if (this.playing) this.flow!.adopt(this.official(this.room!));
+      if (this.table) this.flow!.adopt(this.official(this.table));
     });
   }
 
   /** 서버의 방향 ↔ 내 쪽에서 본 방향 */
   private turn(s: Shot): Shot {
-    const k = this.room?.seat ? -1 : 1;
+    const k = this.table?.me!.side ? -1 : 1;
     return { stone: s.stone, dx: s.dx * k, dz: s.dz * k, power: s.power };
   }
 }
