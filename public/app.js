@@ -1236,7 +1236,7 @@
         <div class="setting-label">자리</div>
         ${state.gameKey === 'alkkagi'
           ? row('<i class="ak-dot"></i>검은 돌', playing.filter((id, i) => i % 2 === 0)) + row('<i class="ak-dot white"></i>흰 돌', playing.filter((id, i) => i % 2 === 1))
-          : row('겨루기', playing)}
+          : row('대결', playing)}
         ${row('구경', order.slice(seats))}
         ${enabled ? '<p class="hint">두 사람을 차례로 누르면 자리를 바꿔요.</p>' : ''}
       </div>`;
