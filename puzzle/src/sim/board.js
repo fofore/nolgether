@@ -1,10 +1,11 @@
 // 판. 1박(1/60초)씩 앞으로 간다. 씨앗과 "몇 박째에 무엇을 했나"가 같으면 어디서 돌려도 끝까지 같다: 겨루기의 서버도 이것을 그대로 쓴다.
 // 칸은 언제나 "다 떨어진 뒤의 자리"로 적고, 떨어지는 중이면 off(아직 남은 높이)를 함께 적는다.
 // 그래서 다른 곳이 떨어지는 동안에도 멈춰 있는 곳은 바로 바꿀 수 있다.
-import { PACE, UNIT } from '../numbers.js';
+import { LEAF, PACE, UNIT } from '../numbers.js';
 import { fire, join } from './effects.js';
 import { ANIMALS, H, N, W, at, beside, isSpecial, xOf, yOf } from './kinds.js';
 import { findGroups, findSwaps, matched, swapMakes } from './match.js';
+import { worth } from './power.js';
 import { pick } from './rng.js';
 
 /** @typedef {import('./kinds.js').Animal} Animal */
@@ -37,6 +38,7 @@ import { pick } from './rng.js';
  * @property {number} mv 사람이 마지막으로 옮긴 때
  * @property {Hit | null} hit
  * @property {{ k: Special, d: Dir } | null} into 사라진 자리에 생길 특수 동물
+ * @property {number} leaf 낙엽을 덮고 있을 박 (0 = 없음). 덮은 동물은 못 옮기지만 떨어지고 맞는 것은 그대로다 (겨루기)
  */
 /** @typedef {{ a: number, b: number, t: number, how: 'swap' | 'back' | 'join' }} Swap */
 /**
@@ -49,9 +51,15 @@ import { pick } from './rng.js';
  *   | { e: 'land', id: number, at: number, v: number }
  *   | { e: 'shuffle' }
  *   | { e: 'still' }
+ *   | { e: 'waft', id: number, at: number, t: number }
+ *   | { e: 'leaf', id: number, at: number }
+ *   | { e: 'stray', id: number }
+ *   | { e: 'bare', id: number, at: number, why: Bare }
  *   | import('./effects.js').FireEvent} Ev
  */
+/** 낙엽이 날아간 까닭: 맞았다, 옆에서 맞았다, 효과가 닿았다, 시간이 지났다, 바꿀 곳이 없어 큰 바람이 불었다 @typedef {'match' | 'beside' | 'touch' | 'time' | 'gust'} Bare */
 /**
+ * 낙엽의 일: waft = 이 동물에게 날아오기 시작 (t박 뒤에 닿는다), leaf = 덮었다, stray = 오던 낙엽이 갈 곳을 잃었다, bare = 날아갔다
  * @typedef {object} Board
  * @property {number} rng
  * @property {number} tick
@@ -62,17 +70,25 @@ import { pick } from './rng.js';
  * @property {boolean} still 모두 멈춰 있나
  * @property {number} cleared 치운 동물 수
  * @property {Ev[]} ev 아직 안 알린 일들
+ * @property {number} sum 겨루기: 지금까지 당긴 힘의 합
+ * @property {number} sent 보낸 낙엽의 합
+ * @property {number} got 상대가 보냈다고 알려 온 합 가운데 이미 받은 만큼
+ * @property {number} due 곧 날아올 낙엽
+ * @property {{ id: number, t: number }[]} air 날아오는 중인 낙엽: 누구에게, 몇 박 뒤에
+ * @property {number} lull 다음 낙엽이 떠나기까지
+ * @property {{ rng: number }} wind 낙엽의 무작위: 따로 뽑아서, 낙엽이 와도 새로 떨어질 동물의 차례는 그대로다
+ * @property {boolean} over 겨루기가 끝났다: 더 세지 않는다
  */
 
 /** @param {Board} b @param {Kind} k @param {Dir} [d] @returns {Piece} */
 export function piece(b, k, d = 'h') {
-  return { id: b.nextId++, k, d, st: 'rest', t: 0, from: 0, off: 0, v: 0, w: 0, lag: PACE.settle, ch: 0, mv: -999, hit: null, into: null };
+  return { id: b.nextId++, k, d, st: 'rest', t: 0, from: 0, off: 0, v: 0, w: 0, lag: PACE.settle, ch: 0, mv: -999, hit: null, into: null, leaf: 0 };
 }
 
 /** 새 판. 처음부터 맞은 곳은 없고, 바꿀 곳은 적어도 하나 있다. drop이면 위에서 떨어져 들어온다 @param {number} seed @param {boolean} [drop] @returns {Board} */
 export function createBoard(seed, drop = false) {
   /** @type {Board} */
-  const b = { rng: seed >>> 0, tick: 0, nextId: 1, cells: new Array(N).fill(null), swaps: [], gap: new Array(W).fill(0), still: !drop, cleared: 0, ev: [] };
+  const b = { rng: seed >>> 0, tick: 0, nextId: 1, cells: new Array(N).fill(null), swaps: [], gap: new Array(W).fill(0), still: !drop, cleared: 0, ev: [], sum: 0, sent: 0, got: 0, due: 0, air: [], lull: 0, wind: { rng: (seed ^ 0x9e3779b9) >>> 0 }, over: false };
   const kinds = deal(b);
   for (let c = 0; c < N; c++) {
     const p = piece(b, kinds[c]);
@@ -106,8 +122,10 @@ function deal(b) {
 /** 맞출 수 있는 동물의 이름표. 이미 맞고 있거나 사라지는 것은 뺀다 @param {Board} b @returns {(Animal | null)[]} */
 export const tagsOf = (b) => b.cells.map((p) => (p && p.st !== 'gone' && !p.hit && !isSpecial(p.k) ? /** @type {Animal} */ (p.k) : null));
 
+/** 제자리에 가만히 있나 @param {Piece | null | undefined} p @returns {p is Piece} */
+const calm = (p) => !!p && p.st === 'rest' && !p.hit && p.off === 0;
 /** 지금 손댈 수 있나 @param {Piece | null | undefined} p @returns {p is Piece} */
-export const ready = (p) => !!p && p.st === 'rest' && !p.hit && p.off === 0;
+export const ready = (p) => calm(p) && !p.leaf;
 
 /** 두 칸을 바꾼다. 못 바꾸는 때면 false (떨어지는 중, 이웃이 아님) @param {Board} b @param {number} from @param {number} to */
 export function swap(b, from, to) {
@@ -148,15 +166,96 @@ export function tap(b, c) {
 /** 1박 앞으로. 그 사이의 일들을 돌려준다 @param {Board} b @returns {Ev[]} */
 export function tick(b) {
   b.tick++;
-  if (b.still && !b.ev.length) return [];
-  timers(b);
-  gravity(b);
-  fall(b);
-  const waiting = matches(b);
-  rest(b, waiting);
+  const windy = b.due > 0 || b.air.length > 0 || b.cells.some((p) => p?.leaf);
+  if (b.still && !b.ev.length && !windy) return [];
+  if (windy) leaves(b);
+  if (!b.still) {
+    timers(b);
+    gravity(b);
+    fall(b);
+    const waiting = matches(b);
+    rest(b, waiting);
+  }
   const ev = b.ev;
   b.ev = [];
+  if (!b.over)
+    for (const e of ev) {
+      const w = worth(e);
+      b.sum += w.pull;
+      b.sent += w.leaves;
+    }
   return ev;
+}
+
+// ── 낙엽 (겨루기)
+
+/** 상대가 이 판에서 지금까지 보낸 낙엽의 합. 새로 늘어난 만큼만 날아온다: 같은 말을 두 번 들어도, 하나를 놓쳐도 맞는다 @param {Board} b @param {number} total */
+export function blow(b, total) {
+  if (!(total > b.got) || b.over) return;
+  b.due = Math.min(LEAF.wait, b.due + total - b.got);
+  b.got = total;
+}
+/** 겨루기가 끝났다: 더 세지 않고, 덮였던 동물은 모두 낙엽을 턴다 @param {Board} b */
+export function finish(b) {
+  if (b.over) return;
+  b.over = true;
+  b.due = 0;
+  for (const a of b.air) b.ev.push({ e: 'stray', id: a.id });
+  b.air = [];
+  shake(b);
+}
+/** 이 칸의 낙엽이 날아간다 @param {Board} b @param {number} c @param {Bare} why */
+function bare(b, c, why) {
+  const p = b.cells[c];
+  if (!p?.leaf) return;
+  p.leaf = 0;
+  b.ev.push({ e: 'bare', id: p.id, at: c, why });
+}
+/** @param {Board} b */
+function shake(b) {
+  for (let c = 0; c < N; c++) bare(b, c, 'gust');
+}
+/** 낙엽이 내려앉을 수 있나: 신비한 동물에게는 안 앉는다 @param {Piece | null} p */
+const plain = (p) => calm(p) && !p.leaf && !isSpecial(p.k);
+
+/** 1박: 덮인 것은 시간을 세고, 날아오던 것은 내려앉고, 기다리던 것은 하나씩 떠나온다 @param {Board} b */
+function leaves(b) {
+  b.cells.forEach((p, c) => {
+    if (p && p.leaf > 1) p.leaf--;
+    else if (p?.leaf && p.st !== 'gone') bare(b, c, 'time');
+  });
+  /** @type {Board['air']} */
+  const left = [];
+  for (const a of b.air) {
+    if (--a.t > 0) {
+      left.push(a);
+      continue;
+    }
+    const c = b.cells.findIndex((p) => p?.id === a.id);
+    const p = b.cells[c] ?? null;
+    if (p && !b.over && plain(p)) {
+      p.leaf = LEAF.stay;
+      // 마지막으로 남은 바꿀 곳은 덮지 않는다
+      if (!b.still || canMove(b)) {
+        b.ev.push({ e: 'leaf', id: a.id, at: c });
+        continue;
+      }
+      p.leaf = 0;
+    } else if (b.due < LEAF.wait) b.due++;
+    b.ev.push({ e: 'stray', id: a.id });
+  }
+  b.air = left;
+  if (b.lull > 0) b.lull--;
+  else if (b.due > 0 && b.air.length + b.cells.filter((p) => p?.leaf).length < LEAF.most) {
+    const free = b.cells.flatMap((p, c) => (p && plain(p) && !b.air.some((a) => a.id === p.id) ? [c] : []));
+    if (!free.length) return;
+    const c = free[pick(b.wind, free.length)];
+    const { id } = /** @type {Piece} */ (b.cells[c]);
+    b.due--;
+    b.lull = LEAF.gap;
+    b.air.push({ id, t: LEAF.fly });
+    b.ev.push({ e: 'waft', id, at: c, t: LEAF.fly });
+  }
 }
 
 /** @param {Board} b */
@@ -212,6 +311,7 @@ function strike(b, c) {
   const p = b.cells[c];
   if (!p || !p.hit || p.st === 'gone') return;
   const h = p.hit;
+  bare(b, c, 'touch');
   // 자리를 바꾸는 중이면 다 바꾼 다음에
   if (p.st === 'swap') {
     h.t = 1;
@@ -336,6 +436,11 @@ function matches(b) {
       p.ch = ch;
       if (g.makes && c === seat) p.into = { k: g.makes, d: g.dir };
     });
+    // 맞은 것과 그 바로 옆의 것은 낙엽을 턴다
+    for (const c of g.cells) {
+      bare(b, c, 'match');
+      for (const q of [c - W, c + W, c - 1, c + 1]) if (beside(c, q)) bare(b, q, 'beside');
+    }
     b.cleared += list.length;
     b.ev.push({ e: 'match', animal: g.animal, ids: list.map((p) => p.id), cells: g.cells, ch, makes: g.makes, seat });
   }
@@ -348,14 +453,16 @@ function matches(b) {
 /** @param {Board} b @param {boolean} waiting */
 function rest(b, waiting) {
   if (b.still) return;
-  if (waiting || b.swaps.length || b.cells.some((p) => !ready(p) || p.lag < PACE.settle)) return;
+  if (waiting || b.swaps.length || b.cells.some((p) => !calm(p) || p.lag < PACE.settle)) return;
+  // 낙엽 때문에 바꿀 곳이 없으면 큰 바람이 낙엽을 모두 데려간다. 그래도 없으면 섞는다
+  if (!canMove(b)) shake(b);
   if (!canMove(b)) return shuffle(b);
   b.still = true;
   b.ev.push({ e: 'still' });
 }
 
-/** 바꿀 곳이나 누를 것이 남아 있나 @param {Board} b */
-export const canMove = (b) => b.cells.some((p) => p && isSpecial(p.k)) || findSwaps(tagsOf(b)).length > 0;
+/** 바꿀 곳이나 누를 것이 남아 있나. 낙엽을 덮은 것은 못 옮긴다 @param {Board} b */
+export const canMove = (b) => b.cells.some((p) => p && isSpecial(p.k) && !p.leaf) || findSwaps(tagsOf(b)).some(([a, c]) => !b.cells[a]?.leaf && !b.cells[c]?.leaf);
 
 /** 더는 바꿀 곳이 없을 때 자리만 섞는다 @param {Board} b */
 function shuffle(b) {

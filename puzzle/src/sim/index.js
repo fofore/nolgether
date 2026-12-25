@@ -3,4 +3,6 @@ export { ANIMALS, H, N, SPECIALS, W, at, beside, far2, inside, isSpecial, xOf, y
 export { pick, rand } from './rng.js';
 export { findGroups, findSwaps, matched, swapMakes } from './match.js';
 export { BURST, BURST_PAIR, TIGERS, pathOf, usual } from './effects.js';
-export { canMove, createBoard, moves, place, ready, swap, tagsOf, tap, tick } from './board.js';
+export { blow, canMove, createBoard, finish, moves, place, ready, swap, tagsOf, tap, tick } from './board.js';
+export { worth } from './power.js';
+export { pictureOf, readPicture } from './picture.js';

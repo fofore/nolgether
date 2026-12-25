@@ -6,9 +6,11 @@ import { BOARD, CELL, SOUL, clamp, mix, smooth } from '../dragon/numbers.ts';
 import type { Hue } from '../dragon/shine.ts';
 import { FEEL, PACE, TICKS, UNIT } from '../numbers.js';
 import type { Board, Piece } from '../sim/board.js';
-import { ANIMALS, isSpecial, xOf, yOf, type Dir, type Kind, type Special } from '../sim/kinds.js';
+import { ANIMALS, SPECIALS, isSpecial, xOf, yOf, type Dir, type Kind, type Special } from '../sim/kinds.js';
 import { TINT, type Fx } from './fx.ts';
 import { spotX, spotZ, type Ground } from './ground.ts';
+import type { Leaves } from './leaf.ts';
+import type { Rope } from './rope.ts';
 import type { Scene } from './scenes/scene.ts';
 import type { Zoo } from './zoo.ts';
 
@@ -46,6 +48,8 @@ interface Look {
   float: number;
   floats: boolean;
   hopAt: number;
+  /** 덮은 낙엽이 들썩이는 세기 (못 옮긴다고 알릴 때) */
+  stir: number;
   seen: number;
 }
 
@@ -79,6 +83,8 @@ export class Flock {
   private readonly fx: Fx;
   private readonly ground: Ground;
   private readonly zoo: Zoo;
+  private readonly leaves: Leaves;
+  private readonly rope: Rope;
   private readonly looks = new Map<number, Look>();
   readonly souls: Soul[] = [];
   private readonly list: Critter[] = [];
@@ -96,11 +102,18 @@ export class Flock {
   readonly home = new V(-0.12, 0.05, -0.26);
   onHome: () => void = () => {};
 
-  constructor(fx: Fx, ground: Ground, zoo: Zoo) {
+  constructor(fx: Fx, ground: Ground, zoo: Zoo, leaves: Leaves, rope: Rope) {
     this.fx = fx;
     this.ground = ground;
     this.zoo = zoo;
+    this.leaves = leaves;
+    this.rope = rope;
     this.animals = new AnimalsView(fx.shared, { most: 84, lean: LEAN, size: 1 });
+    this.animals.wear = leaves.wear;
+    leaves.find = (id) => {
+      const l = this.looks.get(id);
+      return l ? { x: l.c.x, y: l.c.y, z: l.c.z, kind: l.c.kind } : null;
+    };
   }
 
   reset(): void {
@@ -112,7 +125,7 @@ export class Flock {
   }
   get busy(): boolean {
     if (this.souls.length || this.held || this.hint) return true;
-    for (const l of this.looks.values()) if (l.h > 0 || l.vh !== 0 || Math.abs(l.sq) > 0.004 || Math.abs(l.ox) + Math.abs(l.oy) > 0.004 || l.c.joy > 0.02 || (l.c.blink ?? 0) > 0.01) return true;
+    for (const l of this.looks.values()) if (l.h > 0 || l.vh !== 0 || Math.abs(l.sq) > 0.004 || Math.abs(l.ox) + Math.abs(l.oy) > 0.004 || l.c.joy > 0.02 || l.stir > 0.02 || (!l.c.leaf && (l.c.blink ?? 0) > 0.01) || (l.c.leaf ?? 1) < 0.98) return true;
     return false;
   }
 
@@ -120,7 +133,8 @@ export class Flock {
     let l = this.looks.get(p.id);
     if (!l) {
       const { rnd } = this.fx;
-      l = { id: p.id, k: p.k, d: p.d, c: critter(p.k, rnd()), x: 0, y: 0, h: 0, vh: 0, sq: 0, vsq: 0, ox: 0, oy: 0, vox: 0, voy: 0, born: -9, glad: -9, blink: 1 + rnd() * 7, glance: 1 + rnd() * 9, eye: 0, float: 0, floats: false, hopAt: 0, seen: 0 };
+      l = { id: p.id, k: p.k, d: p.d, c: critter(p.k, rnd()), x: 0, y: 0, h: 0, vh: 0, sq: 0, vsq: 0, ox: 0, oy: 0, vox: 0, voy: 0, born: -9, glad: -9, blink: 1 + rnd() * 7, glance: 1 + rnd() * 9, eye: 0, float: 0, floats: false, hopAt: 0, stir: 0, seen: 0 };
+      if (p.leaf) l.c.leaf = 1; // 이어 하는 판: 처음부터 덮여 있다
       this.looks.set(p.id, l);
     }
     return l;
@@ -129,8 +143,8 @@ export class Flock {
     return this.looks.get(id);
   }
   /** 시험: 지금 보이는 것들 */
-  shown(): { id: number; k: Kind; x: number; y: number }[] {
-    return [...this.looks.values()].map(({ id, k, x, y }) => ({ id, k, x, y }));
+  shown(): { id: number; k: Kind; x: number; y: number; leaf: number }[] {
+    return [...this.looks.values()].map(({ id, k, x, y, c }) => ({ id, k, x, y, leaf: c.leaf ?? 0 }));
   }
   /** 이 자리에 보이는 동물 (칸 단위, 칸의 가운데가 정수) */
   /** stay = 바로 앞에 고르고 있던 동물: 조금 벗어나도 붙잡아 둔다 */
@@ -192,6 +206,25 @@ export class Flock {
     this.looks.delete(id);
     return l;
   }
+  /** 낙엽을 덮어 못 옮긴다: 낙엽만 들썩인다 */
+  stuck(id: number): void {
+    const l = this.looks.get(id);
+    if (!l) return;
+    l.stir = 1;
+    l.vsq += 2.2;
+  }
+  /** 낙엽이 내려앉는다: 살짝 눌린다 */
+  tuck(id: number): void {
+    const l = this.looks.get(id);
+    if (l) l.vsq += 3;
+  }
+  /** 낙엽을 털었다: 폴짝 */
+  shed(id: number): void {
+    const l = this.looks.get(id);
+    if (!l) return;
+    l.glad = this.fx.clock + 0.6;
+    if (!this.calm && l.h <= 0) l.vh = 0.2;
+  }
   /** 갓 태어난 신비한 동물 */
   birth(p: Piece, at: number): void {
     const l = this.look(p);
@@ -202,6 +235,7 @@ export class Flock {
   leave(id: number, k: Kind, at: number, i: number, how: Soul['how'], scene: Scene | null, seat = at): void {
     const { fx } = this;
     const c = this.forget(id)?.c ?? Object.assign(critter(k, fx.rnd()), { x: spotX(xOf(at)), z: spotZ(yOf(at)) });
+    c.leaf = 0;
     this.souls.push({ c, hue: TINT[k], born: fx.clock, x: c.x, z: c.z, i, how, scene, tx: spotX(xOf(seat)), tz: spotZ(yOf(seat)), freed: -1, ribbon: -1, owed: 0, popped: false, lift: Math.max(0, c.y - BOARD.top), at: new V(c.x, c.y, c.z) });
   }
 
@@ -226,9 +260,12 @@ export class Flock {
     });
     for (const [id, l] of this.looks) if (l.seen !== this.frame) this.looks.delete(id);
     this.fly(dt);
+    this.rope.step(dt, this.fx.face, this.calm, this.list);
+    this.leaves.begin();
     this.animals.herd.lean = LEAN * this.fx.lay;
     this.animals.herd.face = this.fx.face;
     this.animals.draw(this.list);
+    this.leaves.end(dt);
   }
 
   private settle(b: Board, p: Piece, l: Look, c: number, ahead: number): void {
@@ -334,6 +371,16 @@ export class Flock {
       l.glance = l.eye ? 0.7 + fx.rnd() * 1.1 : 3 + fx.rnd() * 8;
     }
     c.look = (c.look ?? 0) + (l.eye - (c.look ?? 0)) * (1 - Math.exp(-dt * 16));
+    // ── 낙엽을 덮으면 스르르 눈을 감는다. 곧 날아갈 때와 옮기려 할 때는 들썩인다
+    l.stir *= Math.exp(-dt * 5);
+    if (p.leaf || c.leaf) {
+      const on = c.leaf ?? 0;
+      c.leaf = p.leaf ? on + (1 - on) * (1 - Math.exp(-dt * 16)) : 0;
+      const soon = p.leaf && p.leaf < 70 ? 1 - p.leaf / 70 : 0;
+      c.rustle = (Math.sin(clock * 34) * 0.22 * l.stir + Math.sin(clock * 21) * 0.14 * soon) * idle;
+      if (p.leaf) c.blink = Math.max(c.blink, 0.92 * (1 - l.stir) * (1 - soon) * smooth(0.3, 1, c.leaf));
+      joy = Math.min(joy, 0.25);
+    }
     // ── 자리와 크기
     let [x, y] = [l.x + l.ox, l.y + l.oy];
     let up = c.y - BOARD.top + l.h;
@@ -423,6 +470,27 @@ export class Flock {
       fx.halo(tmp, 0.012 * size, WARM, 0.9);
     }
     if (idle && fx.rnd() < dt * 3.2 * fx.much) fx.drip(tmp.set(c.x, c.y + 0.012, c.z), 0.018, hue, 0.0009, 0.8, 0.07);
+  }
+
+  /** 작은 판에 쓸 그림을 찍을 때: 동물 다섯, 낙엽을 덮은 다섯, 신비한 넷을 줄지어 세운다 */
+  pose5(spot: (col: number, row: number) => readonly [number, number]): void {
+    const { leaves, zoo, animals } = this;
+    leaves.begin();
+    const list = ANIMALS.flatMap((k, i) =>
+      [0, 1].map((leaf) => {
+        const [x, z] = spot(i, leaf);
+        return Object.assign(critter(k, 0.5), { x, z, leaf, blink: 0.92 * leaf });
+      }),
+    );
+    SPECIALS.forEach((k, i) => {
+      const [x, z] = spot(i, 2);
+      zoo.minis.push({ k, x, y: BOARD.top + 0.0015, z, size: 1, roll: 0, pitch: 0, yaw: 0, squash: 0, way: undefined });
+    });
+    animals.herd.lean = LEAN;
+    animals.herd.face = 0;
+    animals.draw(list);
+    leaves.end(0);
+    zoo.draw(this.fx.clock);
   }
 
   private crowd = 1;

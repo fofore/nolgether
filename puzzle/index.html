@@ -15,10 +15,16 @@
   </head>
   <body>
     <canvas id="view" aria-label="숲속 대소동 판"></canvas>
-    <header class="top"><b class="logo">놀게더</b><span class="right"><button id="sound" type="button" aria-pressed="true">소리 켬</button><a class="exit" href="/">나가기</a></span></header>
+    <header class="top"><b class="logo">놀게더</b><span class="right"><button id="sound" type="button" aria-pressed="true">소리 켬</button><button id="quit" class="exit" type="button">나가기</button></span></header>
     <div class="mr">
       <button id="mr" type="button" class="btn" hidden>혼합현실로 하기</button>
       <p id="why" role="status"></p>
+    </div>
+    <!-- 겨루기: 두 이름, 남은 시간, 상대의 작은 판. 자리는 duel/hud.ts가 정한다 -->
+    <div id="duel" hidden>
+      <div id="me" class="who"><div class="say"><p><i></i><b></b></p><span></span></div></div>
+      <div class="mid"><p id="clock" role="timer"></p><p id="state" role="status"></p></div>
+      <div id="foe" class="who"><div class="say"><p><i></i><b></b></p><span></span></div></div>
     </div>
     <div id="info">
       <h1>숲속 대소동</h1>

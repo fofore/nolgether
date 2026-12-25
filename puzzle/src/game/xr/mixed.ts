@@ -7,10 +7,13 @@ import { PICK, type Buzz } from '../../dragon/xr/feel.ts';
 import { HandsView } from '../../dragon/xr/hands-view.ts';
 import type { Pincher, PinchSink } from '../../dragon/xr/pincher.ts';
 import { XrInput } from '../../dragon/xr/xr-source.ts';
+import type { Match } from '../../duel/match.ts';
+import type { Mini } from '../../duel/mini.ts';
 import type { Hands } from '../../hands.ts';
 import { EYE, type Stage } from '../stage.ts';
 import { Drag, pointed, under, type At } from './aim.ts';
-import { Signs, type SignId } from './signs.ts';
+import { ROOM } from '../rope.ts';
+import { Signs, type Card, type SignId } from './signs.ts';
 
 /** 처음 놓이는 자리: 눈에서 앞으로, 아래로. 센 동물이 사람 쪽으로 솟으므로 알까기보다 조금 멀리 */
 const PLACE = { ahead: 0.6, below: 0.46, lowest: 0.25 } as const; // 임시값
@@ -42,9 +45,16 @@ export interface Host {
   /** 지금까지 치운 동물 */
   readonly count: number;
   readonly loud: boolean;
+  /** 지금 동물을 옮길 수 있다 */
+  readonly open: boolean;
+  /** 겨루는 중이면 그 판, 결과 쪽지, 표지에 적을 한마디, 상대의 작은 판 */
+  readonly match: Match | null;
+  readonly card: Card | null;
+  readonly state: string;
+  readonly mini: Mini;
   /** 꼬집은 손을 폈다: 규칙의 판이 필요하다 */
   up(pointer: number): void;
-  press(id: 'again' | 'sound'): void;
+  press(id: SignId): void;
   sound(name: string): void;
   /** 안경을 잠깐 벗었거나 메뉴가 떴다 */
   sleep(on: boolean): void;
@@ -69,7 +79,7 @@ export class Mixed implements PinchSink {
   private readonly v = new THREE.Vector3();
   private readonly w = new THREE.Vector3();
   private readonly to = [new THREE.Vector3(), new THREE.Vector3()] as const;
-  private session: XRSession | null = null;
+  session: XRSession | null = null;
   private seen = 0;
   private time = 0;
   /** 다시 보이기 시작한 때 */
@@ -158,6 +168,9 @@ export class Mixed implements PinchSink {
       throw e;
     }
   }
+  exit(): void {
+    void this.session?.end().catch(() => {});
+  }
   /** 안경을 벗거나 메타 메뉴가 뜨면 멈춘다 */
   private readonly peek = (): void => {
     if (!this.session) return;
@@ -216,11 +229,11 @@ export class Mixed implements PinchSink {
       this.input.poll(frame, this.time);
       for (const p of this.input.pinchers) grip.move(p);
       grip.tick(dt, this.head, this.stick);
-      signs.lay(table, this.head);
+      signs.lay(table, this.head, !!host.match);
       for (const p of this.input.pinchers) this.point(p);
     }
     grip.apply(stage.root);
-    signs.lay(table, this.head);
+    signs.lay(table, this.head, !!host.match);
     // 기울인 판의 그늘은 앞뒤로 짧아지고, 판이 책상에서 뜬 만큼 옅어진다
     desk.position.set(table.centre.x, table.bar.y, table.centre.z);
     desk.rotation.set(0, table.yaw, 0);
@@ -230,7 +243,15 @@ export class Mixed implements PinchSink {
     this.look(dt);
     const { near } = stage.view.flock.animals.herd;
     if (near) near.most = stage.level ? NEAR_LOW : NEAR.most;
-    table.toField(stage.view.flock.home.copy(signs.home));
+    const { flock, rope, leaves } = stage.view;
+    if (host.match) {
+      // 밧줄은 판이 어떻게 돌아 있든 보는 사람에게서 먼 쪽에, 내 쪽이 왼쪽
+      const [sin, cos] = [Math.sin(table.spin), Math.cos(table.spin)];
+      const far = Math.abs(sin) * (HALF_W + BOARD.rim) + Math.abs(cos) * (HALF_D + BOARD.rim) + ROOM.gap;
+      rope.place(sin * far, -cos * far, -table.spin, ROOM.up);
+      flock.home.copy(rope.ends[0]).y += 0.03;
+      table.toField(leaves.gate.copy(signs.gate));
+    } else table.toField(flock.home.copy(signs.home));
     if (this.sure.id && this.time > this.sure.until) this.sure.id = '';
     const { id } = this.sure;
     signs.update({
@@ -238,7 +259,10 @@ export class Mixed implements PinchSink {
       again: id === 'again' ? '정말 다시?' : '처음부터',
       sound: host.loud ? '소리 켬' : '소리 끔',
       quit: id === 'quit' ? '나갈까요?' : '나가기',
-      tip: this.taught ? '' : HOW[this.using],
+      tip: host.state || (this.taught ? '' : HOW[this.using]),
+      match: host.match,
+      mini: host.mini,
+      card: host.card,
     }, this.hot);
     if (!this.paused) this.fingers.update(dt, this.input.pinchers);
     grip.show(dt, this.input.pinchers, (hand) => (this.hover[hand]!.what === 'rim' ? 'rim' : this.hover[hand]!.what ? 'other' : ''), () => this.busy, !this.paused);
@@ -309,6 +333,7 @@ export class Mixed implements PinchSink {
     return grip.reaches(s, rim) ? { what: 'rim' } : NONE;
   }
   private animal(at: At, was: Pick): Pick {
+    if (!this.host.open) return NONE;
     const id = this.host.stage.view.flock.pieceAt(at.x, at.y, was.what === 'animal' ? was.id : 0);
     return id ? { what: 'animal', id, at } : NONE;
   }
@@ -407,9 +432,8 @@ export class Mixed implements PinchSink {
     const sure = this.sure.id === id && this.time < this.sure.until;
     this.sure = { id: '', until: 0 };
     // 한창 하는 중이면 한 번 더 눌러야 (알까기와 같다)
-    if (!sure && host.count > 0) this.sure = { id, until: this.time + SURE };
-    else if (id === 'again') host.press(id);
-    else void this.session?.end().catch(() => {});
+    if (!sure && !host.card && (host.match || host.count > 0)) this.sure = { id, until: this.time + SURE };
+    else host.press(id);
   }
   /** 바꿔 봤다: 도움말은 이제 됐다 */
   learned(): void {

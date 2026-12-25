@@ -30,6 +30,8 @@ export class Hands {
 
   onPick: () => void = () => {};
   onGo: (id: number, held: Hands['held']) => void = () => {};
+  /** 낙엽을 덮어 못 옮기는 동물이다 (겨루기) */
+  onStuck: (id: number) => void = () => {};
 
   reset(): void {
     this.wishes = [];
@@ -72,6 +74,7 @@ export class Hands {
     }
     const at = b.cells.findIndex((q) => q?.id === p.id);
     if (at < 0) return;
+    if (b.cells[at]!.leaf) return this.onStuck(p.id);
     const from = this.chosen ? b.cells.findIndex((q) => q?.id === this.chosen) : -1;
     if (from >= 0 && beside(from, at)) {
       this.want({ id: this.chosen, dx: 0, dy: 0, to: p.id });
@@ -109,8 +112,12 @@ export class Hands {
         if (!w.to && !w.dx && !w.dy) done = tap(b, at);
         else {
           const to = w.to ? b.cells.findIndex((q) => q?.id === w.to) : inside(xOf(at) + w.dx, yOf(at) + w.dy) ? at + w.dx + w.dy * W : -1;
+          const under = p?.leaf ? p : b.cells[to]?.leaf ? b.cells[to]! : null;
           if (to < 0 || !beside(at, to)) done = true;
-          else if (ready(p) && ready(b.cells[to])) {
+          else if (under) {
+            this.onStuck(under.id);
+            done = true;
+          } else if (ready(p) && ready(b.cells[to])) {
             const held = this.held;
             this.held = null;
             done = swap(b, at, to);

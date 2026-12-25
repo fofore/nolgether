@@ -2,10 +2,14 @@
 import * as THREE from 'three';
 import { BOARD, clamp } from '../dragon/numbers.ts';
 import type { Board, Ev } from '../sim/board.js';
+import { TICKS } from '../numbers.js';
+import { worth } from '../sim/power.js';
 import { N, far2, xOf, yOf } from '../sim/kinds.js';
 import { Flock } from './flock.ts';
 import { Fx, TINT } from './fx.ts';
 import { Ground, spotX, spotZ } from './ground.ts';
+import { Leaves } from './leaf.ts';
+import { Rope } from './rope.ts';
 import { DragonScene } from './scenes/dragon.ts';
 import { FoxScene } from './scenes/fox.ts';
 import { PhoenixScene } from './scenes/phoenix.ts';
@@ -20,7 +24,10 @@ export class View implements World {
   readonly fx = new Fx();
   readonly ground = new Ground(this.fx.shared);
   readonly zoo = new Zoo(this.fx.shared);
-  readonly flock = new Flock(this.fx, this.ground, this.zoo);
+  /** 겨루기에서만 보인다 */
+  readonly leaves = new Leaves(this.fx.shared);
+  readonly rope = new Rope(this.fx.shared);
+  readonly flock = new Flock(this.fx, this.ground, this.zoo, this.leaves, this.rope);
   cue: Cue = () => {};
   /** 진동 */
   buzz: (name: 'born' | 'tiger' | 'dragon' | 'phoenix' | 'fox' | 'pair') => void = () => {};
@@ -28,7 +35,7 @@ export class View implements World {
   private lands = 0;
 
   constructor() {
-    this.group.add(this.ground.group, this.flock.animals.group, this.zoo.group, this.fx.group);
+    this.group.add(this.ground.group, this.flock.animals.group, this.zoo.group, this.leaves.mesh, this.rope.mesh, this.fx.group);
   }
   reset(): void {
     for (const s of this.scenes) s.end();
@@ -36,9 +43,10 @@ export class View implements World {
     this.flock.reset();
     this.fx.reset();
     this.ground.reset();
+    this.leaves.reset();
   }
   get busy(): boolean {
-    return this.scenes.length > 0 || this.flock.busy || this.fx.busy;
+    return this.scenes.length > 0 || this.flock.busy || this.fx.busy || this.leaves.busy || this.rope.busy;
   }
   /** 지금 나와 있는 장면의 수 */
   get acts(): number {
@@ -93,7 +101,44 @@ export class View implements World {
       flock.land(e.id, e.v);
       if (this.lands++ < 2) this.cue('land', spotX(xOf(e.at)), clamp(e.v / 84));
     } else if (e.e === 'shuffle') this.cue('shuffle', 0);
-    else if (e.e === 'fire') this.fire(b, e);
+    else if (e.e === 'fire') {
+      this.fire(b, e);
+      if (this.rope.mesh.visible && !b.over) this.leaves.throw(spotX(xOf(e.at)), spotZ(yOf(e.at)), worth(e).leaves);
+    } else if (e.e !== 'still') this.leaf(e);
+  }
+  /** 낙엽 (겨루기) */
+  private leaf(e: Extract<Ev, { e: 'waft' | 'leaf' | 'stray' | 'bare' }>): void {
+    const { leaves, flock } = this;
+    if (e.e === 'waft') {
+      leaves.send(e.id, e.t / TICKS);
+      this.cue('leafIn', spotX(xOf(e.at)));
+    } else if (e.e === 'stray') leaves.stray(e.id);
+    else if (e.e === 'leaf') {
+      leaves.land(e.id);
+      flock.tuck(e.id);
+      this.cue('leafLand', spotX(xOf(e.at)));
+    } else {
+      const l = flock.find(e.id);
+      if (l) leaves.off(l.c.x, l.c.y, l.c.z, l.c.kind);
+      flock.shed(e.id);
+      this.cue('leafOff', spotX(xOf(e.at)));
+    }
+  }
+  /** 겨루기가 끝났다: 매듭에서 물결이 퍼지고 모두 뛴다. glad = 이겼거나 비겼다 (낙엽 대신 깃털이 날린다) */
+  cheer(glad: boolean, first: boolean): void {
+    const { fx, flock, rope } = this;
+    rope.knot(at);
+    flock.ripple(at.x, at.z, 0.75, 0.8, glad ? 0.5 : 0.34);
+    const { rnd } = fx;
+    if (first) {
+      fx.spray(at, 40, TINT.chick, 0.3, 0.7, 0.9, 0.0013, TINT.rabbit);
+      fx.ring(at.x, at.z, glad ? TINT.chick : TINT.mint, 1.6, 0.7, 0.8, 0.02, 0, 0.02);
+    }
+    for (let i = glad ? 14 : 8; i > 0; i--) {
+      const hue = glad ? [TINT.chick, TINT.rabbit, TINT.mint, TINT.penguin][i % 4]! : [TINT.chick, TINT.phoenix][i % 2]!;
+      from.set((rnd() - 0.5) * 0.36, BOARD.top + 0.12 + rnd() * 0.12, (rnd() - 0.5) * 0.42);
+      (glad ? fx.feathers : fx.leaves).throw(from, way.set((rnd() - 0.5) * 0.5, 0.3 * rnd(), (rnd() - 0.5) * 0.4), glad ? 0.016 : 0.022, 1.7 + rnd(), hue, rnd);
+    }
   }
   private fire(b: Board, e: Fire): void {
     this.flock.forget(e.id);
@@ -145,6 +190,7 @@ export class View implements World {
       const p = b.cells[c];
       const l = p && shown.find((q) => q.id === p.id);
       if (!p || !l) bad.push(`${c} 없음`);
+      else if (!!l.leaf !== !!p.leaf) bad.push(`${c} 낙엽 ${l.leaf} != ${p.leaf}`);
       else if (l.k !== p.k || Math.abs(l.x - xOf(c)) + Math.abs(l.y - yOf(c)) > 0.01) bad.push(`${c} ${l.k} ${l.x},${l.y} != ${p.k}`);
     }
     if (shown.length !== N) bad.push(`모두 ${shown.length}`);
@@ -152,3 +198,5 @@ export class View implements World {
   }
 }
 const at = new THREE.Vector3();
+const from = new THREE.Vector3();
+const way = new THREE.Vector3();

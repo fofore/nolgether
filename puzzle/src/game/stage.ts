@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { makeRoom } from '../dragon/light.ts';
 import { BOARD, CELL, COLS, HALF_D, HALF_W, ROWS } from '../dragon/numbers.ts';
 import { TableShade } from '../dragon/table-shade.ts';
-import { layout, type Layout, type Shape } from '../layout.ts';
+import { layout, layoutDuel, type Layout, type Shape } from '../layout.ts';
+import { LONG, ROOM } from './rope.ts';
 import type { View } from './view.ts';
 
 /** 내려다보는 각도와 거리. 거리가 멀어 앞줄과 뒷줄의 크기가 거의 같다 */
@@ -63,7 +64,10 @@ export class Stage {
     // 판의 테두리와 맨 뒷줄 동물의 머리가 화면에 어떻게 보이나
     const [x, z] = [HALF_W + BOARD.rim, HALF_D + BOARD.rim];
     const pts = [[-x, 0, z], [x, 0, z], [-x, BOARD.top, z], [x, BOARD.top, z], [-x, BOARD.top, -z], [x, BOARD.top, -z], [0, BOARD.top + 0.04, -HALF_D - 0.01]].map((p) => this.flat(new THREE.Vector3(...(p as [number, number, number]))));
-    this.shape = { left: Math.min(...pts.map((p) => p[0])), right: Math.max(...pts.map((p) => p[0])), top: Math.min(...pts.map((p) => p[1])), bottom: Math.max(...pts.map((p) => p[1])) };
+    this.shape = { left: Math.min(...pts.map((p) => p[0])), right: Math.max(...pts.map((p) => p[0])), top: Math.min(...pts.map((p) => p[1])), bottom: Math.max(...pts.map((p) => p[1])), back: 0, side: 0 };
+    // 밧줄: 판 뒤에 가로로, 또는 판 왼쪽에 세로로
+    this.shape.back = this.flat(new THREE.Vector3(0, ROOM.high, -z - ROOM.gap))[1];
+    this.shape.side = this.flat(new THREE.Vector3(-x - ROOM.gap - ROOM.over, BOARD.top, LONG / 2 + ROOM.over))[0];
   }
   private lights(): void {
     const key = new THREE.DirectionalLight(0xffeed8, 1.35);
@@ -80,8 +84,9 @@ export class Stage {
     return [p.x / deep, -(y * c - z * s) / deep];
   }
 
-  resize(w: number, h: number, safe: { top: number; bottom: number; left: number; right: number }): Layout {
-    const spot = (this.spot = layout(w, h, safe, this.shape));
+  /** duel = 겨루기: 밧줄과 상대의 작은 판까지 놓는다 */
+  resize(w: number, h: number, safe: { top: number; bottom: number; left: number; right: number }, duel = false): Layout {
+    const spot = (this.spot = (duel ? layoutDuel : layout)(w, h, safe, this.shape));
     if (this.renderer.xr.isPresenting) return spot;
     this.renderer.setPixelRatio(Math.min(SHARP[this.grade]!, devicePixelRatio || 1));
     this.renderer.setSize(w, h, false);
@@ -90,12 +95,24 @@ export class Stage {
     cam.fov = (2 * Math.atan(h / 2 / spot.f) * 180) / Math.PI;
     cam.setViewOffset(w, h, w / 2 - spot.cx, h / 2 - spot.cy, w, h);
     this.seat(0);
+    const { flock, rope } = this.view;
+    if (spot.duel) {
+      // 이긴 만큼의 빛은 내 그루터기로. 내 쪽은 왼쪽, 세로로 놓이면 가까운 쪽
+      const [x, z] = [HALF_W + BOARD.rim + ROOM.gap, HALF_D + BOARD.rim + ROOM.gap];
+      if (spot.duel.tall) rope.place(0, -z, 0);
+      else rope.place(-x, 0, Math.PI / 2);
+      flock.home.copy(rope.ends[0]).y += 0.03;
+      return spot;
+    }
     // 센 동물의 빛이 날아가는 곳: 숫자가 적힌 자리
-    this.aim(spot.info.x + 84, spot.info.y + (spot.wide ? 34 : 38), w, h);
-    const { origin, direction } = this.ray.ray;
-    const k = (BOARD.top + 0.05 - origin.y) / direction.y;
-    this.view.flock.home.copy(origin).addScaledVector(direction, k);
+    this.over(spot.info.x + 84, spot.info.y + (spot.wide ? 34 : 38), flock.home);
     return spot;
+  }
+  /** 화면의 점 → 판 위로 살짝 뜬 점 (판 기준) */
+  over(x: number, y: number, out: THREE.Vector3): THREE.Vector3 {
+    this.aim(x, y);
+    const { origin, direction } = this.ray.ray;
+    return out.copy(origin).addScaledVector(direction, (BOARD.top + 0.05 - origin.y) / direction.y);
   }
   private aim(x: number, y: number, w = innerWidth, h = innerHeight): void {
     this.camera.updateMatrixWorld();
@@ -175,9 +192,11 @@ export class Stage {
       o.visible = true;
       hidden.push(o);
     });
-    await this.renderer.compileAsync(this.scene, this.camera);
+    const done = this.renderer.compileAsync(this.scene, this.camera);
+    // 무엇을 만들지는 벌써 정해졌다: 기다리는 동안 놀이가 바꾼 것을 덮어쓰지 않게 바로 되돌린다
     for (const o of hidden) o.visible = false;
     for (const [o, home] of homes) home ? home.add(o) : spare.remove(o);
     this.root.remove(spare);
+    await done;
   }
 }

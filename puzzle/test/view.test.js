@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { test } from 'node:test';
 import { SPECIALS, isSpecial } from '../src/sim/kinds.js';
-import { createBoard, moves, place, swap, tap, tick } from '../src/sim/board.js';
+import { blow, createBoard, finish, moves, place, swap, tap, tick } from '../src/sim/board.js';
 
 // 모양과 그림 파일은 화면에서만 받는다
 registerHooks({ load: (url, ctx, next) => (/\.(glb|bin|webp)(\?|$)/.test(url) ? { format: 'module', source: 'export default ""', shortCircuit: true } : next(url, ctx)) });
@@ -87,4 +87,35 @@ test('한창일 때 처음부터를 눌러도 앞 판의 것이 남지 않는다
     swap(b, 31, 32);
     for (let k = Math.floor(rnd() * 90); k > 0; k--) step(view, b);
   }
+});
+
+test('상대의 낙엽이 쏟아져도 보이는 판이 규칙의 판과 같다', () => {
+  const rnd = dice(29);
+  const view = new View();
+  view.rope.mesh.visible = true;
+  const b = createBoard(8, true);
+  settle(view, b);
+  let sent = 0;
+  let most = 0;
+  for (let turn = 0; turn < 700; turn++) {
+    if (rnd() < 0.35) blow(b, (sent += 1 + Math.floor(rnd() * 7)));
+    const { swaps, taps } = moves(b);
+    const r = rnd();
+    if (taps.length && r < 0.3) tap(b, taps[Math.floor(rnd() * taps.length)] ?? 0);
+    else if (swaps.length) {
+      const [from, to] = swaps[Math.floor(rnd() * swaps.length)] ?? [0, 1];
+      swap(b, from, to);
+    }
+    for (let i = Math.floor(rnd() * 50); i > 0; i--) step(view, b);
+    most = Math.max(most, b.cells.filter((p) => p?.leaf).length);
+    // 멈춘 순간마다 덮인 동물까지 같다
+    if (b.still && !view.acts && !view.flock.souls.length) assert.deepEqual(view.differs(b), []);
+    if (rnd() < 0.15) settle(view, b);
+  }
+  assert.ok(most >= 8, `낙엽이 많이 쌓인 적이 있다 (${most})`);
+  // 끝나면 모두 날아가고, 그 뒤로는 판이 그대로다
+  finish(b);
+  settle(view, b);
+  assert.ok(b.cells.every((p) => p && !p.leaf));
+  assert.ok(view.flock.shown().every((s) => !s.leaf));
 });

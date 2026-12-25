@@ -2,12 +2,12 @@
 import { Synth, note } from '../dragon/synth.ts';
 
 /** 같은 소리가 한꺼번에 겹치지 않게 두는 틈 (초) */
-const GAP: Record<string, number> = { chime: 0.035, land: 0.05, foxTouch: 0.03, turn: 0.05, match: 0.05, swap: 0.03, tigerLand: 0.06, tigerUp: 0.12, tigerRoar: 0.16, tigerJump: 0.05, dragonUp: 0.1, dragonBurst: 0.1, dragonSweep: 0.12, dragonRoar: 0.18, phoenixUp: 0.1, phoenixBurst: 0.1 };
+const GAP: Record<string, number> = { chime: 0.035, land: 0.05, foxTouch: 0.03, turn: 0.05, match: 0.05, swap: 0.03, tigerLand: 0.06, tigerUp: 0.12, tigerRoar: 0.16, tigerJump: 0.05, dragonUp: 0.1, dragonBurst: 0.1, dragonSweep: 0.12, dragonRoar: 0.18, phoenixUp: 0.1, phoenixBurst: 0.1, leafIn: 0.09, leafLand: 0.05, leafOff: 0.05, stuck: 0.15, tug: 0.25 };
 /** 한꺼번에 울리는 음과 바람은 여기까지. 넘으면 작은 소리부터 쉰다 */
 const MOST = 64; // 임시값
-const SMALL = new Set(['land', 'chime', 'foxTouch', 'turn', 'pick']);
+const SMALL = new Set(['land', 'chime', 'foxTouch', 'turn', 'pick', 'leafLand', 'leafOff', 'tug']);
 
-type Name = 'pick' | 'swap' | 'back' | 'match' | 'merge' | 'born' | 'chime' | 'turn' | 'land' | 'shuffle' | 'dragonUp' | 'dragonBurst' | 'dragonSweep' | 'dragonRoar' | 'tigerUp' | 'tigerJump' | 'tigerLand' | 'tigerRoar' | 'phoenixUp' | 'phoenixBurst' | 'foxUp' | 'foxLights' | 'foxTouch' | 'foxAway' | 'foxWave';
+type Name = 'pick' | 'swap' | 'back' | 'match' | 'merge' | 'born' | 'chime' | 'turn' | 'land' | 'shuffle' | 'dragonUp' | 'dragonBurst' | 'dragonSweep' | 'dragonRoar' | 'tigerUp' | 'tigerJump' | 'tigerLand' | 'tigerRoar' | 'phoenixUp' | 'phoenixBurst' | 'foxUp' | 'foxLights' | 'foxTouch' | 'foxAway' | 'foxWave' | 'leafIn' | 'leafLand' | 'leafOff' | 'stuck' | 'tug' | 'count' | 'go' | 'win' | 'lose';
 
 export class Sounds extends Synth {
   private readonly last = new Map<string, number>();
@@ -74,6 +74,44 @@ export class Sounds extends Synth {
   protected shuffle(c: AudioContext): void {
     for (let i = 0; i < 6; i++) this.air(c, 'bandpass', 1.3, [900 + i * 220, 2400], 0.09, 0.14, { wait: i * 0.06, x: (i % 3) * 0.08 - 0.08 });
     [0, 2, 4, 5].forEach((d, i) => this.tone(c, 'sine', note(d, 392), note(d, 392), 0.3, 0.09, { wait: 0.05 + i * 0.07, far: 0.5 }));
+  }
+
+  // ── 겨루기: 낙엽이 바람에 실려 오고, 내려앉고, 털려 나간다
+  protected leafIn(c: AudioContext, x: number): void {
+    this.air(c, 'bandpass', 0.9, [500, 1500, 700], 0.75, 0.2, { rise: 0.35, x, far: 0.3 });
+  }
+  protected leafLand(c: AudioContext, x: number): void {
+    this.air(c, 'bandpass', 1.6, [1900, 700], 0.12, 0.2, { x });
+    this.tone(c, 'sine', 240, 150, 0.12, 0.12, { x });
+  }
+  protected leafOff(c: AudioContext, x: number): void {
+    this.air(c, 'bandpass', 1.2, [1200, 3400], 0.24, 0.17, { rise: 0.06, x, far: 0.3 });
+    this.tone(c, 'sine', 620, 930, 0.12, 0.08, { x, wait: 0.03 });
+  }
+  /** 낙엽을 덮어 못 옮긴다: 부스럭 */
+  protected stuck(c: AudioContext, x: number): void {
+    for (const wait of [0, 0.08]) this.air(c, 'bandpass', 2, [1500, 900], 0.07, 0.26, { x, wait });
+    this.tone(c, 'sine', 230, 190, 0.12, 0.16, { x });
+  }
+  /** 밧줄이 팽팽해진다 */
+  protected tug(c: AudioContext, x: number, k: number): void {
+    this.tone(c, 'triangle', 120, 170 + 60 * k, 0.16, 0.1 + 0.08 * k, { x, rise: 0.05 });
+    this.air(c, 'bandpass', 3, [380, 620], 0.14, 0.12 + 0.1 * k, { x, rise: 0.04 });
+  }
+  protected count(c: AudioContext): void {
+    this.tone(c, 'triangle', 523, 523, 0.2, 0.26);
+    this.tone(c, 'sine', 1046, 1046, 0.16, 0.1);
+  }
+  protected go(c: AudioContext): void {
+    for (const f of [784, 1046, 1568]) this.tone(c, 'triangle', f, f, 0.5, 0.15, { far: 0.4 });
+  }
+  protected win(c: AudioContext): void {
+    [0, 2, 4, 7, 9, 12].forEach((d, i) => this.tone(c, 'triangle', note(d), note(d), 0.6, 0.17, { wait: i * 0.085, x: (i % 3) * 0.1 - 0.1, far: 0.7 }));
+    for (const d of [0, 4, 7]) this.tone(c, 'sine', note(d + 5), note(d + 5), 1.2, 0.08, { wait: 0.56, far: 0.9 });
+  }
+  /** 졌어도 다정하게: 내려왔다가 다시 오른다 */
+  protected lose(c: AudioContext): void {
+    [5, 4, 2, 4, 5].forEach((d, i) => this.tone(c, 'triangle', note(d, 392), note(d, 392), 0.5, 0.15, { wait: i * 0.13, far: 0.6 }));
   }
 
   // ── 용: 땅이 웅 하고 울리며 솟아, 바람을 끌고 줄을 훑고, 기쁘게 으르렁

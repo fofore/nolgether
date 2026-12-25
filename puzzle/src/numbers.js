@@ -60,6 +60,44 @@ export const PACE = {
   foxPairLinger: 18, // 임시값 (제안)
 };
 
+/** 겨루기: 밧줄을 당기는 힘. 끝까지 당기는 힘(limit)은 서버와 함께 읽는 ../../shared/room/rules.js에 있다. tools/tune.mjs로 재어 맞춘다 */
+export const PULL = {
+  /** 맞춘 동물 하나 */
+  animal: 2, // 임시값
+  /** 신비한 동물을 만들면 더 */
+  makes: { tiger: 1, dragon: 2, phoenix: 3, fox: 5 }, // 임시값
+  /** 연쇄가 하나 이어질 때마다 더, 많아야 몇 번까지 */
+  chain: 1, // 임시값
+  chainMost: 6, // 임시값
+  /** 신비한 동물이 데려간 동물 하나 */
+  hit: 1, // 임시값
+  /** 신비한 동물이 나올 때 */
+  fire: { tiger: 2, dragon: 3, phoenix: 4, fox: 6 }, // 임시값
+};
+
+/** 겨루기: 낙엽 (박) */
+export const LEAF = {
+  /** 신비한 동물이 나올 때 보내는 장수, 둘을 합치면 더 */
+  from: { tiger: 1, dragon: 2, phoenix: 3, fox: 4 }, // 임시값
+  pair: 2, // 임시값
+  /** 한 판에 덮일 수 있는 동물, 기다릴 수 있는 낙엽 (넘치면 흩어진다) */
+  most: 14, // 임시값
+  wait: 8, // 임시값
+  /** 날아오는 시간, 다음 것까지의 사이, 덮고 있는 시간 */
+  fly: 54, // 임시값
+  gap: 7, // 임시값
+  stay: 720, // 임시값
+};
+
+/**
+ * 컴퓨터의 솜씨 (박). first = 처음 두기까지, pace + 0~spread = 다음에 두기까지, look = 살펴보는 곳의 수(그 가운데 가장 나은 것을 둔다), slip = 헛손질 (백에 몇 번)
+ */
+export const LEVELS = {
+  easy: { name: '쉬움', first: 150, pace: 190, spread: 140, look: 2, slip: 10 }, // 임시값
+  normal: { name: '보통', first: 110, pace: 132, spread: 104, look: 3, slip: 5 }, // 임시값
+  hard: { name: '어려움', first: 60, pace: 91, spread: 67, look: 12, slip: 1 }, // 임시값
+};
+
 export const FEEL = {
   /** 손가락이 칸의 이만큼 움직이면 바꾸기 */
   swipe: 0.32, // 임시값

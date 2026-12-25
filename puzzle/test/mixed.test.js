@@ -7,6 +7,9 @@ const { Vector3 } = await import('three');
 const { Table, board } = await import('../../shared/table/index.ts');
 const { BOARD, CELL, COLS, HALF_D, HALF_W, ROWS } = await import('../src/dragon/numbers.ts');
 const { Drag, REACH, pointed, under } = await import('../src/game/xr/aim.ts');
+const { Hands } = await import('../src/hands.ts');
+const { createBoard } = await import('../src/sim/board.js');
+const { W } = await import('../src/sim/kinds.js');
 
 const SHAPE = board(2 * (HALF_W + BOARD.rim), 2 * (HALF_D + BOARD.rim), BOARD.top);
 const EYE = new Vector3(0, 1.15, 0);
@@ -75,4 +78,53 @@ test('꼬집은 손가락이 오므라드는 동안 흐른 만큼은 밀지 않�
   const b = hand(spot(t, 3.4, 3));
   drag.settle(b);
   assert.deepEqual(drag.at(b), [from.x, from.y]);
+});
+
+test('낙엽을 덮은 동물은 짚이지만 밀리지 않고, 알려 준다. 곁의 동물은 덮인 쪽으로만 못 간다', () => {
+  for (const pose of TABLES) {
+    const t = table(...pose);
+    // (3, 3)이 덮였다. 네 이웃에서 그쪽으로, 그리고 그 자리에서 네 쪽으로
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      // 덮인 것을, 덮인 쪽으로, 덮인 것의 반대쪽으로
+      for (const [x, y, free] of /** @type {const} */ ([[3, 3, false], [3 - dx, 3 - dy, false], [3 + dx, 3 + dy, true]])) {
+        const b = createBoard(5);
+        const covered = b.cells[3 * W + 3];
+        assert.ok(covered);
+        covered.leaf = 700;
+        const hands = new Hands();
+        /** @type {number[]} */
+        const stuck = [];
+        /** @type {number[]} */
+        const gone = [];
+        hands.onStuck = (id) => stuck.push(id);
+        hands.onGo = (id) => gone.push(id);
+        const from = under(t, hand(spot(t, x, y)));
+        assert.ok(from);
+        const c = Math.round(from.y) * W + Math.round(from.x);
+        assert.equal(c, y * W + x, '덮여 있어도 그 칸이 짚인다');
+        const to = under(t, hand(spot(t, x + dx * 0.8, y + dy * 0.8)));
+        assert.ok(to);
+        hands.down(100, b.cells[c]?.id ?? 0, from.x, from.y);
+        hands.move(100, to.x, to.y);
+        hands.up(b, 100);
+        const before = JSON.stringify(b.cells);
+        hands.tick(b, 1 / 60);
+        assert.deepEqual(stuck, free ? [] : [covered.id], `${pose} ${x},${y} → ${dx},${dy}`);
+        assert.equal(JSON.stringify(b.cells) === before, !free, '덮인 것이 끼면 아무것도 안 움직인다');
+        assert.equal(gone.length, free ? 1 : 0);
+        assert.equal(hands.held, null);
+      }
+    }
+    // 톡 눌러도 고르지 않는다
+    const b = createBoard(5);
+    const p = b.cells[24];
+    assert.ok(p);
+    p.leaf = 700;
+    const hands = new Hands();
+    let n = 0;
+    hands.onStuck = () => n++;
+    hands.down(100, p.id, 3, 3);
+    hands.up(b, 100);
+    assert.deepEqual([hands.chosen, n], [0, 1]);
+  }
 });

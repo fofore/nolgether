@@ -141,6 +141,9 @@ export interface Critter {
   /** 눈 감음 0~1, 눈길 -1~1 (게임) */
   blink?: number;
   look?: number;
+  /** 낙엽을 덮은 정도 0~1과, 그 낙엽이 들썩이는 각도 (겨루기) */
+  leaf?: number;
+  rustle?: number;
 }
 
 export interface Herd {
@@ -170,6 +173,8 @@ export class AnimalsView {
   private readonly axis = new THREE.Vector3();
   readonly triangles: number[] = [];
   readonly herd: Herd;
+  /** 낙엽을 덮은 동물의 몸이 놓인 자리를 알린다 (겨루기) */
+  wear: ((c: Critter, body: THREE.Matrix4) => void) | null = null;
 
   constructor(shared: Shared, herd: Herd = { most: 26, lean: -0.62, size: 0.95 }) {
     this.herd = herd;
@@ -277,6 +282,7 @@ export class AnimalsView {
       o.updateMatrix();
       set.mesh.setMatrixAt(i, o.matrix);
       set.state.setXYZW(i, c.joy, c.glow, c.blink ?? 0, c.look ?? 0);
+      if (c.leaf) this.wear?.(c, o.matrix);
       const high = Math.max(0, c.y - BOARD.top);
       const w = CELL * (1.02 + high * 4) * (1 - c.glow);
       o.rotation.set(0, 0, 0);
