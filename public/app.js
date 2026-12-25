@@ -746,6 +746,8 @@
 
   const deviceText = g => g.devices.map(d => (d === 'VR' ? '<b>VR</b>' : d)).join(' · ');
   const wordmark = tag => `<${tag} class="hm-logo">놀게더</${tag}>`;
+  // 나가는 단추는 어느 화면에서나 오른쪽 위 (대기실, 게임, 알까기도 같다).
+  const topWithExit = attrs => `<header class="hm-top">${wordmark('div')}<button type="button" class="hm-exit" ${attrs}>나가기</button></header>`;
   // 게임을 여는 단추: 알까기는 링크, 나머지는 그 게임이 골라진 방 만들기.
   const gameOpen = (g, cls, inner) => (g.href
     ? `<a class="${cls}" href="${g.href}">${inner}</a>`
@@ -775,7 +777,6 @@
         </div>
         <section class="hm-panel" id="hm-panel" role="tabpanel" aria-labelledby="tab-${ui.homeTab}">${homePanel()}</section>
         ${ui.error ? `<p class="hm-error">${esc(ui.error)}</p>` : ''}
-        ${bizFooter()}
       </main>`;
   }
 
@@ -937,9 +938,8 @@
     const g = info && homeGame(info.key);
     return `
       <main class="hm">
-        <header class="hm-top">${wordmark('div')}</header>
         <div class="hm-narrow">
-          <button class="hm-back" type="button" data-act="home-mode" data-mode="">${ARROW('M15 5l-7 7 7 7')}뒤로</button>
+          ${topWithExit('data-act="home-mode" data-mode=""')}
           <form class="hm-form" data-act="create">
             ${g ? `
             <div class="pic">${cover(g.key, '(min-width: 480px) 440px, 100vw')}</div>
@@ -955,20 +955,7 @@
           </form>
           ${ui.error ? `<p class="hm-error">${esc(ui.error)}</p>` : ''}
         </div>
-        ${bizFooter()}
       </main>`;
-  }
-
-  // 사업자 정보 (첫 화면 맨 아래). 주민등록번호는 공개하지 않는다.
-  function bizFooter() {
-    return `
-      <footer class="biz">
-        <div>Mad for service · Representative: Jong Suk Lee</div>
-        <div>Business Registration No. 384-19-01495</div>
-        <div>301-401, 22 Metapolis-ro, Dongtan-gu, Hwaseong-si, Gyeonggi-do, Republic of Korea</div>
-        <div>Tel. <a href="tel:+821083494947">+82-10-8349-4947</a></div>
-        <div>Email. <a href="mailto:fofore1@gmail.com">fofore1@gmail.com</a></div>
-      </footer>`;
   }
 
   // 초대 링크(/r/코드)로 들어왔지만 아직 방에 없는 사람이 보는 화면.
@@ -977,8 +964,8 @@
     const info = ui.roomInfo;
     const shell = inner => `
       <main class="hm">
-        <header class="hm-top">${wordmark('div')}</header>
         <div class="hm-narrow">
+          ${topWithExit('data-act="go-home"')}
           ${inner}
           ${ui.error ? `<p class="hm-error">${esc(ui.error)}</p>` : ''}
         </div>
@@ -1012,8 +999,7 @@
             <label for="name">내 닉네임</label>
             <input class="hm-input" id="name" maxlength="10" placeholder="다른 사람에게 보일 이름" autocomplete="off" enterkeyhint="go">
             <button class="hm-btn accent" type="submit">들어가기</button>
-          </form>
-          <button type="button" class="hm-back center" data-act="go-home">처음 화면으로</button>`);
+          </form>`);
   }
 
   function playersBlock(allowKick) {

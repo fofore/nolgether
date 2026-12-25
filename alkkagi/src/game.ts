@@ -353,7 +353,7 @@ export class Game implements ScreenSink, FlowSink {
     const left = [f.left[f.me]!, f.left[1 - f.me]!] as const;
     const names = ['나', o ? o.friendName : '컴퓨터'] as const;
     let card: Card | null = null;
-    if (o?.ended) card = { title: END[o.ended][0], line: END[o.ended][1], glad: false, yes: null, no: '처음으로' };
+    if (o?.ended) card = { title: END[o.ended][0], line: END[o.ended][1], glad: false, yes: null, no: '나가기' };
     else if (over) {
       const [me, friend] = o?.room ? [o.room.again[f.me], o.room.again[1 - f.me]] : [false, false];
       card = {
@@ -361,9 +361,9 @@ export class Game implements ScreenSink, FlowSink {
         line: away ? '친구가 잠시 나갔어요' : friend ? '친구가 한 판 더 하재요' : `${names[0]} ${left[0]} : ${left[1]} ${names[1]}`,
         glad: w === f.me || w === 'draw',
         yes: me ? { id: '', label: '친구를 기다리는 중' } : { id: 'again', label: '다시 하기' },
-        no: '끝내기',
+        no: '나가기',
       };
-    } else if (this.late) card = { title: '친구가 안 와요', line: '더 기다릴까요?', glad: false, yes: { id: 'stay', label: '더 기다리기' }, no: '끝내기' };
+    } else if (this.late) card = { title: '친구가 안 와요', line: '더 기다릴까요?', glad: false, yes: { id: 'stay', label: '더 기다리기' }, no: '나가기' };
     const help = this.taught ? '' : HOW[this.using];
     this.text = {
       turn: o?.lost ? '연결 중' : wait ? '기다리는 중' : mine ? '내 차례' : o ? '친구 차례' : f.phase === 'think' ? '생각 중' : '컴퓨터 차례',
@@ -377,7 +377,7 @@ export class Game implements ScreenSink, FlowSink {
       duo: !!o,
       level: `난이도 ${LEVELS[this.level].name}`,
       again: id === 'again' ? '정말 다시?' : '처음부터',
-      quit: id === 'quit' ? '정말 끝?' : '끝내기',
+      quit: id === 'quit' ? '나갈까요?' : '나가기',
       tip: o?.lost ? '연결이 끊겨 다시 잇는 중이에요' : wait ? '친구가 오면 바로 시작해요' : away ? '친구가 잠시 나갔어요' : help,
     };
     this.onText(this.text);

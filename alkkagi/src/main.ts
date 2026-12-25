@@ -148,7 +148,6 @@ function paintRoom(): void {
   flat.hidden = over;
   flat.textContent = !playing ? '판 먼저 보기' : started ? '여기서 이어 하기' : '여기서 하기';
   flat.classList.toggle('primary', playing && !xrOk);
-  $('exit').textContent = over ? '처음으로' : '나가기';
   if (over) $('trip').textContent = '';
 }
 
@@ -261,7 +260,7 @@ function paint(s: SignText): void {
   label($('redo'), s.again, '처음부터');
   $('redo').hidden = s.duo;
   $('invite').hidden = s.code === '';
-  label($('out'), s.quit, '끝내기');
+  label($('out'), s.quit, '나가기');
   $('tip').textContent = s.tip;
   const { card } = s;
   result.hidden = !card;

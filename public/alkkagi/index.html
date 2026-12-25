@@ -8,19 +8,21 @@
     <!--META-->
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%237FDDB6'/%3E%3Ccircle cx='24' cy='38' r='15' fill='%2320212a'/%3E%3Ccircle cx='43' cy='24' r='12' fill='%23fff'/%3E%3C/svg%3E" />
     <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+    <!-- 로고 세 글자만 -->
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&text=%EB%86%80%EA%B2%8C%EB%8D%94&display=swap" media="print" onload="this.media='all'" />
     <link id="font" rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'" />
-    <script type="module" crossorigin src="/alkkagi/assets/index-DMcdz9zr.js"></script>
-    <link rel="stylesheet" crossorigin href="/alkkagi/assets/index-94c2BcB2.css">
+    <script type="module" crossorigin src="/alkkagi/assets/index-DHDOybLo.js"></script>
+    <link rel="stylesheet" crossorigin href="/alkkagi/assets/index-IH19bSIi.css">
   </head>
   <body>
     <canvas id="view" hidden></canvas>
 
     <div id="hud" hidden>
       <div class="bar">
-        <button id="out" type="button" class="btn small">끝내기</button>
-        <span id="turn" class="turn"></span>
         <button id="redo" type="button" class="btn small">처음부터</button>
         <button id="invite" type="button" class="btn small" data-share hidden>초대하기</button>
+        <span id="turn" class="turn"></span>
+        <button id="out" type="button" class="btn small">나가기</button>
       </div>
       <p id="where" hidden>방 코드 <b></b></p>
       <div id="score" class="score">
@@ -37,11 +39,13 @@
         <p id="count"></p>
         <div id="skill" class="levels" data-levels></div>
         <button id="more" type="button" class="btn primary big">다시 하기</button>
-        <button id="leave" type="button" class="btn big plain">끝내기</button>
+        <button id="leave" type="button" class="btn big plain">나가기</button>
       </div>
     </div>
 
+    <!-- 나가기는 어느 화면에서나 오른쪽 위 (놀게더의 대기실, 게임과 같다) -->
     <main id="start">
+      <header class="top"><b class="logo">놀게더</b><a class="exit" href="/">나가기</a></header>
       <div class="brand cover">
         <!-- 표지 그림은 놀게더의 public/covers에 있다. 못 받으면 글만 남는다 -->
         <img  src="/covers/alkkagi.webp" alt="" onerror="this.parentNode.classList.remove('cover');this.remove()" />
@@ -66,13 +70,12 @@
         <p id="trouble" class="say" role="alert"></p>
       </section>
       <p class="how">내 돌을 뒤로 당겼다 놓으면 튕겨요</p>
-      <a class="home" href="/#online">← 놀게더 홈으로</a>
       <a href="/alkkagi/credits.html">저작권 표시</a>
     </main>
 
     <!-- 초대 링크로 들어온 화면 -->
     <main id="join" class="side" hidden>
-      <div class="brand small"><h1>알까기</h1></div>
+      <header class="top"><b class="logo">놀게더</b><button id="back" type="button" class="exit">나가기</button></header>
       <form class="card">
         <p id="host" class="big" role="status"></p>
         <p id="hint" class="line"></p>
@@ -81,13 +84,12 @@
           <button id="come" type="submit" class="btn primary big">입장하기</button>
         </div>
         <p id="refused" class="say" role="alert"></p>
-        <button id="back" type="button" class="btn big plain">처음으로</button>
       </form>
     </main>
 
     <!-- 방: 친구를 기다리거나, 혼합현실에 들어가기 전 -->
     <main id="room" class="side" hidden>
-      <div class="brand small"><h1>알까기</h1></div>
+      <header class="top"><h1>대기실<small>알까기</small></h1><button id="exit" type="button" class="exit">나가기</button></header>
       <section class="card">
         <p id="state" class="big" role="status"></p>
         <p id="with" class="line"></p>
@@ -99,7 +101,6 @@
         <button id="into" type="button" class="btn big">혼합현실로 들어가기</button>
         <button id="flat" type="button" class="btn big">판 먼저 보기</button>
         <p id="trip" class="say" role="alert"></p>
-        <button id="exit" type="button" class="btn big plain">나가기</button>
       </section>
     </main>
   </body>
