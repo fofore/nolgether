@@ -96,7 +96,7 @@ function previewFor(reqPath, code) {
 }
 
 function metaTags(p) {
-  const image = `${PUBLIC_URL}/og-image.png`;
+  const image = `${PUBLIC_URL}/og-image.png?v=2`; // 그림을 바꾸면 v도 올린다: 메신저가 예전 그림을 기억한다
   return [
     ['property', 'og:type', 'website'],
     ['property', 'og:site_name', '놀게더'],

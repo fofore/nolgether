@@ -732,7 +732,9 @@
   ];
   const SLIDE_MS = 7000;
 
+  // 인원수는 홈페이지와 대기실이 같게: 실제로 시작할 수 있는 인원. 추천 인원은 다를 때만 '추천'을 붙여 따로 보여준다.
   const peopleText = g => (g.minPlayers === g.maxPlayers ? `${g.minPlayers}명` : g.maxPlayers ? `${g.minPlayers}~${g.maxPlayers}명` : `${g.minPlayers}명부터`);
+  const adviceText = g => (g.maxPlayers || g.recommended === `${g.minPlayers}명 이상` ? '' : `추천 ${g.recommended}`);
 
   // 홈페이지의 게임 모두. 알까기는 놀게더 방이 아니라 자기 화면(/alkkagi/)으로 간다.
   const ALKKAGI = { key: 'alkkagi', title: '알까기', line: '책상 위 돌 튕기기', devices: ['폰', 'PC', 'VR'], meta: ['1~2명', '컴퓨터와도'], href: '/alkkagi/' };
@@ -1033,7 +1035,7 @@
     const gameAbout = `
           <div class="picked-name">${esc(selected.title)}</div>
           <p class="hint">${esc(selected.tagline)}</p>
-          <div class="picked-meta">${esc(selected.recommended)} · 약 ${esc(selected.minutes)}</div>`;
+          <div class="picked-meta">${[peopleText(selected), adviceText(selected), `약 ${selected.minutes}`].filter(Boolean).map(esc).join(' · ')}</div>`;
 
     // 참가자: 방장이 고른 게임, 참가자, 기다리는 중. 게임 목록은 보여주지 않는다.
     if (!isHost()) {
@@ -1115,7 +1117,7 @@
             <button class="game-tile ${g.key === state.gameKey ? 'on' : ''}" data-act="select-game" data-game="${g.key}" aria-pressed="${g.key === state.gameKey}">
               ${smallCover(g.key)}
               <span class="name">${esc(g.title)}</span>
-              <span class="meta">${esc(g.recommended)}</span>
+              <span class="meta">${peopleText(g)}</span>
             </button>`).join('')}</div>
           <div class="picked">${gameAbout}</div>
           ${settingsBlock(state.gameKey, state.settings, true)}
