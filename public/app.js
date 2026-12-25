@@ -793,6 +793,8 @@
     ...(g.page ? { devices: ['폰', 'PC', 'VR'], meta: ['1~4명', '컴퓨터와도'] } : { devices: ['폰', 'PC'], meta: [peopleText(g), g.minutes] }),
   })).sort((a, b) => Boolean(b.page) - Boolean(a.page));
   HOME_GAMES.splice(1, 0, ...SOLO_GAMES);
+  // 게임은 아니고 구경만 하는 것. VR·MR 탭에만 있다.
+  const DRAGON = { key: 'dragon', title: '용 미리보기', line: '책상 위로 솟아오르는 용', page: '/puzzle/dragon.html', solo: true, devices: ['폰', 'PC', 'VR'], meta: ['구경만'] };
   const homeGame = key => HOME_GAMES.find(g => g.key === key);
   const gamesOf = (list, kind) => list.filter(g => g.kinds.includes(kind));
 
@@ -980,7 +982,9 @@
             </ul>
             ${gameOpen(g, 'hm-btn light', '게임하기', 'vr')}
           </div>
-        </article>`;
+        </article>
+        <h2 class="hm-h">미리보기</h2>
+        ${gameGrid([DRAGON])}`;
     }
     return lead + gameGrid(HOME_GAMES);
   }

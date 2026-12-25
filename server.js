@@ -173,14 +173,16 @@ app.get('/alkkagi/r/:code', (req, res) => {
 });
 // 혼자 하는 게임. 저마다 자기 폴더에서 따로 만들어 public/ 에 넣어 둔 화면을 내보낸다 (홈페이지 카드는 public/app.js의 SOLO_GAMES).
 const SOLO_PAGES = {
-  puzzle: { title: '숲속 대소동 - 놀게더', description: '숲속 동물을 셋씩 모으면 백호, 용, 불사조, 구미호가 나타나요. 폰·PC에서 설치 없이 바로.' },
+  'puzzle/': { title: '숲속 대소동 - 놀게더', description: '숲속 동물을 셋씩 모으면 백호, 용, 불사조, 구미호가 나타나요. 폰·PC에서 설치 없이 바로.' },
+  'puzzle/dragon.html': { title: '용 미리보기 - 놀게더', description: '책상 위로 솟아오르는 용. 폰·PC로 보고, Quest에서는 내 책상 위에서.' },
 };
 for (const [key, page] of Object.entries(SOLO_PAGES)) {
-  const template = fs.readFileSync(path.join(PUBLIC_DIR, key, 'index.html'), 'utf8');
-  app.get([`/${key}`, `/${key}/index.html`], (req, res) => {
-    if (req.path === `/${key}`) return res.redirect(302, `/${key}/`);
+  const folder = key.endsWith('/');
+  const template = fs.readFileSync(path.join(PUBLIC_DIR, folder ? `${key}index.html` : key), 'utf8');
+  app.get(folder ? [`/${key.slice(0, -1)}`, `/${key}index.html`] : `/${key}`, (req, res) => {
+    if (folder && !req.path.slice(1).startsWith(key)) return res.redirect(302, `/${key}`); // 끝의 / 가 없으면 화면 속 파일을 못 찾는다
     res.set('Cache-Control', 'no-cache');
-    res.type('html').send(template.replace('<!--META-->', () => metaTags({ ...page, url: `${PUBLIC_URL}/${key}/` })));
+    res.type('html').send(template.replace('<!--META-->', () => metaTags({ ...page, url: `${PUBLIC_URL}/${key}` })));
   });
 }
 app.use(express.static(PUBLIC_DIR, { index: false }));

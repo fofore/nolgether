@@ -58,6 +58,13 @@
 - `src/view/` 그리기. `gl.ts` 한 번에 그리는 WebGL, `board-view.ts` 판과 동물, `actors.ts` 특수 동물의 큰 동작, `bits.ts` 조각들
 - `src/hands.ts` 손놀림, `src/layout.ts` 자리, `src/audio/` 소리(파일 없음), `src/dev/` 시험판
 
+## 입체 용 견본
+- 특수 동물 "용"을 입체로 만들면 어떤지 보는 견본. 놀이는 없고 한 장면만 되풀이해 본다. 어디에서도 이어지지 않는다.
+- 만드는 중: http://localhost:5220/puzzle/dragon.html · 올린 뒤: /puzzle/dragon.html · 흉내 안경: 주소 끝에 `?emu`
+- `dragon.html`, `src/dragon/`. 게임(`index.html`)과 코드를 나눠 쓰지 않는다. three는 이 화면만 쓴다.
+- 순서와 빠르기는 `numbers.ts`의 `BEAT`, 나는 길은 `flight.ts`의 `ROUTE`와 `TIMES`, 몸은 `body.ts`, 빛은 `shine.ts`, 동물이 빛이 되는 때는 `SOUL`, 소리는 `sound.ts`.
+- `head.glb`는 받은 머리 모델(11.7MB)을 줄인 것(0.7MB): 삼각형은 그대로, 그림은 1024 webp, 꼭짓점은 meshopt로 눌러 담았다.
+
 ## 다음 단계 (아직 안 만듦)
 - 2단계: 그림을 진짜 그림으로
 - 3단계: 친구와 겨루기, 컴퓨터와 겨루기
