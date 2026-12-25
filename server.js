@@ -171,12 +171,18 @@ app.get('/alkkagi/r/:code', (req, res) => {
   }
   alkkagiPage(res, previewFor(`/r/${code}`, code));
 });
-// 숲속 대소동은 puzzle/ 폴더에서 따로 만들어 public/puzzle 에 넣어 둔다. 아직 홈페이지에는 안 보이고 주소로만 들어온다.
-app.get(['/puzzle', '/puzzle/index.html'], (req, res) => {
-  if (req.path === '/puzzle') return res.redirect(302, '/puzzle/');
-  res.set('Cache-Control', 'no-cache');
-  res.sendFile(path.join(PUBLIC_DIR, 'puzzle', 'index.html'));
-});
+// 혼자 하는 게임. 저마다 자기 폴더에서 따로 만들어 public/ 에 넣어 둔 화면을 내보낸다 (홈페이지 카드는 public/app.js의 SOLO_GAMES).
+const SOLO_PAGES = {
+  puzzle: { title: '숲속 대소동 - 놀게더', description: '숲속 동물을 셋씩 모으면 백호, 용, 불사조, 구미호가 나타나요. 폰·PC에서 설치 없이 바로.' },
+};
+for (const [key, page] of Object.entries(SOLO_PAGES)) {
+  const template = fs.readFileSync(path.join(PUBLIC_DIR, key, 'index.html'), 'utf8');
+  app.get([`/${key}`, `/${key}/index.html`], (req, res) => {
+    if (req.path === `/${key}`) return res.redirect(302, `/${key}/`);
+    res.set('Cache-Control', 'no-cache');
+    res.type('html').send(template.replace('<!--META-->', () => metaTags({ ...page, url: `${PUBLIC_URL}/${key}/` })));
+  });
+}
 app.use(express.static(PUBLIC_DIR, { index: false }));
 app.get('/qr/:code.svg', async (req, res) => {
   if (!/^\d{4}$/.test(req.params.code)) return res.sendStatus(404);
