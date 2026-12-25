@@ -785,7 +785,7 @@
   // 홈페이지의 게임 모두. 알까기는 혼자서도 할 수 있어서 방 만들기가 아니라 자기 시작 화면(info.page)으로 간다.
   // 방 없이 혼자 하는 게임. 방에서 하는 게임 목록(games/)에는 없고 홈페이지에만 있다.
   const SOLO_GAMES = [
-    { key: 'puzzle', title: '숲속 대소동', line: '셋씩 모아 특수 동물 부르기', page: '/puzzle/' },
+    { key: 'puzzle', title: '숲속 대소동', line: '셋씩 모아 특수 동물 부르기', page: '/puzzle/', devices: ['폰', 'PC', 'VR'] },
     { key: 'nap', title: '동물 낮잠', line: '같은 동물끼리 모아 재우기', page: '/nap/', devices: ['폰', 'PC', 'VR'] },
   ].map(g => ({ solo: true, kinds: ['online'], devices: ['폰', 'PC'], meta: ['1명', '혼자서'], ...g }));
   const HOME_GAMES = GAME_LIST.map(g => ({

@@ -175,6 +175,8 @@ const face = new THREE.Vector3();
 const up = new THREE.Vector3();
 
 const o = new THREE.Object3D();
+const turn = new THREE.Quaternion();
+const UP = new THREE.Vector3(0, 1, 0);
 
 export class Zoo {
   readonly group = new THREE.Group();
@@ -292,12 +294,14 @@ export class Zoo {
   }
 
   /** 판 위의 작은 것들을 그린다 */
-  draw(t: number): void {
+  draw(t: number, face = 0, rise = 0): void {
+    turn.setFromAxisAngle(UP, face);
     const n: Record<Special, number> = { tiger: 0, dragon: 0, phoenix: 0, fox: 0 };
     let arrows = 0;
     for (const m of this.minis) {
       o.position.set(m.x, m.y, m.z);
-      o.rotation.set(m.pitch, m.yaw, m.roll);
+      o.rotation.set(m.pitch + (m.k === 'dragon' ? 0 : rise), m.yaw, m.roll);
+      if (face) o.quaternion.premultiply(turn);
       const [w, h] = [m.size * (1 + m.squash * 0.6), m.size * (1 - m.squash)];
       o.scale.set(w, h, w);
       o.updateMatrix();

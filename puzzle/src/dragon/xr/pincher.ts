@@ -35,6 +35,8 @@ export class Pincher {
   /** 컨트롤러 손잡이의 자리와 방향 (4x4) */
   readonly grip = new Float32Array(16);
   actuator: GamepadHapticActuator | null = null;
+  /** 컨트롤러의 단추와 스틱 */
+  pad: Gamepad | null = null;
 
   constructor(hand: number, kind: InputKind) {
     this.hand = hand;

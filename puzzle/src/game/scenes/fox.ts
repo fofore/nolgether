@@ -76,7 +76,7 @@ export class FoxScene extends Scene {
     const open = smooth(0.14, Math.min(lead, 0.55), t);
     const flare = Math.exp(-(((t - lead) / 0.12) ** 2));
     const [kx, kz] = all ? [0.03, 0.05] : [0.1, 0.12];
-    at.set(mix(this.x, clamp(this.x, -kx, kx), rise), BOARD.top + 0.004 + 0.045 * rise + climb * climb * 0.11 + 0.004 * Math.sin(t * 4), mix(this.z, clamp(this.z, -0.08, kz), rise));
+    at.set(mix(this.x, clamp(this.x, -kx, kx), rise), BOARD.top + 0.004 + 0.045 * rise + climb * climb * 0.11 * fx.tall + 0.004 * Math.sin(t * 4), mix(this.z, clamp(this.z, -0.08, kz), rise));
     const size = mix(0.031, SIZE * (all ? 1.12 : 1), smooth(0, 0.24, t)) * (1 + 0.07 * flare);
     this.figs.forEach((f, i) => {
       if (!f) return;
@@ -84,6 +84,8 @@ export class FoxScene extends Scene {
       f.relax();
       f.pose(P.FACE.fox);
       f.pose(P.GAZE, 0.9);
+      f.turn('neck', 0.25 * fx.rise);
+      f.turn('head', 0.4 * fx.rise);
       // 앞발을 모으고 가슴을 편 채 둥실 떠 있다
       f.pose(P.FLOAT, rise);
       f.turn('head', -0.1 * flare, 0.14 * Math.sin(t * 2.6 + i), 0.1 * Math.sin(t * 1.9 + i));
@@ -93,7 +95,7 @@ export class FoxScene extends Scene {
       f.at.scale.setScalar(size);
       const twirl = 0.5 * Math.sin(climb * 5) * (i ? -1 : 1);
       f.at.position.set(at.x + m * 0.052 * rise * (1 - climb * 0.6), at.y, at.z);
-      f.at.quaternion.setFromAxisAngle(X, -0.72 - 0.14 * climb).multiply(turn.setFromAxisAngle(Y, twirl - m * 0.42 * rise + 0.1 * Math.sin(t * 2)));
+      f.at.quaternion.setFromAxisAngle(Y, fx.face).multiply(turn.setFromAxisAngle(X, -0.72 - 0.14 * climb + fx.rise)).multiply(turn.setFromAxisAngle(Y, twirl - m * 0.42 * rise + 0.1 * Math.sin(t * 2)));
       f.settle();
       f.u.uGone.value = gone;
       f.u.uHeat.value = 0.4 * (1 - smooth(0.1, 0.4, t)) + 0.28 * open + 0.7 * flare + 0.5 * climb + 0.5 * gone;
