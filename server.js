@@ -171,6 +171,12 @@ app.get('/alkkagi/r/:code', (req, res) => {
   }
   alkkagiPage(res, previewFor(`/r/${code}`, code));
 });
+// 숲속 대소동은 puzzle/ 폴더에서 따로 만들어 public/puzzle 에 넣어 둔다. 아직 홈페이지에는 안 보이고 주소로만 들어온다.
+app.get(['/puzzle', '/puzzle/index.html'], (req, res) => {
+  if (req.path === '/puzzle') return res.redirect(302, '/puzzle/');
+  res.set('Cache-Control', 'no-cache');
+  res.sendFile(path.join(PUBLIC_DIR, 'puzzle', 'index.html'));
+});
 app.use(express.static(PUBLIC_DIR, { index: false }));
 app.get('/qr/:code.svg', async (req, res) => {
   if (!/^\d{4}$/.test(req.params.code)) return res.sendStatus(404);
