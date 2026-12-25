@@ -77,6 +77,17 @@ export class Stage {
   private guideOn = 0;
   private fallen: { s: Sleeper; x: number; y: number; r: number; age: number; yaw: number; landed: boolean } | null = null;
   calm = false;
+  /** 지금은 놓을 수 없다 (겨루기에서 세는 동안과 시간이 끝난 뒤): 내려앉을 자리를 보여 주지 않는다 */
+  rest = false;
+  /** 아침이 다가오는 정도 0~1 (겨루기의 마지막 10초) */
+  dawn = 0;
+  private lit = 0;
+  /** 결과를 비켜난 만큼 (px): 갈 곳과 지금 */
+  private readonly slide = { x: 0, y: 0 };
+  private readonly moved = { x: 0, y: 0 };
+  /** 1등을 기뻐하는 시간 */
+  private joy = 0;
+  private joyIn = 0;
 
   constructor(box: HTMLElement, canvas: HTMLCanvasElement) {
     this.box = box;
@@ -135,6 +146,24 @@ export class Stage {
     this.camera.position.set(W / 2, look + Math.sin(tilt) * far, Math.cos(tilt) * far);
     this.camera.lookAt(W / 2, look, 0);
     this.camera.updateProjectionMatrix();
+    const { moved, camera } = this;
+    if (Math.abs(moved.x) + Math.abs(moved.y) > 0.5) camera.setViewOffset(near.w, h, moved.x, moved.y, near.w, h);
+    else if (camera.view?.enabled) camera.clearViewOffset();
+  }
+
+  /**
+   * 결과가 바구니를 덮지 않게 비켜난다: 옆에 뜨면 옆으로, 아래에 뜨면 위로.
+   * @param card 결과의 왼쪽 끝과 위쪽 끝 (px). null이면 제자리로
+   */
+  makeWay(card: { left: number; top: number } | null): void {
+    const { slide } = this;
+    slide.x = slide.y = 0;
+    if (!card) return;
+    const { w, h, unit, look } = this.near;
+    const half = unit * 6.1;
+    if (card.left > w * 0.3) slide.x = clamp(w / 2 + half - (card.left - 12), 0, Math.max(0, w / 2 - half - 8));
+    // 남는 자리가 너무 좁으면(열 명의 결과를 작은 전화에서) 그대로
+    else if (card.top > h * 0.2) slide.y = Math.max(0, h / 2 + (look + 0.9) * unit - (card.top - 8));
   }
 
   /** 화면의 가로 자리(px) → 바구니 칸 (들고 있는 높이에서) */
@@ -154,6 +183,33 @@ export class Stage {
     this.brink = 0;
     this.fallen = null;
     this.back = 0;
+    this.joy = 0;
+    this.makeWay(null);
+    this.rest = false;
+    this.dawn = 0;
+  }
+
+  /** 1등: 바구니의 동물이 번갈아 웃으며 폴짝, 깃털과 별이 내린다 */
+  cheer(): void {
+    this.joy = 9;
+    this.joyIn = 0;
+  }
+  private rejoice(g: Game, dt: number): void {
+    if (this.joy <= 0) return;
+    this.joy -= dt;
+    this.joyIn -= dt;
+    if (this.joyIn > 0) return;
+    this.joyIn = 0.34;
+    const { fx } = this;
+    const p = g.pieces[Math.floor(Math.random() * g.pieces.length)];
+    const s = p && this.sleepers.get(p.id);
+    if (p && s) {
+      s.smile(2.2);
+      if (!this.calm) s.hop();
+      // 넘쳐서 방석에 앉은 동물은 제자리에서
+      fx.stars(s.pose.x, s.pose.y, s.pose.z + s.pose.r * 0.6, s.pose.r, 3);
+    }
+    fx.feathers(1 + Math.random() * (W - 2), H + 1.6, 1.4, 1, 1);
   }
 
   private sleeper(id: number, kind: number, r: number): Sleeper {
@@ -257,7 +313,11 @@ export class Stage {
     const room = g.over ? 0 : g.room();
     this.brink += (clamp((FEEL.rimAt - room) / (FEEL.rimAt - 0.3), 0, 1) - this.brink) * Math.min(1, dt * 3);
     this.back = clamp(this.back + (g.over ? dt / 1.6 : -dt), 0, 1);
-    this.shared.uDay.value = 1 + (g.over ? ease(this.back) * 0.12 : 0);
+    this.lit += (this.dawn - this.lit) * Math.min(1, dt * 0.8);
+    this.shared.uDay.value = 1 + Math.max(g.over ? ease(this.back) * 0.12 : 0, this.lit * 0.12);
+    const soft = this.calm ? 1 : Math.min(1, dt * 5);
+    this.moved.x += (this.slide.x - this.moved.x) * soft;
+    this.moved.y += (this.slide.y - this.moved.y) * soft;
     if (!this.room) this.aimCamera();
 
     herd.begin();
@@ -335,13 +395,14 @@ export class Stage {
       herd.put(q);
       this.cloud(q.x - clamp(this.hv * 0.01, -0.2, 0.2), home - r * 0.86 * pop, HELD_Z, r * pop);
     }
-    this.guideOn = clamp(this.guideOn + (!g.over && pop > 0.6 ? dt * 6 : -dt * 10), 0, 1);
+    this.guideOn = clamp(this.guideOn + (!g.over && !this.rest && pop > 0.6 ? dt * 6 : -dt * 10), 0, 1);
     if (this.guideOn > 0 && !g.over) this.guide(g, aim, this.guideOn);
     this.rim(worst);
 
     this.leave(dt);
     this.roll(dt);
     this.snores(g, dt);
+    this.rejoice(g, dt);
     this.room?.extra(herd, dt);
 
     herd.end(dt);

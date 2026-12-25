@@ -11,6 +11,7 @@
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
+.idle > :not(.rp) { visibility: hidden; }
 html, body { margin: 0; height: 100%; background: var(--bg); }
 body {
   position: fixed;
@@ -39,7 +40,8 @@ p { margin: 0; }
 .top { position: relative; flex: none; width: 100%; max-width: 440px; min-height: 52px; margin: 0 auto; padding: 6px 16px 0; display: flex; align-items: center; justify-content: space-between; }
 .logo { font-family: 'Jua', 'Pretendard Variable', sans-serif; font-weight: 400; font-size: 27px; line-height: 1; letter-spacing: -0.5px; }
 .logo::after { content: ''; display: inline-block; width: 7px; height: 7px; margin-left: 4px; border-radius: 50%; background: var(--accent); }
-.exit { min-height: 44px; margin-right: -10px; padding: 0 10px; display: inline-flex; align-items: center; border-radius: 12px; color: var(--sub); font-size: 14px; font-weight: 700; text-decoration: none; }
+.exit { min-height: 44px; margin-right: -10px; padding: 0 10px; display: inline-flex; align-items: center; border: 0; border-radius: 12px; background: none; color: var(--sub); font-size: 14px; font-weight: 700; cursor: pointer; }
+.exit.sure { background: var(--ink); color: #14191a; }
 
 .info { position: relative; flex: none; width: 100%; max-width: 440px; margin: 0 auto; padding: 0 16px; display: flex; align-items: center; justify-content: space-between; pointer-events: none; }
 .info small { color: var(--sub); font-size: 14px; font-weight: 500; }
@@ -66,7 +68,7 @@ p { margin: 0; }
 
 /* 옆으로 넓은 화면: 바구니가 위아래를 다 쓰고 점수와 다음은 양옆에 */
 .wide .top { position: absolute; z-index: 1; left: 0; right: 0; top: env(safe-area-inset-top); max-width: none; pointer-events: none; }
-.wide .top a { pointer-events: auto; }
+.wide .top .exit { pointer-events: auto; }
 .wide .info { position: absolute; z-index: 1; left: 50%; top: 50%; width: 0; padding: 0; }
 .wide .score, .wide .next { position: absolute; top: -52px; flex-direction: column; align-items: flex-end; gap: 0; }
 .wide .score { right: calc(var(--half) + 22px); }
@@ -79,13 +81,62 @@ p { margin: 0; }
 #face { width: 104px; height: 104px; margin-bottom: -2px; }
 #done { color: var(--sub); font-weight: 600; }
 #total { font-weight: 800; font-size: 44px; line-height: 1.15; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--accent); }
-#biggest { margin-bottom: 14px; color: var(--sub); font-size: 15px; }
+#biggest, #best { color: var(--sub); font-size: 15px; }
+#best { margin-bottom: 14px; }
+#best.new { color: var(--accent); font-weight: 700; }
 .btn:disabled { cursor: default; }
 .btn { width: 100%; min-height: 52px; border: 0; border-radius: 12px; background: var(--accent); color: var(--accent-ink); font-weight: 700; font-size: 17px; cursor: pointer; }
 @keyframes up { from { transform: translateY(40px); opacity: 0; } }
 @media (hover: hover) { .btn:hover { background: #98e8c7; } .exit:hover { color: var(--ink); } }
-@media (max-height: 400px) { #face { width: 64px; height: 64px; } #total { font-size: 36px; } #biggest { margin-bottom: 8px; } }
+@media (max-height: 400px) { #face { width: 64px; height: 64px; } #total { font-size: 36px; } #best { margin-bottom: 8px; } }
 @media (prefers-reduced-motion: reduce) { .card { animation: none; } }
+
+/* ---------- 친구와 겨루는 동안: 왼쪽 위에 남은 시간, 그 아래 앞의 몇 명과 나 */
+.contest { display: none; }
+.duel .contest { display: block; }
+.duel .score, .duel .logo { display: none; }
+.duel .top { justify-content: flex-end; }
+.duel .info { align-items: flex-end; gap: 12px; }
+.wide.duel.over:not(.watching, .ranked) .info { opacity: 1; }
+.duel.over .next { visibility: hidden; }
+.duel.ranked .info, .duel.watching .info { opacity: 0; }
+.watching .exit:not(.sure) { background: rgba(20, 25, 26, 0.72); }
+.duel.ranked .top { visibility: hidden; } /* 결과에 나가기가 있다 */
+/* 시간은 나가기와 한 줄 */
+.contest { flex: 1; min-width: 0; margin-top: -46px; max-width: 250px; }
+.clock { display: flex; align-items: center; gap: 10px; height: 44px; }
+.clock small { font-size: 14px; }
+#time { min-width: 72px; font-size: 30px; line-height: 36px; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+#time.last { padding: 0 12px; margin-left: -4px; border-radius: 18px; background: var(--accent); color: var(--accent-ink); text-align: center; animation: beat 0.45s cubic-bezier(0.2, 1.4, 0.4, 1) both; }
+@keyframes beat { from { transform: scale(1.18); } }
+.ranks { margin: 0; padding: 0; list-style: none; }
+#ranks { min-height: 66px; }
+.ranks li { display: flex; align-items: center; gap: 6px; height: 22px; font-size: 14px; line-height: 22px; color: var(--sub); }
+.ranks b { flex: none; min-width: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.ranks i { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.ranks span { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.ranks em { margin-left: auto; padding-left: 6px; font-style: normal; font-weight: 700; font-variant-numeric: tabular-nums; }
+.ranks .me { color: var(--accent); }
+
+.wide.duel .contest { position: absolute; top: 0; right: calc(var(--half) + 22px); width: min(230px, calc(50vw - var(--half) - 38px)); max-width: none; margin: 0; transform: translateY(-50%); }
+.wide.duel #ranks { min-height: 0; }
+.wide.duel .next { top: -52px; }
+
+/* 옆으로 누인 전화: 결과를 오른쪽에 붙이고 바구니는 왼쪽으로 비켜난다 (stage.makeWay) */
+@media (max-height: 480px) and (min-width: 560px) {
+  .rp-result.side { justify-content: flex-end; }
+  .rp-result.side .rp-card { max-width: min(500px, calc(100vw - 71vh - 20px)); grid-template-columns: minmax(0, 1fr) min(176px, 21vw); }
+}
+
+/* 바구니가 넘친 다음: 결과와 같은 자리에 같은 모양으로 (shared/room의 .rp-result) */
+#watch { position: fixed; inset: 0; z-index: 2; display: flex; align-items: flex-end; justify-content: center; padding: 16px 16px calc(24px + env(safe-area-inset-bottom)); pointer-events: none; }
+#watch .card { max-width: 340px; padding: 16px; }
+#watch li { height: 28px; font-size: 15px; }
+.woke { font-weight: 800; font-size: 24px; line-height: 1.3; letter-spacing: -0.02em; }
+#others { margin-bottom: 8px; color: var(--sub); font-size: 15px; }
+@media (min-width: 900px) { #watch { align-items: center; justify-content: flex-end; padding-right: 7vw; } }
+@media (max-height: 480px) and (min-width: 560px) { #watch { align-items: flex-end; justify-content: flex-end; padding-right: 16px; padding-bottom: 8px; } #watch .card { max-width: 250px; max-height: 100%; padding: 12px 14px; } #watch li { height: 23px; font-size: 14px; } .woke { font-size: 20px; } }
+@media (prefers-reduced-motion: reduce) { #time.last { animation: none; } }
 
 /* 시험 단추 (?test) */
 #bench { position: fixed; z-index: 3; left: 4px; bottom: 4px; right: 4px; display: flex; flex-wrap: wrap; gap: 3px; opacity: 0.85; pointer-events: none; }

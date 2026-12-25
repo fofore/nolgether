@@ -13,11 +13,17 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'" />
     <link rel="stylesheet" href="/src/page.css" />
   </head>
-  <body>
+  <!-- 시작 화면, 모이는 화면, 3·2·1, 친구와 대결한 결과는 ../shared/room이 만들어 붙인다. idle = 그 화면이 덮고 있어 아래는 안 보인다 -->
+  <body class="idle">
     <canvas id="view" aria-hidden="true"></canvas>
     <!-- 나가기는 어느 화면에서나 오른쪽 위 (놀게더의 다른 화면과 같다) -->
-    <header class="top"><b class="logo">놀게더</b><a class="exit" href="/">나가기</a></header>
+    <header class="top"><b class="logo">놀게더</b><button id="out" type="button" class="exit">나가기</button></header>
     <div class="info">
+      <!-- 친구와 대결할 때는 점수 대신 남은 시간과 등수 -->
+      <div class="contest">
+        <p class="clock"><b id="time" role="timer">3:00</b><small id="link" role="status"></small></p>
+        <ol id="ranks" class="ranks"></ol>
+      </div>
       <div class="score"><small>점수</small><b id="score">0</b></div>
       <div class="next"><small>다음</small><canvas id="next" role="img" width="44" height="44"></canvas></div>
     </div>
@@ -33,7 +39,16 @@
         <p id="done">모두 깼어요</p>
         <p id="total"></p>
         <p id="biggest"></p>
+        <p id="best"></p>
         <button id="again" type="button" class="btn">다시 하기</button>
+      </div>
+    </div>
+    <!-- 바구니가 넘친 다음 친구들을 본다 -->
+    <div id="watch" role="status" hidden>
+      <div class="card">
+        <p class="woke">모두 깼어요</p>
+        <p id="others"></p>
+        <ol id="all" class="ranks"></ol>
       </div>
     </div>
     <script type="module" src="/src/main.ts"></script>
