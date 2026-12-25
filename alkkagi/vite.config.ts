@@ -13,12 +13,15 @@ export default defineConfig(({ mode }) => {
   return {
     base: '/alkkagi/',
     plugins: quest ? [basicSsl()] : [],
+    // ../shared는 이 폴더 밖이라 스스로는 three를 못 찾는다: 이 놀이의 것을 쓰게 한다
+    resolve: { dedupe: ['three'] },
     server: {
       port: quest ? 5253 : 5210,
       strictPort: true,
       host: quest,
       // 퀘스트에서는 코드가 바뀌어도 저절로 새로 열리지 않는다 (놀다가 끊기지 않게)
       hmr: quest ? false : undefined,
+      fs: { allow: ['.', '../shared'] },
       // 알까기 말고는 모두 놀게더 서버로: 이 주소에서 방을 만들고 두고 돌아오는 것까지 된다
       proxy: { '^/(?!alkkagi/)': { target: site, ws: true } },
     },

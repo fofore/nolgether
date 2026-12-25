@@ -1,9 +1,10 @@
-// 흉내 퀘스트로 처음부터 끝까지: 켜기, 손으로 치기, 바늘, 취소, 손 사라짐, 판 옮기기와 돌리기, 멀리서 치기, 컨트롤러, 단추, 한 판 끝까지, 나가기.
+// 흉내 퀘스트로 처음부터 끝까지: 켜기, 손으로 치기, 바늘, 취소, 손 사라짐, 멀리서 치기, 판 옮기고 키우고 기울이기(e2e-table.ts), 단추, 컨트롤러, 한 판 끝까지, 나갔다 들어오기.
 import { Vector3 } from 'three';
 import type { Game } from '../game.ts';
 import { beats } from '../input/needle.ts';
 import { NEEDLE, PULL } from '../numbers.ts';
 import { BOARD, STONE, Thinker, makeRng, type Shot } from '../sim/index.js';
+import { tableTest } from './e2e-table.ts';
 import { NEARLY, type Emu, type Side, type Spot } from './emu.ts';
 
 type V = [number, number, number];
@@ -22,6 +23,9 @@ export async function emuTest(emu: Emu, find: () => Game | null, xrButton: HTMLB
     errors.push(a.map(String).join(' ').slice(0, 300));
     error(...a);
   };
+  // 이 브라우저에서 맞춰 둔 판의 크기는 시험이 끝나면 되돌린다
+  const mine = localStorage.getItem('alkkagi.table');
+  localStorage.removeItem('alkkagi.table');
   const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
   try {
     // ── 켜기 ──
@@ -46,10 +50,11 @@ export async function emuTest(emu: Emu, find: () => Game | null, xrButton: HTMLB
     };
     aside();
     emu.run(0.6);
-    const { flow, table } = g;
+    const { flow } = g;
+    const { table } = g.grip;
     const eye = emu.device.position;
-    const flat = Math.hypot(table.x - eye.x, table.z - eye.z);
-    ok('판이 앞에, 눈 아래에', flat > 0.4 && flat < 0.7 && table.y < eye.y - 0.3 && table.z < eye.z && g.scene.background === null, { 앞: +flat.toFixed(2), 높이: +table.y.toFixed(2) });
+    const flat = Math.hypot(table.centre.x - eye.x, table.centre.z - eye.z);
+    ok('판이 앞에, 눈 아래에', flat > 0.4 && flat < 0.7 && table.centre.y < eye.y - 0.3 && table.centre.z < eye.z && g.scene.background === null, { 앞: +flat.toFixed(2), 높이: +table.centre.y.toFixed(2) });
 
     // ── 도구 ──
     const room = (x: number, y: number, z: number): V => table.toRoom(new Vector3(x, y, z)).toArray();
@@ -57,11 +62,8 @@ export async function emuTest(emu: Emu, find: () => Game | null, xrButton: HTMLB
       const s = flow.match.stones[id]!;
       return room(s.x, BOARD.thick + STONE.half, s.z);
     };
-    /** 판 기준의 방향을 방 기준으로 */
-    const way = (dx: number, dz: number): V => {
-      const [a, b] = [room(0, 0, 0), room(dx, 0, dz)];
-      return [b[0] - a[0], 0, b[2] - a[2]];
-    };
+    /** 판 기준의 방향을 방 기준으로. 길이는 방의 미터 그대로 */
+    const way = (dx: number, dz: number): V => new Vector3(dx, 0, dz).applyQuaternion(table.turn).toArray();
     const grab = (side: Side, on: boolean): void => {
       if (pads) {
         emu.press(side, 'trigger', on);
@@ -124,6 +126,27 @@ export async function emuTest(emu: Emu, find: () => Game | null, xrButton: HTMLB
       const seen = release(side, want);
       aside();
       return seen;
+    };
+
+    /** 단추를 누른다 */
+    const poke = (id: string, side: Side = 'right'): boolean => {
+      const plate = g.signs.plates.find((x) => x.id === id);
+      if (!plate) return false;
+      const to = plate.center.toArray();
+      put(side, pads ? plus(to, [-0.05, 0.12, 0.12]) : to, pads ? to : undefined);
+      if (!pads) emu.pinch(side, NEARLY);
+      emu.run(0.12);
+      grab(side, true);
+      grab(side, false);
+      emu.run(0.05);
+      return true;
+    };
+    /** 컨트롤러를 들거나 내려놓는다 */
+    const usePads = (on: boolean): void => {
+      pads = on;
+      emu.device.primaryInputMode = on ? 'controller' : 'hand';
+      aside();
+      emu.run(0.2);
     };
 
     // ── 손 ──
@@ -202,78 +225,12 @@ export async function emuTest(emu: Emu, find: () => Game | null, xrButton: HTMLB
     ok('멀리서 가리켜 치기', took?.stone === 3 && !!s && s.dz < -0.97, s ?? { 집음: took?.stone ?? '없음' });
     until();
 
-    // ── 판 옮기기 ──
-    const where = (): string => [table.x, table.y, table.z, table.yaw].map((x) => x.toFixed(3)).join(' ');
+    // ── 판 옮기고 키우고 기울이기 ──
     fresh();
-    let was = { x: table.x, y: table.y, z: table.z, yaw: table.yaw };
-    at = room(0.1, 0.03, 0.262);
-    put('right', at);
-    emu.pinch('right', NEARLY);
-    emu.run(0.1);
-    grab('right', true);
-    pull('right', at, [0.06, -0.08, -0.05]);
-    grab('right', false);
-    aside();
-    ok('모서리를 잡아 옮기기 (높이까지)', Math.abs(table.x - was.x - 0.06) < 0.012 && Math.abs(table.y - was.y + 0.08) < 0.012 && Math.abs(table.z - was.z + 0.05) < 0.012 && table.yaw === was.yaw, where());
-    was = { x: table.x, y: table.y, z: table.z, yaw: table.yaw };
-    const L = room(-0.262, 0.03, 0.05);
-    const R = room(0.262, 0.03, 0.05);
-    put('left', L);
-    put('right', R);
-    emu.pinch('left', NEARLY);
-    emu.pinch('right', NEARLY);
-    emu.run(0.1);
-    grab('left', true);
-    grab('right', true);
-    emu.run(0.4, (k) => {
-      put('left', plus(L, [0, 0, -0.08], k));
-      put('right', plus(R, [0, 0, 0.08], k));
-    });
-    emu.run(0.2);
-    grab('left', false);
-    grab('right', false);
-    aside();
-    const turned = ((table.yaw - was.yaw) * 180) / Math.PI;
-    ok('두 손으로 돌리기', Math.abs(turned) > 12 && Math.abs(turned) < 22, `${turned.toFixed(1)}도`);
-    strike(2, 0, -1, 0.5);
-    s = sent as Shot | null;
-    ok('돌린 판에서도 당긴 반대쪽으로', !!s && s.dz < -0.99, s ?? '안 나감');
-
-    // 상대 차례에 끝에 있는 내 돌을 꼬집어도 판이 끌려가지 않는다
-    const p0 = where();
-    fresh();
-    flow.match.stones[0]!.x = -0.235;
-    flow.match.stones[0]!.z = 0.235;
-    Object.assign(flow, { phase: 'think' });
-    g.changed();
-    at = spot(0);
-    put('right', at);
-    emu.pinch('right', NEARLY);
-    emu.run(0.05);
-    grab('right', true);
-    pull('right', at, [0, 0, 0.08], 0.2);
-    grab('right', false);
-    ok('돌 집기가 판 옮기기로 새지 않음', where() === p0);
-    aside();
-
-    g['recentre']();
-    emu.run(0.4);
-    ok('정면을 다시 맞추면 다시 앞으로', Math.abs(table.x) < 0.02 && Math.abs(table.yaw) < 0.05, where());
+    tableTest({ emu, g, ok, aside, fresh, spot, put, grab, strike, until, sent: () => sent, poke, pads: (on) => usePads(on) });
 
     // ── 단추 ──
     fresh();
-    const poke = (id: string, side: Side = 'right'): boolean => {
-      const plate = id === 'grip' ? g.signs.handle : g.signs.plates.find((x) => x.id === id);
-      if (!plate) return false;
-      const to = table.toRoom(plate.center.clone()).toArray();
-      put(side, pads ? plus(to, [-0.05, 0.12, 0.12]) : to, pads ? to : undefined);
-      if (!pads) emu.pinch(side, NEARLY);
-      emu.run(0.12);
-      grab(side, true);
-      grab(side, false);
-      emu.run(0.05);
-      return true;
-    };
     const lv = g.level;
     poke('level');
     const lv2 = g.level;
@@ -291,10 +248,7 @@ export async function emuTest(emu: Emu, find: () => Game | null, xrButton: HTMLB
     ok('처음부터: 한 번 더 눌러야', once && n0 > 0 && flow.match.shots === 0, { 전: n0, 후: flow.match.shots });
 
     // ── 컨트롤러 ──
-    pads = true;
-    emu.device.primaryInputMode = 'controller';
-    aside();
-    emu.run(0.2);
+    usePads(true);
     fresh();
     strike(2, 0.3, -0.954, 0.8); // 놓는 데 걸리는 시간 재기
     fresh();
@@ -302,21 +256,7 @@ export async function emuTest(emu: Emu, find: () => Game | null, xrButton: HTMLB
     s = sent as Shot | null;
     ok('컨트롤러로 치기', !!s && s.stone === 2 && Math.abs(s.dx - 0.3) < 0.06 && Math.abs(s.power - 0.8) < 0.12, s ?? '안 나감');
     until();
-    was = { x: table.x, y: table.y, z: table.z, yaw: table.yaw };
-    at = room(0, 0.06, 0.29);
-    put('right', at);
-    emu.run(0.1);
-    emu.press('right', 'squeeze', true);
-    emu.run(0.05);
-    pull('right', at, [0, 0.05, 0]);
-    emu.press('right', 'squeeze', false);
-    emu.run(0.05);
-    ok('컨트롤러 옆 단추로 옮기기', Math.abs(table.y - was.y - 0.05) < 0.01, where());
-    aside();
-    pads = false;
-    emu.device.primaryInputMode = 'hand';
-    aside();
-    emu.run(0.2);
+    usePads(false);
 
     // ── 한 판 끝까지 ──
     fresh();
@@ -358,10 +298,35 @@ export async function emuTest(emu: Emu, find: () => Game | null, xrButton: HTMLB
     g.stop();
     for (let i = 0; i < 40 && (g.state as string) !== 'off'; i++) await wait(50);
     ok('당기다 나가도 깨끗이 끝남', (g.state as string) === 'off' && g.held === null && g.counts.shot === c.shot && !document.getElementById('start')!.hidden);
+
+    // ── 다시 들어오면 고른 크기와 각도 그대로 ──
+    const enter = async (): Promise<void> => {
+      xrButton.click();
+      for (let i = 0; i < 100 && find()?.state !== 'xr'; i++) await wait(50);
+      aside();
+      emu.run(0.6);
+    };
+    await enter();
+    g.grip.restore({ size: 1.8, tilt: 30, turn: -20 });
+    g.grip.table.setSize(1.9);
+    g.grip.settled();
+    g.stop();
+    for (let i = 0; i < 40 && (g.state as string) !== 'off'; i++) await wait(50);
+    const kept = localStorage.getItem('alkkagi.table');
+    // 보통 화면은 언제나 100%, 0도
+    g.startScreen();
+    const plain = JSON.stringify(g.grip.saved);
+    g.stop();
+    await enter();
+    ok('다시 들어오면 고른 크기와 각도 그대로, 보통 화면은 늘 100%', kept === '{"size":1.9,"tilt":30,"turn":-20}' && JSON.stringify(g.grip.saved) === kept && plain === '{"size":1,"tilt":0,"turn":0}', { 적힌것: kept, 화면: plain });
+    g.stop();
+    for (let i = 0; i < 40 && (g.state as string) !== 'off'; i++) await wait(50);
   } catch (e) {
     ok('멈춤', false, e instanceof Error ? (e.stack ?? e.message).slice(0, 500) : String(e));
   } finally {
     console.error = error;
+    if (mine === null) localStorage.removeItem('alkkagi.table');
+    else localStorage.setItem('alkkagi.table', mine);
   }
   ok('도는 동안 오류가 없다', errors.length === 0, errors.join(' // '));
   out['결과'] = bad ? `실패 ${bad}가지` : '모두 통과';

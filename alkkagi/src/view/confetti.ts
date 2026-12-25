@@ -18,11 +18,18 @@ export class Confetti {
     this.mesh.visible = false;
   }
 
-  burst(): void {
+  /** 판을 키워도 머리 위로 날아가 버리지 않고 줄여도 잘 보이게, 판보다 덜 커지고 덜 작아진다. size = 판의 크기 */
+  fit(size: number): void {
+    this.mesh.scale.setScalar(size ** -0.5);
+  }
+
+  /** lifted = 기울인 판의 가운데가 책상에서 올라온 높이 */
+  burst(lifted: number): void {
     this.t = 0;
+    const up = (lifted + BOARD.thick) / this.mesh.scale.y;
     for (const b of this.bits) {
       const [a, r] = [Math.random() * Math.PI * 2, 0.1 + Math.random() * 0.4];
-      Object.assign(b, { x: Math.cos(a) * 0.05, y: BOARD.thick + 0.05, z: Math.sin(a) * 0.05, vx: Math.cos(a) * r, vy: 0.75 + Math.random() * 0.65, vz: Math.sin(a) * r, a: Math.random() * 6, s: 4 + Math.random() * 7 });
+      Object.assign(b, { x: Math.cos(a) * 0.05, y: up + 0.05, z: Math.sin(a) * 0.05, vx: Math.cos(a) * r, vy: 0.75 + Math.random() * 0.65, vz: Math.sin(a) * r, a: Math.random() * 6, s: 4 + Math.random() * 7 });
     }
   }
   stop(): void {

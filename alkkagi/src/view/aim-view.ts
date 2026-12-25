@@ -32,6 +32,8 @@ export class AimView {
   private readonly c = new THREE.Color();
   private readonly y = BOARD.thick + STONE.half * 2 + 0.002;
   private readonly floor = BOARD.thick + 0.0012;
+  /** 판을 줄이거나 키워도 선과 눈금이 너무 가늘거나 굵지 않게 곱하는 비율 (100%면 1) */
+  private k = 1;
 
   constructor(order = 10) {
     const g = new THREE.BufferGeometry();
@@ -42,8 +44,14 @@ export class AimView {
     this.mesh.renderOrder = order;
   }
 
-  begin(): void {
+  /** size = 판의 크기 (0.5 ~ 2.5) */
+  begin(size: number): void {
     this.n = 0;
+    this.k = min(1.42, max(0.75, size ** -0.5)); // 임시값
+  }
+  /** 바늘 눈금의 바깥: 화살표는 여기에서 시작한다 */
+  get clear(): number {
+    return (GAUGE.r + GAUGE.w / 2 + 0.004) * this.k;
   }
   end(): void {
     const g = this.mesh.geometry;
@@ -56,64 +64,69 @@ export class AimView {
   /** 집을 수 있는 돌 둘레의 빛. hot = 지금 손이 닿은 돌 */
   glow(x: number, z: number, hot: boolean, beat: number): void {
     const r = STONE.r * (hot ? 1.36 : 1.2);
-    const w = hot ? 0.0042 : 0.0024;
-    if (hot) this.hoop(x, z, r, w + 0.0032, 0, 1, DARK, 0.55, this.floor);
+    const w = (hot ? 0.0042 : 0.0024) * this.k;
+    if (hot) this.hoop(x, z, r, w + 0.0032 * this.k, 0, 1, DARK, 0.55, this.floor);
     this.c.set(hot ? 0xffc23d : 0xff6b3d);
     this.hoop(x, z, r, w, 0, 1, this.c, hot ? 1 : 0.4 + 0.45 * beat, this.floor);
   }
 
   /** (dx, dz) = 나아갈 방향, len = 당긴 길이, power 0~1, from = 화살표가 시작하는 곳 */
-  pull(x: number, z: number, dx: number, dz: number, len: number, power: number, ready: boolean, t: number, from = STONE.r + 0.019): void {
+  pull(x: number, z: number, dx: number, dz: number, len: number, power: number, ready: boolean, t: number, from = 0): void {
+    const { k: m } = this;
+    from ||= STONE.r + 0.019 * m;
     const c = ready ? heat(power, this.c) : this.c.copy(GRAY);
     const full = power >= 0.999;
     const beat = full ? 0.5 + 0.5 * sin(t * 20) : 0;
     const back = max(len, STONE.r * 0.6);
     const [bx, bz] = [x - dx * back, z - dz * back];
-    const wide = 0.0021 + 0.0022 * power;
+    const wide = (0.0021 + 0.0022 * power) * m;
     // 돌의 양옆에서 손끝까지 이어진 새총 고무줄 둘
-    const [ux, uz] = [-dz * (STONE.r + 0.006), dx * (STONE.r + 0.006)];
-    for (const k of [1, -1]) this.strip(x + ux * k, z + uz * k, bx, bz, wide * 0.8 + 0.0018, wide + 0.0018, DARK, 0.6);
-    this.disc(bx, bz, 0.0105 + 0.002, DARK, 0.7);
+    const side = STONE.r + 0.006 * m;
+    const [ux, uz] = [-dz * side, dx * side];
+    for (const k of [1, -1]) this.strip(x + ux * k, z + uz * k, bx, bz, wide * 0.8 + 0.0018 * m, wide + 0.0018 * m, DARK, 0.6);
+    this.disc(bx, bz, (0.0105 + 0.002) * m, DARK, 0.7);
     for (const k of [1, -1]) this.strip(x + ux * k, z + uz * k, bx, bz, wide * 0.8, wide, c, 1);
-    this.disc(bx, bz, 0.0095, c, 1);
-    this.disc(bx, bz, 0.0045, DARK, 0.35);
+    this.disc(bx, bz, 0.0095 * m, c, 1);
+    this.disc(bx, bz, 0.0045 * m, DARK, 0.35);
     // 세기 고리
-    const ring = STONE.r + 0.0095;
-    this.hoop(x, z, ring, 0.0095, 0, 1, DARK, 0.6, this.y);
+    const ring = STONE.r + 0.0095 * m;
+    this.hoop(x, z, ring, 0.0095 * m, 0, 1, DARK, 0.6, this.y);
     if (!ready) return;
-    this.hoop(x, z, ring, 0.0055 + 0.002 * beat, 0, max(0.02, power), c, 1, this.y);
+    this.hoop(x, z, ring, (0.0055 + 0.002 * beat) * m, 0, max(0.02, power), c, 1, this.y);
     // 화살표
     const long = 0.03 + 0.15 * power;
     const [sx, sz] = [x + dx * from, z + dz * from];
     const [ex, ez] = [sx + dx * long, sz + dz * long];
-    const head = 0.012 + 0.009 * power + 0.002 * beat;
-    const line = 0.0032 + 0.0042 * power;
-    this.strip(sx - dx * 0.002, sz - dz * 0.002, ex, ez, line * 0.6 + 0.0022, line + 0.0022, DARK, 0.7);
-    this.head(ex - dx * 0.002, ez - dz * 0.002, dx, dz, head + 0.0045, head * 1.5 + 0.008, DARK, 0.7);
+    const head = (0.012 + 0.009 * power + 0.002 * beat) * m;
+    const line = (0.0032 + 0.0042 * power) * m;
+    this.strip(sx - dx * 0.002, sz - dz * 0.002, ex, ez, line * 0.6 + 0.0022 * m, line + 0.0022 * m, DARK, 0.7);
+    this.head(ex - dx * 0.002, ez - dz * 0.002, dx, dz, head + 0.0045 * m, head * 1.5 + 0.008 * m, DARK, 0.7);
     this.strip(sx, sz, ex, ez, line * 0.6, line, c, 1);
     this.head(ex, ez, dx, dz, head, head * 1.5, c, 1);
   }
 
   /** 흔들리는 바늘. at = 바늘의 자리 -1~1, gone = 놓은 뒤 멈춰 보이는 시간이 지난 비율 (당기는 중이면 0) */
   gauge(x: number, z: number, dx: number, dz: number, at: number, gone = 0): void {
-    const { r, w, swing } = GAUGE;
+    const { k: m } = this;
+    const { swing } = GAUGE;
+    const [r, w] = [GAUGE.r * m, GAUGE.w * m];
     const a = min(1, (1 - gone) * 4);
     const zone = NEEDLE.zone * swing;
     const exact = gone > 0 && stray(at) === 0;
     const end = swing + 0.07;
-    this.arc(x, z, dx, dz, r, w + 0.005, -end - 0.04, end + 0.04, EDGE, a);
+    this.arc(x, z, dx, dz, r, w + 0.005 * m, -end - 0.04, end + 0.04, EDGE, a);
     this.arc(x, z, dx, dz, r, w, -end, end, PANEL, a);
     this.arc(x, z, dx, dz, r, w, -zone, zone, MINT, a);
     if (exact) {
       // 가운데: 띠가 모두 민트로 차고, 고리가 한 번 퍼진다
       this.arc(x, z, dx, dz, r, w, -end, end, MINT, a);
       const k = min(1, gone * 2.5);
-      this.hoop(x, z, r + 0.05 * k, 0.006 * (1 - k) + 0.001, 0, 1, MINT, 1 - k, this.y);
+      this.hoop(x, z, r + 0.05 * m * k, (0.006 * (1 - k) + 0.001) * m, 0, 1, MINT, 1 - k, this.y);
     }
     const lean = at * swing;
-    const thin = 0.0028 / r;
-    this.arc(x, z, dx, dz, r, w + 0.0165, lean - thin * 1.75, lean + thin * 1.75, PANEL, a);
-    this.arc(x, z, dx, dz, r, w + 0.0125, lean - thin, lean + thin, INK, a);
+    const thin = 0.0028 / GAUGE.r;
+    this.arc(x, z, dx, dz, r, w + 0.0165 * m, lean - thin * 1.75, lean + thin * 1.75, PANEL, a);
+    this.arc(x, z, dx, dz, r, w + 0.0125 * m, lean - thin, lean + thin, INK, a);
   }
 
   // ── 조각들 ──
