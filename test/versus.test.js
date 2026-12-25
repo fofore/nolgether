@@ -11,10 +11,12 @@ const LONG = 3995; // 한 판이 1분: 시간이 끝나지 않는다
 const SMALL = 3996; // 오래된 방을 빨리 치우는 서버
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+/** 30초 대신. 바쁜 컴퓨터에서도 다른 시험이 이 안에 끝나게 넉넉히 */
+const GATHER_MS = 2500;
 function startServer(port, env = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
-      env: { ...process.env, PORT: String(port), PUBLIC_URL: `http://localhost:${port}`, PRESENCE_GRACE_MS: '5000', VERSUS_COUNT_MS: '100', VERSUS_GATHER_MS: '900', VERSUS_DONE_MS: '500', VERSUS_AWAY_MS: '700', ...env },
+      env: { ...process.env, PORT: String(port), PUBLIC_URL: `http://localhost:${port}`, PRESENCE_GRACE_MS: '5000', VERSUS_COUNT_MS: '100', VERSUS_GATHER_MS: String(GATHER_MS), VERSUS_DONE_MS: '500', VERSUS_AWAY_MS: '700', ...env },
       stdio: ['ignore', 'pipe', 'inherit'],
     });
     child.stdout.on('data', d => { if (String(d).includes('서버 실행 중')) resolve(child); });
@@ -160,11 +162,11 @@ const parts = {
     await all(list, phase('gather'), '모임');
     const from = Date.now();
     await a.act('ready');
-    await sleep(1100);
+    await sleep(GATHER_MS + 200);
     assert.equal(game(a).phase, 'gather', '혼자서는 시간이 지나도 시작하지 않는다');
     await b.act('ready');
     await all([a, b, late], phase('play'), '시작');
-    assert.ok(Date.now() - from >= 900);
+    assert.ok(Date.now() - from >= GATHER_MS);
     assert.deepEqual([seat(a, late).ready, game(late).me], [false, { id: id(late) }]);
     await late.act('ready');
     await a.until(() => seat(a, late).ready, '늦게 옴');
