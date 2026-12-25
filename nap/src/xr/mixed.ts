@@ -2,7 +2,7 @@
 // 켜기, 자리 잡기, 나가기는 알까기(alkkagi/src/game.ts)와 같게 한다. 규칙은 그대로이고, 손에서는 놓을 칸 하나만 온다.
 // 바구니의 자리와 방향과 크기는 grip.table 하나에만 있다. 두 손으로 밧줄을 잡아 옮기고, 돌리고, 키우고, 기울이는 것은 놀게더의 다른 놀이와 함께 쓰는 ../shared/table이 한다.
 import * as THREE from 'three';
-import { TableGrip, type Saved } from '../../../shared/table/index.ts';
+import { Table, TableGrip, type Saved } from '../../../shared/table/index.ts';
 import { ANIMALS, BASKET } from '../numbers.js';
 import type { Game } from '../sim/game.js';
 import type { Sound } from '../audio/sound.ts';
@@ -60,6 +60,8 @@ function keep(now: Saved): void {
   }
 }
 const UP = new THREE.Vector3(0, 1, 0);
+/** 바구니가 책상을 덮는 네모 (미터): 가로의 절반, 앞뒤의 절반, 그 가운데, 키 */
+const UNDER = { w: (BASKET.w / 2 + 0.75) * CELL, d: 2.7 * CELL, z: -0.45 * CELL, h: (BASKET.h + 0.5 - FOOT) * CELL };
 
 export class Mixed implements PinchSink, Room {
   readonly herd: Herd;
@@ -83,6 +85,9 @@ export class Mixed implements PinchSink, Room {
   private readonly shadow = new THREE.Group();
   private readonly shades: readonly THREE.Mesh[];
   private laid = -1;
+  /** 눕히기 전의 바구니: 방석과 그늘은 책상에 남는다 */
+  private readonly flat = new Table(gripShape());
+  private readonly m = new THREE.Matrix4();
   /** 표지판이 보는 방향 */
   private facing = 0;
   private readonly q = new THREE.Quaternion();
@@ -108,6 +113,8 @@ export class Mixed implements PinchSink, Room {
   private readonly d = new THREE.Vector3();
   private readonly v = new THREE.Vector3();
   private readonly w = new THREE.Vector3();
+  private readonly lo = new THREE.Vector2();
+  private readonly hi = new THREE.Vector2();
   private readonly to = [new THREE.Vector3(), new THREE.Vector3()] as const;
 
   constructor(host: Host) {
@@ -117,8 +124,7 @@ export class Mixed implements PinchSink, Room {
     this.quality = new Quality((_, layers) => (this.herd.layers = layers), [[1, 2], [1, 1], [1, 0]], 1 / 58);
     this.basket.add(makeBasket(stage.shared, true));
     // 책상에 닿은 그늘 (바구니와 방석)
-    const under = shade((BASKET.w + 1.5) * CELL, 5.4 * CELL, 0.05, 0.85, 2 * CELL);
-    under.position.set(0, 0.0012, -0.45 * CELL);
+    const under = shade(UNDER.w * 2, UNDER.d * 2, 0.05, 0.85, 2 * CELL);
     const pillow = shade(PILLOW.w * 2 * CELL, PILLOW.d * 2 * CELL, 0.022, 0.75, PILLOW.d * CELL);
     pillow.position.set((PILLOW.x - BASKET.w / 2) * CELL, 0.0008, PILLOW.z * CELL);
     this.shades = [under, pillow];
@@ -130,6 +136,8 @@ export class Mixed implements PinchSink, Room {
       // 허공을 쥐고 키울 때는 바구니의 가운데에서
       pivot: [0, 0.2, 0],
       place: PLACE,
+      // 앞이 트여 있으니 뒤로만 눕는다: 자는 얼굴이 사람을 올려다본다
+      tilt: [-45, 0],
       // 동물을 들고 있는 동안에는 바구니를 잡을 수 없다
       yields: () => this.held !== null,
       sound: (what) => {
@@ -294,23 +302,34 @@ export class Mixed implements PinchSink, Room {
 
   /** 바구니가 움직였으면 바구니, 그늘, 표지판을 다시 놓는다 */
   private lay(): void {
+    const { flat } = this;
     const { table: place } = this.grip;
     if (this.laid === place.version) return;
     this.laid = place.version;
     const { root } = this.host.stage;
-    place.apply(root);
-    root.scale.multiplyScalar(CELL);
-    root.position.copy(place.toRoom(this.v.set((-BASKET.w / 2) * CELL, -FOOT * CELL, 0)));
+    const cells = (t: Table): void => {
+      t.apply(root);
+      root.scale.multiplyScalar(CELL);
+      root.position.copy(t.toRoom(this.v.set((-BASKET.w / 2) * CELL, -FOOT * CELL, 0)));
+      root.updateMatrix();
+    };
+    flat.bar.copy(place.bar);
+    [flat.yaw, flat.spin, flat.size] = [place.yaw, place.spin, place.size];
+    flat.update();
+    cells(flat);
+    this.m.copy(root.matrix);
+    cells(place);
+    this.host.stage.shared.uDesk.value.copy(root.matrix).invert().multiply(this.m);
 
-    // 바구니가 방에서 차지하는 만큼: 사람이 보는 쪽에서 오른쪽 끝, 앞 끝, 바닥, 들고 있는 동물의 머리
+    // 바구니가 방에서 차지하는 만큼: 사람이 보는 쪽에서 오른쪽 끝, 앞 끝, 들고 있는 동물의 머리
     this.facing = Math.atan2(this.head.x - place.centre.x, this.head.z - place.centre.z);
     const [rx, rz] = [Math.cos(this.facing), -Math.sin(this.facing)];
-    let [right, front, low] = [0, 0, Infinity];
+    let [right, front] = [0, 0];
+    const low = place.bar.y;
     for (const x of [-0.19, 0.19]) for (const y of [0, 0.42]) for (const z of [-0.11, 0.085]) {
       place.toRoom(this.v.set(x, y, z));
       right = Math.max(right, (this.v.x - place.centre.x) * rx + (this.v.z - place.centre.z) * rz);
       front = Math.max(front, (this.v.z - place.centre.z) * rx - (this.v.x - place.centre.x) * rz);
-      low = Math.min(low, this.v.y);
     }
     const top = place.toRoom(this.v.set(0, (HOME.y + 1.6 - FOOT) * CELL, 0)).y;
     // 바구니를 키우고 줄여도 글은 조금만
@@ -324,15 +343,26 @@ export class Mixed implements PinchSink, Room {
     front = Math.min(front, Math.hypot(this.head.x - place.centre.x, this.head.z - place.centre.z) - 0.4);
     this.signs.fit(right / k, front / k, (top - low) / k);
 
-    // 기울이면 책상에서 떨어진 쪽이 생긴다: 그늘은 옅어진다
-    const up = this.v.set(0, 1, 0).applyQuaternion(place.turn).y;
-    this.shadow.position.set(place.centre.x, low, place.centre.z);
-    this.v.set(0, 0, 1).applyQuaternion(place.turn);
-    this.shadow.rotation.set(0, Math.atan2(this.v.x, this.v.z), 0);
-    this.shadow.scale.setScalar(place.size);
-    const [under, pillow] = this.shades as [THREE.Mesh, THREE.Mesh];
-    (under.material as THREE.ShaderMaterial).uniforms['uDark']!.value = 0.85 * Math.max(0.35, 1 - (1 - up) * 3);
-    pillow.visible = up > 0.9995;
+    // 그늘은 책상에 납작하게: 누운 바구니가 위에서 덮는 만큼, 뒤 끝이 닿은 데서 가장 짙게
+    this.shadow.position.copy(flat.centre);
+    this.shadow.rotation.set(0, flat.heading, 0);
+    this.shadow.scale.setScalar(flat.size);
+    const under = this.shades[0]!;
+    const { uHalf, uLean } = (under.material as THREE.ShaderMaterial).uniforms as { uHalf: THREE.IUniform<THREE.Vector2>; uLean: THREE.IUniform<THREE.Vector4> };
+    const up = flat.fromRoomTurn(this.w.set(0, 1, 0).applyQuaternion(place.turn));
+    const slant = Math.hypot(up.x, up.z);
+    const lean = uLean.value.set(0, 1, 0, 0);
+    if (slant > 1e-3) lean.set(-up.x / slant, -up.z / slant, Infinity, slant / up.y);
+    const [lo, hi] = [this.lo.set(Infinity, Infinity), this.hi.set(-Infinity, -Infinity)];
+    for (const x of [-UNDER.w, UNDER.w]) for (const y of [0, UNDER.h]) for (const z of [UNDER.z - UNDER.d, UNDER.z + UNDER.d]) {
+      const c = flat.toField(place.toRoom(this.v.set(x, y, z)));
+      lo.set(Math.min(lo.x, c.x), Math.min(lo.y, c.z));
+      hi.set(Math.max(hi.x, c.x), Math.max(hi.y, c.z));
+      if (!y) lean.z = Math.min(lean.z, lean.x * c.x + lean.y * c.z);
+    }
+    uHalf.value.copy(hi).sub(lo).multiplyScalar(0.5);
+    under.position.set((lo.x + hi.x) / 2, 0.0012, (lo.y + hi.y) / 2);
+    lean.z = slant > 1e-3 ? lean.z - lean.x * under.position.x - lean.y * under.position.z : 0;
   }
 
   /** 표지판에 앉은 인형: 다음 동물, 끝나면 가장 큰 동물 */

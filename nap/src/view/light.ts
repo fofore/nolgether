@@ -17,6 +17,8 @@ export interface Shared {
   uDay: THREE.IUniform<number>;
   /** 창살 무늬의 또렷함 0~1. 진짜 방에는 이 창문이 없으므로 혼합현실에서는 옅게 */
   uPane: THREE.IUniform<number>;
+  /** 바로 선 바구니의 칸 → 지금 누워 있는 바구니의 칸: 책상에 남는 방석의 자리 (화면에서는 그대로) */
+  uDesk: THREE.IUniform<THREE.Matrix4>;
 }
 
 /** 털 결과 천의 얼룩에 쓰는 잔무늬 */
@@ -55,7 +57,7 @@ function grain(): THREE.DataTexture {
 export function makeShared(): Shared {
   const herd = new THREE.DataTexture(new Float32Array(COLS * ROWS * 4), COLS, ROWS, THREE.RGBAFormat, THREE.FloatType);
   herd.needsUpdate = true;
-  return { uHerd: { value: herd }, uCount: { value: 0 }, uTime: { value: 0 }, uNoise: { value: grain() }, uDay: { value: 1 }, uPane: { value: 1 } };
+  return { uHerd: { value: herd }, uCount: { value: 0 }, uTime: { value: 0 }, uNoise: { value: grain() }, uDay: { value: 1 }, uPane: { value: 1 }, uDesk: { value: new THREE.Matrix4() } };
 }
 
 /** 꼭짓점과 점 셰이더 모두에서 쓰는 빛 */

@@ -51,8 +51,8 @@ test('동물을 바로 집으면 튀지 않고, 떨어진 데를 집으면 손�
 });
 
 test('어떤 크기와 기울기에서도 방 ↔ 칸이 맞고, 손끝이 동물에 닿는다', () => {
-  const p = new Table(gripShape());
-  for (const size of [0.5, 1, 2.5]) for (const tilt of [0, 45]) for (const yaw of [-140, 0, 60]) {
+  const p = new Table(gripShape(), 1, [-45, 0]);
+  for (const size of [0.5, 1, 2.5]) for (const tilt of [0, -20, -45]) for (const yaw of [-140, 0, 60]) {
     p.bar.set(0.2, 0.7, -0.5);
     p.setSize(size);
     p.setTilt(tilt * DEG);
@@ -69,7 +69,7 @@ test('어떤 크기와 기울기에서도 방 ↔ 칸이 맞고, 손끝이 동�
 });
 
 test('두 손으로 잡는 테두리는 눈에 보이는 밧줄: 양옆에서 잡히고, 바구니 안이나 동물 자리에서는 안 잡힌다', () => {
-  const p = new Table(gripShape());
+  const p = new Table(gripShape(), 1, [-45, 0]);
   p.update();
   const rim = new Rim();
   rim.lay(p);
@@ -79,6 +79,23 @@ test('두 손으로 잡는 테두리는 눈에 보이는 밧줄: 양옆에서 �
   assert.ok(far(0, 0.057 + 13 * CELL, -0.09) < 0.03, '뒤쪽 위');
   assert.ok(far(0, 0.25, 0) > 0.1, '바구니 안');
   assert.ok(far(0, (HOME.y + 1.9) * CELL, HOME.z * CELL) > 0.05, '기다리는 동물');
+});
+
+test('뒤로 누우면 바닥의 뒤 끝이 책상에 그대로 있고, 어디도 책상 밑으로 내려가지 않는다', () => {
+  const shape = gripShape();
+  const p = new Table(shape, 1, [-45, 0]);
+  p.bar.set(0.1, 0.7, -0.4);
+  p.update();
+  const heel = (): Vector3 => p.toRoom(new Vector3(0, 0, -0.1026));
+  const was = heel();
+  for (const tilt of [-5, -15, -30, -45]) {
+    p.setTilt(tilt * DEG);
+    p.update();
+    assert.ok(heel().distanceTo(was) < 0.004, `${tilt}: ${heel().distanceTo(was)}`);
+    let low = Infinity;
+    for (let i = 0; i < shape.body.length; i += 3) low = Math.min(low, p.toRoom(new Vector3(...shape.body.slice(i, i + 3))).y);
+    assert.ok(Math.abs(low - 0.7) < 0.002, `${tilt}: 가장 낮은 데 ${low}`);
+  }
 });
 
 test('광선: 앞에서도 위에서도 기울어도 바구니의 칸을 고르고, 딴 데를 가리키면 아니다', () => {

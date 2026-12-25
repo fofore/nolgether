@@ -128,14 +128,15 @@ export async function emuTest(emu: Emu, bench: Bench, button: HTMLButtonElement)
       ready();
       landed = NaN;
       const was = bench.aim;
-      put(side, from, room(was, 7, HOME.z));
+      // 낮은 데를 가리킨다: 누운 바구니의 위쪽은 뒤의 밧줄이 비쳐 보여 밧줄을 가리킨 것이 된다
+      put(side, from, room(was, 4, HOME.z));
       near(side);
       grab(side, true);
       const far = m.held?.carry.far === true;
-      emu.run(0.6, (k) => put(side, from, room(was + (x - was) * k, 7, HOME.z)));
+      emu.run(0.6, (k) => put(side, from, room(was + (x - was) * k, 4, HOME.z)));
       emu.run(0.3);
       const to = x + (x - bench.aim);
-      emu.run(0.5, () => put(side, from, room(to, 7, HOME.z)));
+      emu.run(0.5, () => put(side, from, room(to, 4, HOME.z)));
       grab(side, false);
       aside();
       return far;
@@ -209,8 +210,7 @@ export async function emuTest(emu: Emu, bench: Bench, button: HTMLButtonElement)
       m.recentre();
       emu.run(0.4);
       m.grip.restore({ size, tilt, turn: yaw });
-      // 커지고 앞으로 기울면 사람이 물러나 앉은 만큼 멀리
-      table.bar.z -= Math.sin((tilt * Math.PI) / 180) * 0.3 * size;
+      // 커지면 사람이 물러나 앉은 만큼 멀리
       if (size > 1) {
         table.bar.z -= (size - 1) * 0.2;
         table.bar.y -= (size - 1) * 0.4;
@@ -227,10 +227,10 @@ export async function emuTest(emu: Emu, bench: Bench, button: HTMLButtonElement)
       grab(side, false);
       aside();
     };
-    for (const [size, tilt, yaw] of [[0.5, 0, 0], [0.5, 45, 20], [1, 25, -30], [1.6, 0, 40], [2.5, 0, 0], [2.5, 45, 0]] as const) {
+    for (const [size, tilt, yaw] of [[0.5, 0, 0], [0.5, -45, 20], [1, -15, 0], [1, -25, -30], [1, -45, 0], [1.6, 0, 40], [2.5, 0, 0], [2.5, -45, 0]] as const) {
       fresh();
       pose(size, tilt, yaw);
-      const name = `${size * 100}%, 기울기 ${tilt}도, 돌리기 ${yaw}도`;
+      const name = `${size * 100}%, 뒤로 ${-tilt}도, 돌리기 ${yaw}도`;
       carry('right', 7.2);
       const [hand, a] = [close(7.2, 0.25), landed];
       const ray = point('left', 2.5, [-0.1, 0.9, 0.05]) && close(2.5, 0.3);
@@ -245,7 +245,7 @@ export async function emuTest(emu: Emu, bench: Bench, button: HTMLButtonElement)
     ok('정면을 다시 맞추면 앞에 똑바로', Math.abs(table.centre.x) < 0.02 && Math.abs(table.turn.x) + Math.abs(table.turn.y) < 0.03);
 
     // 크기마다 여러 마리를 이어서: 돌리고 기울인 채로
-    for (const [size, tilt, yaw] of [[0.5, 30, -40], [1, 40, 35], [2.5, 20, -25]] as const) {
+    for (const [size, tilt, yaw] of [[0.5, -30, -40], [1, -40, 35], [2.5, -20, -25]] as const) {
       fresh(3);
       pose(size, tilt, yaw);
       let worst = 0;
@@ -255,7 +255,7 @@ export async function emuTest(emu: Emu, bench: Bench, button: HTMLButtonElement)
         carry(i % 2 ? 'left' : 'right', x, 0.15);
         worst = Math.max(worst, Number.isNaN(landed) ? 9 : Math.abs(landed - x));
       }
-      ok(`${size * 100}%, 기울기 ${tilt}도, 돌리기 ${yaw}도로 ${n}마리 이어서`, worst < 0.3 && drops() === n && table.size === size, { 가장어긋남: +worst.toFixed(2), 놓은수: drops() });
+      ok(`${size * 100}%, 뒤로 ${-tilt}도, 돌리기 ${yaw}도로 ${n}마리 이어서`, worst < 0.3 && drops() === n && table.size === size, { 가장어긋남: +worst.toFixed(2), 놓은수: drops() });
     }
     plain();
 
@@ -287,6 +287,57 @@ export async function emuTest(emu: Emu, bench: Bench, button: HTMLButtonElement)
       emu.run(0.3);
       return { l: f(off[0]!), r: f(off[1]!) };
     };
+    /** 바닥의 뒤 끝: 누울 때 축이 되어 책상에 그대로 있다 */
+    const heel = (): Vector3 => table.toRoom(new Vector3(0, 0, -0.103));
+    /**
+     * 두 손을 방의 두 자리에 두고(쥐고) 움직인다. 한 장면마다 가장 크게 바뀐 각도와 크기, 돌아간 폭을 잰다.
+     * air = 허공에서 옆 단추로, shake = 손떨림 (미터)
+     */
+    const steer = (at: readonly [V, V], move: (from: Vector3, k: number, side: number) => Vector3, o: { sec?: number; air?: boolean; shake?: number } = {}): { 툭: number; 돌아감: number; 떨림: number; 어긋남: number; 글: string } => {
+      const { sec = 0.8, air = false } = o;
+      // 컨트롤러는 손보다 훨씬 덜 떨리고, 그만큼 덜 걸러서 읽는다
+      const shake = (o.shake ?? 0) * (pads ? 0.25 : 1);
+      const hold = (on: boolean): void => {
+        if (!air) (['left', 'right'] as const).forEach((s) => grab(s, on));
+        else {
+          for (const s of ['left', 'right'] as const) emu.press(s, 'squeeze', on);
+          emu.run(0.1);
+        }
+      };
+      put('left', at[0]);
+      put('right', at[1]);
+      const base = (['left', 'right'] as const).map((s, i) => new Vector3(...near(s, air ? undefined : at[i as 0 | 1])));
+      if (air) base.forEach((b, i) => b.fromArray(at[i as 0 | 1]));
+      hold(true);
+      const h0 = table.heading;
+      let [툭, 돌아감, 떨림] = [0, 0, 0];
+      let [t0, y0, s0] = [table.tilt, table.heading, table.size];
+      let n = 0;
+      const step = (k: number, still: boolean): void => {
+        n++;
+        const j = (i: number, f1: number): number => Math.sin(n * f1 + i * 2) * shake;
+        (['left', 'right'] as const).forEach((s, i) => put(s, move(base[i]!.clone(), k, i ? 1 : -1).add(new Vector3(j(i, 1.9), j(i, 2.7), j(i, 2.3))).toArray()));
+        const d = Math.max(Math.abs(table.tilt - t0), Math.abs(table.heading - y0)) / DEG;
+        const g = Math.abs(table.size - s0) * 100;
+        if (still) 떨림 = Math.max(떨림, d, g);
+        else 툭 = Math.max(툭, d);
+        돌아감 = Math.max(돌아감, Math.abs(table.heading - h0) / DEG);
+        [t0, y0, s0] = [table.tilt, table.heading, table.size];
+      };
+      emu.run(sec, (k) => step(k, false));
+      emu.run(0.3, () => step(1, false));
+      const 글 = m.grip.view.words.join('');
+      emu.run(0.4, () => step(1, true));
+      const off = [0, 1].map((i) => {
+        const s = m.input.pinchers[i as 0 | 1].sample;
+        return air || !m.grip.hands.has(i) ? 0 : m.grip.hands.spot(i, new Vector3()).distanceTo(new Vector3(s.px, s.py, s.pz));
+      });
+      hold(false);
+      aside();
+      emu.run(0.3);
+      return { 툭: f(툭), 돌아감: f(돌아감), 떨림: f(떨림), 어긋남: f(Math.max(...off)), 글 };
+    };
+    const ropes = (up = 0.24): [V, V] => [rope(-1, up), rope(1, up)];
     const mid = (): Vector3 => new Vector3(...rope(-1)).add(new Vector3(...rope(1))).multiplyScalar(0.5);
     const gestures = (who: string): void => {
       fresh();
@@ -325,10 +376,32 @@ export async function emuTest(emu: Emu, bench: Bench, button: HTMLButtonElement)
       ok(`${who}: 두 손으로 돌리기 (40도)`, Math.abs(by - 40) < 9 && Math.abs(table.size - 1) < 0.06 && o.l < 0.04 && o.r < 0.04, { 돈: f(by), ...o, ...pose3() });
       // 기울이기
       plain();
-      o = both((v, k, side) => (side > 0 ? v.add(new Vector3(0, 0.16 * k, 0)) : v));
-      ok(`${who}: 한쪽을 들면 기운다`, table.tilt / DEG > 12 && table.tilt / DEG <= 45, { ...o, ...pose3() });
+      for (const hand of [-1, 1]) {
+        plain();
+        const h = heel();
+        const r = steer(ropes(), (v, k, side) => (side === hand ? v.add(new Vector3(0, 0.14 * k, 0)) : v), { shake: 0.002 });
+        const lean = table.tilt / DEG;
+        ok(`${who}: ${hand < 0 ? '왼손' : '오른손'}을 들면 뒤로 눕는다`, lean < -12 && lean >= -45 && r.돌아감 < 4 && r.툭 < 3 && r.떨림 < 1 && /기울기 \d+도/.test(r.글) && !r.글.includes('-'), { ...r, 축이간거리: f(heel().distanceTo(h)), ...pose3() });
+        const back = steer(ropes(), (v, k, side) => (side === hand ? v.add(new Vector3(0, -0.16 * k, 0)) : v), { shake: 0.002 });
+        ok(`${who}: 내리면 다시 선다`, table.tilt === 0 && back.돌아감 < 4 && back.툭 < 3, { ...back, ...pose3() });
+      }
+      // 두 손이 앞뒤로 벌어졌을 때: 앞에 선 밧줄과 뒤쪽 위의 밧줄. 잡은 곳이 손을 따라온다
+      plain();
+      const behind = table.toRoom(new Vector3(0.12, 0.422, -0.094)).toArray();
+      const deep = steer([rope(-1, 0.2), behind], (v, k, side) => (side > 0 ? v.add(new Vector3(0, -0.05 * k, -0.09 * k)) : v.add(new Vector3(0, 0.05 * k, 0))), { shake: 0.001 });
+      ok(`${who}: 앞뒤로 벌려 잡아도 밧줄이 손을 따라온다`, table.tilt / DEG < -5 && deep.툭 < 4 && deep.떨림 < 1.5 && deep.어긋남 < 0.04, { ...deep, ...pose3() });
+      // 두 손이 가까울 때: 같은 옆의 위와 아래, 앞의 낮은 밧줄에 나란히
+      plain();
+      const stacked = steer([rope(1, 0.18), rope(1, 0.3)], (v, k, side) => (side > 0 ? v.add(new Vector3(0, 0, -0.06 * k)) : v), { shake: 0.002 });
+      ok(`${who}: 한쪽 옆을 위아래로 포개어 잡아도 휙 돌지 않는다`, stacked.돌아감 < 6 && stacked.툭 < 4 && stacked.떨림 < 2, { ...stacked, ...pose3() });
+      plain();
+      const low = (x: number): V => table.toRoom(new Vector3(x, 0.047, 0.0725)).toArray();
+      const close2 = steer([low(-0.05), low(0.05)], (v, k, side) => (side > 0 ? v.add(new Vector3(0, 0.05 * k, 0)) : v), { shake: 0.002 });
+      ok(`${who}: 앞의 낮은 밧줄을 가까이 나란히 잡아도 얌전하다`, close2.돌아감 < 12 && close2.툭 < 4 && close2.떨림 < 2, { ...close2, ...pose3() });
+      plain();
+      steer(ropes(), (v, k, side) => (side > 0 ? v.add(new Vector3(0, 0.13 * k, 0)) : v));
       carry('left', 3.1);
-      ok(`${who}: 기울인 채로 집어 놓기 (3.1)`, close(3.1, 0.4), spot());
+      ok(`${who}: 누운 채로 집어 놓기 (3.1)`, close(3.1, 0.4), spot());
       // 함께 톡톡
       const tap = (): void => {
         for (const on of [true, false]) {
@@ -389,7 +462,7 @@ export async function emuTest(emu: Emu, bench: Bench, button: HTMLButtonElement)
     };
     // 밧줄은 어느 높이에서든 잡힌다: 점수판의 단추나 동물이 가로채지 않는다
     const lost: string[] = [];
-    for (const [size, tilt, yaw] of [[0.5, 0, 0], [1, 0, 0], [1, 30, 30], [2.5, 0, 0], [2.5, 0, -40]] as const) {
+    for (const [size, tilt, yaw] of [[0.5, 0, 0], [1, 0, 0], [1, -30, 30], [1, -45, 0], [2.5, 0, 0], [2.5, 0, -40]] as const) {
       fresh();
       pose(size, tilt, yaw);
       for (const k of [-1, 1]) for (const up of [0.1, 0.17, 0.24, 0.31, 0.38]) {
@@ -449,6 +522,22 @@ export async function emuTest(emu: Emu, bench: Bench, button: HTMLButtonElement)
     aside();
     const moved = table.centre.clone().sub(c1);
     ok('컨트롤러 옆 단추로 허공을 쥐고 옮기기', moved.distanceTo(new Vector3(0, 0.05, -0.1)) < 0.03, { 옮김: moved.toArray().map(f) });
+    // 허공을 쥐고 눕히기: 나란히, 가까이, 앞뒤로
+    for (const [name, at] of [
+      ['나란히', [[-0.2, 0.8, -0.1], [0.2, 0.8, -0.1]]],
+      ['가까이', [[-0.04, 0.8, -0.1], [0.04, 0.8, -0.1]]],
+      ['앞뒤로', [[-0.1, 0.8, -0.02], [0.1, 0.8, -0.24]]],
+    ] as [string, [V, V]][]) {
+      plain();
+      const h = heel();
+      // 앞뒤로 벌어졌으면 앞의 손(왼손)을 든다
+      const who2 = name === '앞뒤로' ? -1 : 1;
+      const r = steer(at, (v, k, side) => (side === who2 ? v.add(new Vector3(0, 0.12 * k, 0)) : v), { air: true, shake: 0.002 });
+      const lean = table.tilt / DEG;
+      ok(`옆 단추로 허공을 쥐고 눕히기 (${name})`, lean < -10 && lean >= -45 && r.돌아감 < 8 && r.툭 < 4 && r.떨림 < 2, { ...r, 축이간거리: f(heel().distanceTo(h)), ...pose3() });
+      const b = steer(at, (v, k, side) => (side === who2 ? v.add(new Vector3(0, -0.16 * k, 0)) : v), { air: true, shake: 0.002 });
+      ok(`허공에서 내리면 다시 선다 (${name})`, table.tilt / DEG > -3 && b.툭 < 4, { ...b, ...pose3() });
+    }
     plain();
     emu.stick('right', 0, -1);
     emu.run(0.5);
@@ -462,7 +551,7 @@ export async function emuTest(emu: Emu, bench: Bench, button: HTMLButtonElement)
     emu.run(0.4);
     emu.stick('right', 0, 0);
     emu.run(0.1);
-    ok('스틱: 오른쪽 위아래 크기, 왼쪽 위아래 기울기, 옆으로 돌리기', grown > 1.2 && leaned > 8 && Math.abs(table.spin / DEG) > 15, pose3());
+    ok('스틱: 오른쪽 위아래 크기, 왼쪽을 위로 밀면 눕고, 옆으로 돌리기', grown > 1.2 && leaned < -8 && Math.abs(table.spin / DEG) > 15, pose3());
     plain();
     pads = false;
     emu.device.primaryInputMode = 'hand';
