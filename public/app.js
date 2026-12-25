@@ -788,11 +788,11 @@
     nap: '같은 동물끼리 모아 재우기',
   };
 
-  // 맨 위 큰 그림에 차례로 나오는 게임. tint = 그림이 스며드는 바탕색, pc·phone = 그림에서 보일 자리(object-position).
+  // 맨 위 큰 그림에 차례로 나오는 게임 (앞 셋의 순서는 사용자가 정함). tint = 그림이 스며드는 바탕색, pc·phone = 그림에서 보일 자리(object-position).
   const FEATURED = [
-    { key: 'alkkagi', tint: '#1d1510', pc: '50% 45%', phone: '60% 50%' },
     { key: 'liar', tint: '#160f1e', pc: '50% 40%', phone: '100% 50%' },
     { key: 'chosung', tint: '#1a0f08', pc: '50% 30%', phone: '100% 50%' },
+    { key: 'alkkagi', tint: '#1d1510', pc: '50% 45%', phone: '60% 50%' },
     { key: 'balance', tint: '#270f15', pc: '50% 30%', phone: '100% 50%' },
   ];
   const SLIDE_MS = 7000;
