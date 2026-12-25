@@ -1,6 +1,6 @@
 // 규칙: 놓기, 합치기, 점수, 끝. 화면과 시계를 모른다: step()을 부른 만큼만 흐른다.
 // 씨앗과 "몇 번째 걸음에 어디에 놓았나"가 같으면 판도 같다.
-import { ANIMALS, PHYSICS, RULES, TUB, WHALE } from '../numbers.js';
+import { ANIMALS, PHYSICS, RULES, BASKET, WHALE } from '../numbers.js';
 import { World } from './physics.js';
 import { Rng } from './rng.js';
 
@@ -68,7 +68,7 @@ export class Game {
   /** 놓을 수 있는 자리로 @param {number} x @param {number} [kind] */
   aim(x, kind = this.held) {
     const { r } = /** @type {typeof ANIMALS[number]} */ (ANIMALS[kind]);
-    return Math.max(r, Math.min(TUB.w - r, x));
+    return Math.max(r, Math.min(BASKET.w - r, x));
   }
 
   /** 들고 있는 동물을 놓는다. 아직 못 놓으면 null @param {number} x */
@@ -94,7 +94,7 @@ export class Game {
   /** 곧게 떨어지면 어느 높이에서 처음 닿는가 @param {number} x @param {number} [kind] */
   landing(x, kind = this.held) {
     const { r } = /** @type {typeof ANIMALS[number]} */ (ANIMALS[kind]);
-    const { w, h, corner } = TUB;
+    const { w, h, corner } = BASKET;
     let y = h - r;
     if (r < corner && (x < corner || x > w - corner)) {
       const dx = x < corner ? corner - x : x - (w - corner);
@@ -183,10 +183,10 @@ export class Game {
     }
     const { r, points: base } = /** @type {typeof ANIMALS[number]} */ (ANIMALS[kind]);
     const from = a.full;
-    const p = this.put(kind, Math.max(from, Math.min(TUB.w - from, x)), Math.min(TUB.h - from, y), from);
+    const p = this.put(kind, Math.max(from, Math.min(BASKET.w - from, x)), Math.min(BASKET.h - from, y), from);
     p.vx = vx;
     p.vy = vy - PHYSICS.hop;
-    // 이미 욕조 안의 동물이다
+    // 이미 바구니 안의 동물이다
     p.landed = this.tick;
     for (const o of this.pieces) {
       if (o === p) continue;
@@ -220,7 +220,7 @@ export class Game {
 
   /** 가라앉은 동물 가운데 가장 높은 꼭대기에서 테두리까지 남은 길이 (넘으면 0보다 작다) */
   room() {
-    let room = TUB.h;
+    let room = BASKET.h;
     for (const p of this.pieces) if (p.landed >= 0 && this.tick - p.landed > secs(0.5) && p.y - p.r < room) room = p.y - p.r;
     return room;
   }

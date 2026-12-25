@@ -1,7 +1,7 @@
 // 동그라미만 다루는 작은 물리. 화면을 모른다.
 // 더하기·빼기·곱하기·나누기·제곱근만 써서 어느 기기에서나 끝자리까지 같다: 나중에 모두가 같은 판을 두고, 서버가 다시 굴려 볼 수 있다.
 // 푸는 법: 닿은 곳마다 밀어내는 힘을 여러 번 고쳐 가며 맞추고(지난번 힘에서 시작), 겹친 만큼은 부드럽게 밀어낸 뒤 그 빠르기는 지운다.
-import { PHYSICS as P, TUB } from '../numbers.js';
+import { PHYSICS as P, BASKET } from '../numbers.js';
 
 export const STEP = 1 / P.rate;
 /** 이만큼 떨어져 있어도 곧 닿을 것으로 보고 함께 푼다 (빨라도 뚫고 지나가지 않게) */
@@ -84,9 +84,9 @@ export class World {
     this.contacts.push(c);
   }
 
-  /** 욕조의 벽, 바닥, 둥근 모서리. 벽은 테두리 위로도 이어진다 @param {Body} b */
+  /** 바구니의 벽, 바닥, 둥근 모서리. 벽은 테두리 위로도 이어진다 @param {Body} b */
   walls(b) {
-    const { w, h, corner: c } = TUB;
+    const { w, h, corner: c } = BASKET;
     const cy = h - c;
     if (b.y > cy && (b.x < c || b.x > w - c)) {
       const cx = b.x < c ? c : w - c;
@@ -175,7 +175,7 @@ export class World {
 
     for (const b of list) {
       if (b.r < b.full) b.r = Math.min(b.full, b.r + b.grow);
-      b.vy += P.gravity * STEP;
+      if (b.vy < P.floaty) b.vy = Math.min(P.floaty, b.vy + P.gravity * STEP);
       const air = 1 - P.air * STEP;
       b.vx *= air;
       b.vy *= air;
@@ -253,11 +253,11 @@ export class World {
       return Math.sqrt(dx * dx + dy * dy) - a.r - b.r;
     }
     if (c.side === 1) return a.x - a.r;
-    if (c.side === 2) return TUB.w - a.x - a.r;
-    if (c.side === 3) return TUB.h - a.y - a.r;
-    const cx = c.nx > 0 ? TUB.corner : TUB.w - TUB.corner;
+    if (c.side === 2) return BASKET.w - a.x - a.r;
+    if (c.side === 3) return BASKET.h - a.y - a.r;
+    const cx = c.nx > 0 ? BASKET.corner : BASKET.w - BASKET.corner;
     const dx = cx - a.x;
-    const dy = TUB.h - TUB.corner - a.y;
-    return TUB.corner - Math.sqrt(dx * dx + dy * dy) - a.r;
+    const dy = BASKET.h - BASKET.corner - a.y;
+    return BASKET.corner - Math.sqrt(dx * dx + dy * dy) - a.r;
   }
 }

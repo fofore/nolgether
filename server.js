@@ -177,11 +177,11 @@ app.get(['/puzzle', '/puzzle/index.html'], (req, res) => {
   res.set('Cache-Control', 'no-cache');
   res.sendFile(path.join(PUBLIC_DIR, 'puzzle', 'index.html'));
 });
-// 동물 목욕탕은 bath/ 폴더에서 따로 만들어 public/bath 에 넣어 둔다. 아직 홈페이지에는 안 보이고 주소로만 들어온다.
-app.get(['/bath', '/bath/index.html'], (req, res) => {
-  if (req.path === '/bath') return res.redirect(302, '/bath/');
+// 동물 낮잠은 nap/ 폴더에서 따로 만들어 public/nap 에 넣어 둔다. 아직 홈페이지에는 안 보이고 주소로만 들어온다.
+app.get(['/nap', '/nap/index.html'], (req, res) => {
+  if (req.path === '/nap') return res.redirect(302, '/nap/');
   res.set('Cache-Control', 'no-cache');
-  res.sendFile(path.join(PUBLIC_DIR, 'bath', 'index.html'));
+  res.sendFile(path.join(PUBLIC_DIR, 'nap', 'index.html'));
 });
 app.use(express.static(PUBLIC_DIR, { index: false }));
 app.get('/qr/:code.svg', async (req, res) => {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ANIMALS, PHYSICS, RULES, TUB, WHALE } from '../src/numbers.js';
+import { ANIMALS, PHYSICS, RULES, BASKET, WHALE } from '../src/numbers.js';
 import { Game, Order } from '../src/sim/game.js';
 import { Rng } from '../src/sim/rng.js';
 
@@ -21,9 +21,9 @@ function overlap(g) {
   }
   return most;
 }
-/** 욕조 밖으로 나간 길이 (벽, 바닥, 둥근 모서리) */
+/** 바구니 밖으로 나간 길이 (벽, 바닥, 둥근 모서리) */
 function outside(p) {
-  const { w, h, corner: c } = TUB;
+  const { w, h, corner: c } = BASKET;
   let out = Math.max(p.r - p.x, p.x + p.r - w, p.y + p.r - h);
   if (p.y > h - c && (p.x < c || p.x > w - c)) out = Math.max(out, Math.hypot(p.x - (p.x < c ? c : w - c), p.y - (h - c)) + p.r - c);
   return out;
@@ -36,7 +36,7 @@ function packed(seed, top = 2) {
   g.rim = () => {};
   while (g.room() > top && g.pieces.length < 90) {
     const k = Math.floor(rng.next() * rng.next() * 8);
-    g.put(k, g.aim(rng.next() * TUB.w, k), -RULES.dropFrom);
+    g.put(k, g.aim(rng.next() * BASKET.w, k), -RULES.dropFrom);
     run(g, 0.45);
   }
   return g;
@@ -45,8 +45,8 @@ function packed(seed, top = 2) {
 test('같은 동물 둘이 닿으면 다음 동물 하나가 되고 점수가 오른다', () => {
   for (let k = 0; k < WHALE; k++) {
     const g = new Game(1);
-    g.put(k, 5, TUB.h - R(k));
-    g.put(k, 5.05, TUB.h - 3 * R(k) - 2);
+    g.put(k, 5, BASKET.h - R(k));
+    g.put(k, 5.05, BASKET.h - 3 * R(k) - 2);
     run(g, 1);
     assert.deepEqual(kinds(g), [k + 1], ANIMALS[k].name);
     assert.equal(g.score, ANIMALS[k + 1].points);
@@ -66,7 +66,7 @@ test('다른 동물은 닿아도 그대로', () => {
 test('셋이 한꺼번에 닿으면 둘만 합쳐지고 하나는 남는다', () => {
   const g = new Game(1);
   const r = R(2);
-  const y = TUB.h - r;
+  const y = BASKET.h - r;
   // 정삼각형으로 서로 닿아 있다
   g.put(2, 5 - r, y);
   g.put(2, 5 + r, y);
@@ -82,7 +82,7 @@ test('셋이 한꺼번에 닿으면 둘만 합쳐지고 하나는 남는다', ()
 test('넷이 한꺼번에 닿으면 두 쌍', () => {
   const g = new Game(1);
   const r = R(1);
-  for (const x of [2, 2 + 2 * r, 7, 7 + 2 * r]) g.put(1, x, TUB.h - r);
+  for (const x of [2, 2 + 2 * r, 7, 7 + 2 * r]) g.put(1, x, BASKET.h - r);
   run(g, PHYSICS.mergeRest);
   assert.equal(merges(g).length, 2);
   assert.deepEqual(kinds(g), [2, 2]);
@@ -91,10 +91,10 @@ test('넷이 한꺼번에 닿으면 두 쌍', () => {
 test('합쳐진 것이 또 합쳐지면 연달아: 하나씩 보이게 사이를 두고, 점수는 더 크게', () => {
   const g = new Game(1);
   // 토끼 곁에 개구리, 그 틈 위에 햄스터 둘
-  g.put(3, R(3), TUB.h - R(3) - 0.1);
-  g.put(2, R(3) * 2 + R(2) * 0.96, TUB.h - R(2));
-  g.put(1, 2.55, 9.2);
-  g.put(1, 2.6, 7.2);
+  g.put(3, R(3), BASKET.h - R(3) - 0.1);
+  g.put(2, R(3) * 2 + R(2) * 0.96, BASKET.h - R(2));
+  g.put(1, 2.75, 9.2);
+  g.put(1, 2.8, 7.2);
   run(g, 2);
   const m = merges(g);
   assert.deepEqual(m.map((e) => e.kind), [2, 3, 4]);
@@ -110,16 +110,16 @@ test('점수는 큰 동물일수록 크고, 연달아의 배수에는 끝이 있
   const g = new Game(1);
   g.chain = 40;
   g.chainAt = 0;
-  g.put(4, 4, TUB.h - R(4));
-  g.put(4, 4 + 2 * R(4), TUB.h - R(4));
+  g.put(4, 4, BASKET.h - R(4));
+  g.put(4, 4 + 2 * R(4), BASKET.h - R(4));
   run(g, PHYSICS.mergeRest);
   assert.equal(g.score, ANIMALS[5].points * RULES.chainMost);
 });
 
 test('고래 둘은 함께 사라지고 큰 점수', () => {
   const g = new Game(1);
-  g.put(WHALE, R(WHALE), TUB.h - R(WHALE) - 0.05);
-  g.put(WHALE, TUB.w - R(WHALE), 5);
+  g.put(WHALE, R(WHALE), BASKET.h - R(WHALE) - 0.05);
+  g.put(WHALE, BASKET.w - R(WHALE), 5);
   g.put(0, 9.3, 11);
   run(g, 1.5);
   assert.deepEqual(kinds(g), [0]);
@@ -203,7 +203,7 @@ test('동물의 차례는 씨앗에만 달렸고 작은 동물만 나온다', ()
   }
 });
 
-test('빠르게 놓아도 기다림이 있고, 욕조 밖을 겨눠도 안에 떨어진다', () => {
+test('빠르게 놓아도 기다림이 있고, 바구니 밖을 겨눠도 안에 떨어진다', () => {
   const g = new Game(2);
   assert.ok(g.drop(-50));
   assert.equal(g.drop(3), null);
@@ -215,7 +215,7 @@ test('빠르게 놓아도 기다림이 있고, 욕조 밖을 겨눠도 안에 �
   for (const p of g.pieces) assert.ok(outside(p) < 0.02);
 });
 
-test('마구 놓는 동안에도 욕조를 벗어나거나 쏘아져 나가지 않는다', () => {
+test('마구 놓는 동안에도 바구니를 벗어나거나 쏘아져 나가지 않는다', () => {
   for (let seed = 0; seed < 6; seed++) {
     const g = new Game(seed);
     const rng = new Rng(seed * 31 + 1);
@@ -239,7 +239,7 @@ test('마구 놓는 동안에도 욕조를 벗어나거나 쏘아져 나가지 �
   }
 });
 
-test('가득 찬 욕조는 멈추고, 눈에 띄게 겹치지 않고, 그대로 있는다', () => {
+test('가득 찬 바구니는 멈추고, 눈에 띄게 겹치지 않고, 그대로 있는다', () => {
   for (let seed = 0; seed < 6; seed++) {
     const g = packed(seed);
     assert.ok(g.pieces.length > 15);

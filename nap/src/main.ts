@@ -1,4 +1,4 @@
-import { ANIMALS, PHYSICS } from './numbers.js';
+import { ANIMALS, FEEL, PHYSICS } from './numbers.js';
 import { Game } from './sim/game.js';
 import { Sound } from './audio/sound.ts';
 import { Stage } from './view/stage.ts';
@@ -10,14 +10,27 @@ const testing = query.has('test');
 const STEP = 1 / PHYSICS.rate;
 
 const sound = new Sound();
-const stage = new Stage(box);
+const canvas = $<HTMLCanvasElement>('view');
+const sorry = (text: string) => {
+  $('sorry').textContent = text;
+  $('sorry').hidden = !text;
+};
+let stage!: Stage;
+try {
+  stage = new Stage(box, canvas);
+} catch (e) {
+  // 3D를 못 그리는 기기: 까만 화면 대신 한마디
+  document.querySelector<HTMLElement>('.info')!.hidden = true;
+  sorry('이 기기에서는 3D 화면이 안 열려요');
+  throw e;
+}
 const less = matchMedia('(prefers-reduced-motion: reduce)');
 const soften = () => { stage.calm = stage.fx.less = less.matches; };
 less.addEventListener('change', soften);
 soften();
 
 let game!: Game;
-/** 놓을 자리 (욕조 칸) */
+/** 놓을 자리 (바구니 칸) */
 let aim = 5;
 let shown = 0;
 let nextShown = -1;
@@ -37,6 +50,7 @@ function start(with_ = seed()): void {
   waiting = 0;
   score(0);
   $('result').hidden = true;
+  document.body.classList.remove('over');
 }
 
 function score(n: number): void {
@@ -47,14 +61,14 @@ function buzz(ms: number | number[]): void {
   if (!less.matches) navigator.vibrate?.(ms);
 }
 
-// ---------- 손가락과 마우스: 옆으로 움직여 고르고, 떼면 떨어진다. 욕조 밖으로 끌고 나가도 이어진다
+// ---------- 손가락과 마우스: 옆으로 움직여 고르고, 떼면 떨어진다. 바구니 밖으로 끌고 나가도 이어진다
 
 let finger = -1;
 /** 아직 다음 동물이 준비되지 않았을 때 놓은 것은 잠깐 기억했다가 놓는다 */
 let waiting = 0;
 
 function release(): void {
-  if (game.over) return;
+  if (game.over || !open) return;
   if (!game.drop(aim)) waiting = 0.3;
 }
 
@@ -63,15 +77,15 @@ box.addEventListener('pointerdown', (e) => {
   if (finger >= 0 || e.button !== 0) return;
   finger = e.pointerId;
   box.setPointerCapture(e.pointerId);
-  aim = game.aim(stage.toTub(e.clientX));
+  aim = game.aim(stage.toBasket(e.clientX));
 });
 box.addEventListener('pointermove', (e) => {
-  if (e.pointerId === finger || (finger < 0 && e.pointerType === 'mouse')) aim = game.aim(stage.toTub(e.clientX));
+  if (e.pointerId === finger || (finger < 0 && e.pointerType === 'mouse')) aim = game.aim(stage.toBasket(e.clientX));
 });
 box.addEventListener('pointerup', (e) => {
   if (e.pointerId !== finger) return;
   finger = -1;
-  aim = game.aim(stage.toTub(e.clientX));
+  aim = game.aim(stage.toBasket(e.clientX));
   sound.unlock();
   release();
 });
@@ -95,7 +109,10 @@ addEventListener('blur', () => keys.clear());
 
 // ---------- 한 화면씩
 
-stage.plop = (power, p) => sound.plop(power, p.r);
+stage.landed = () => {
+  sound.cushion();
+  buzz(18);
+};
 
 function happened(): void {
   for (const e of game.events) {
@@ -103,8 +120,9 @@ function happened(): void {
     if (e.type === 'drop') sound.drop();
     else if (e.type === 'hit') {
       const p = game.pieces.find((q) => q.id === e.a);
-      sound.bump(Math.min(1, e.speed / 45), p?.r ?? 1);
-    } else if (e.type === 'merge') {
+      sound.settle(Math.min(1, e.speed / 26), p?.r ?? 1);
+    } else if (e.type === 'land') sound.yawn(ANIMALS[game.pieces.find((q) => q.id === e.id)?.kind ?? 0]!.r);
+    else if (e.type === 'merge') {
       sound.merge(e.kind, e.chain);
       buzz(6 + e.kind * 3 + Math.min(4, e.chain - 1) * 3);
     } else if (e.type === 'whales') {
@@ -112,8 +130,8 @@ function happened(): void {
       buzz([40, 40, 80]);
     } else if (e.type === 'end') {
       sound.end();
-      buzz([30, 50, 60]);
-      ended = 1.35;
+      ended = FEEL.endFor;
+      document.body.classList.add('over');
     }
   }
   game.events.length = 0;
@@ -140,11 +158,11 @@ function frame(dt: number): void {
   }
   if (nextShown !== game.next) {
     nextShown = game.next;
-    stage.portrait($<HTMLCanvasElement>('next'), nextShown, 'calm');
+    stage.portrait($<HTMLCanvasElement>('next'), nextShown, 'drowsy');
     $('next').setAttribute('aria-label', `다음은 ${ANIMALS[nextShown]!.name}`);
   }
-  stage.draw(game, dt, aim, left / STEP);
   if (ended > 0 && (ended -= dt) <= 0) finish();
+  stage.draw(game, dt, aim, left / STEP);
 }
 
 function finish(): void {
@@ -168,8 +186,13 @@ function resize(): void {
   const wide = innerWidth > innerHeight * 1.05;
   document.body.classList.toggle('wide', wide);
   stage.resize(wide);
-  document.body.style.setProperty('--half', `${Math.round(stage.layout.unit * 5.95)}px`);
-  if (nextShown >= 0) nextShown = -1;
+  const half = Math.round(stage.layout.unit * 6.1);
+  document.body.style.setProperty('--half', `${half}px`);
+  // 옆자리가 넉넉하면 결과는 바구니 옆에: 모두 깨는 모습을 가리지 않는다
+  document.body.classList.toggle('side', wide && innerWidth / 2 - half > 250);
+  nextShown = -1;
+  if (game && open && !$('result').hidden) stage.portrait($<HTMLCanvasElement>('face'), game.biggest, 'happy');
+  if (game && open) frame(0);
 }
 new ResizeObserver(resize).observe(box);
 addEventListener('resize', resize);
@@ -177,14 +200,35 @@ addEventListener('resize', resize);
 let last = 0;
 /** 시험할 때 화면을 세워 두고 한 장씩 넘겨 본다 */
 let paused = false;
+let open = false;
 function loop(now: number): void {
   requestAnimationFrame(loop);
-  const dt = Math.min(0.1, (now - last) / 1000);
+  const real = (now - last) / 1000;
+  const dt = Math.min(0.1, real);
   last = now;
-  if (paused) return;
+  if (paused || lost) return;
+  // 놓을 수 있는 네 동물이 다 빚어질 때까지 잠깐
+  if (!open) {
+    if (!stage.herd.ready([0, 1, 2, 3])) return;
+    open = true;
+    canvas.classList.add('open');
+  }
+  if (stage.quality.frame(real)) nextShown = -1;
   frame(dt);
-  stage.sprites.warm();
 }
+
+// 그림판을 잃으면 멈췄다가, 돌아오면 이어서 그린다
+let lost = false;
+canvas.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault();
+  lost = true;
+  sorry('화면을 다시 그리고 있어요');
+});
+canvas.addEventListener('webglcontextrestored', () => {
+  lost = false;
+  sorry('');
+  resize();
+});
 document.addEventListener('visibilitychange', () => sound.sleep(document.hidden));
 
 resize();

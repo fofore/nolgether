@@ -1,12 +1,12 @@
 // 저절로 두는 사람들. 화면 없이 여러 판을 돌려 숫자를 맞출 때 쓴다.
-import { ANIMALS, TUB } from '../src/numbers.js';
+import { ANIMALS, BASKET } from '../src/numbers.js';
 import { Game } from '../src/sim/game.js';
 import { Rng } from '../src/sim/rng.js';
 
 /** @typedef {(g: Game, rng: Rng) => number} Player 놓을 자리를 고른다 */
 
 /** 아무 데나 @type {Player} */
-export const random = (_g, rng) => rng.next() * TUB.w;
+export const random = (_g, rng) => rng.next() * BASKET.w;
 
 /**
  * 같은 동물에 닿는 자리가 있으면 그리로, 없으면 낮은 곳. 큰 것은 왼쪽, 작은 것은 오른쪽으로 모으고,
@@ -16,10 +16,10 @@ export const random = (_g, rng) => rng.next() * TUB.w;
 export function tidy(g) {
   const kind = g.held;
   const { r } = ANIMALS[kind];
-  let best = TUB.w / 2;
+  let best = BASKET.w / 2;
   let most = -1e9;
   for (let i = 0; i <= 48; i++) {
-    const x = g.aim(r + ((TUB.w - 2 * r) * i) / 48);
+    const x = g.aim(r + ((BASKET.w - 2 * r) * i) / 48);
     const { y, on } = g.landing(x);
     let s = y * 0.9;
     if (on?.kind === kind) s += 9;
@@ -32,7 +32,7 @@ export function tidy(g) {
         s += by === 1 ? 1.4 : by > 1 ? -0.25 * by : 0.9 * by * (p.y > y ? 1 : 0.4);
       }
     }
-    s -= Math.abs(x / TUB.w - (0.9 - kind * 0.12)) * 1.2;
+    s -= Math.abs(x / BASKET.w - (0.9 - kind * 0.12)) * 1.2;
     if (s > most) {
       most = s;
       best = x;
@@ -43,7 +43,7 @@ export function tidy(g) {
 
 /** 편하게 노는 사람: 대체로 같은 동물을 노리지만 여섯에 하나는 대충 놓고, 겨눔이 조금 흔들린다 @type {Player} */
 export function casual(g, rng) {
-  if (rng.next() < 1 / 6) return rng.next() * TUB.w;
+  if (rng.next() < 1 / 6) return rng.next() * BASKET.w;
   // 정규 분포 비슷하게: 0.35칸쯤 (전화에서 1cm쯤)
   return tidy(g, rng) + (rng.next() + rng.next() + rng.next() - 1.5) * 0.7;
 }
@@ -62,10 +62,10 @@ function copy(g) {
  * @type {Player}
  */
 export function expert(g) {
-  let best = TUB.w / 2;
+  let best = BASKET.w / 2;
   let most = -1e9;
   for (let i = 0; i < 16; i++) {
-    const x = g.aim((TUB.w * (i + 0.5)) / 16);
+    const x = g.aim((BASKET.w * (i + 0.5)) / 16);
     const c = copy(g);
     c.drop(x);
     for (let t = 0; t < 280 && !c.over; t++) c.step();
@@ -80,7 +80,7 @@ export function expert(g) {
         s += (by ? 0.5 : 1.6) / (1 + Math.max(0, d));
       }
       // 작은 것이 깊이 묻히면 나쁘다
-      s += (l[a].kind - 4) * (l[a].y / TUB.h) * 0.5;
+      s += (l[a].kind - 4) * (l[a].y / BASKET.h) * 0.5;
     }
     if (s > most) {
       most = s;
