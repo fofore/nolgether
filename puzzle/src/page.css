@@ -1,4 +1,4 @@
-/* 색과 글꼴은 놀게더 홈과 같게: 어두운 바탕에 민트 하나. 판과 동물은 캔버스(src/view)가 그린다 */
+/* 색과 글꼴은 놀게더 홈과 같게: 어두운 바탕에 민트 하나. 판과 동물은 캔버스(src/game)가 그린다 */
 :root {
   --bg: #0d1011;
   --panel: #161a1c;
@@ -43,7 +43,7 @@ p, h1 { margin: 0; }
   top: calc(6px + env(safe-area-inset-top));
   left: 50%;
   width: 100%;
-  max-width: 440px;
+  max-width: max(440px, calc(var(--w, 0px) + 32px));
   min-height: 52px;
   padding: 0 calc(16px + env(safe-area-inset-right)) 0 calc(16px + env(safe-area-inset-left));
   transform: translateX(-50%);
@@ -54,7 +54,9 @@ p, h1 { margin: 0; }
 }
 .logo { font-family: 'Jua', 'Pretendard Variable', sans-serif; font-weight: 400; font-size: 27px; line-height: 1; letter-spacing: -0.5px; }
 .logo::after { content: ''; display: inline-block; width: 7px; height: 7px; margin-left: 4px; border-radius: 50%; background: var(--accent); }
-.exit { min-height: 44px; padding: 0 10px; margin-right: -4px; display: inline-flex; align-items: center; border-radius: 12px; color: var(--sub); font-size: 14px; font-weight: 700; text-decoration: none; pointer-events: auto; }
+.right { display: flex; align-items: center; }
+.exit, #sound { min-height: 44px; padding: 0 10px; display: inline-flex; align-items: center; border: 0; border-radius: 12px; background: none; color: var(--sub); font-size: 14px; font-weight: 700; text-decoration: none; cursor: pointer; pointer-events: auto; }
+.exit { margin-right: -4px; }
 
 /* 자리는 main.ts가 판에 맞춰 정한다 (--x, --y, --w) */
 #info { position: fixed; left: var(--x); top: var(--y); width: var(--w); height: 52px; display: grid; grid-template-columns: 1fr auto; align-items: center; pointer-events: none; visibility: hidden; }
@@ -85,5 +87,5 @@ p, h1 { margin: 0; }
 
 @media (hover: hover) {
   .btn:hover, #test button:hover { background: #2a3235; }
-  .exit:hover { color: var(--ink); }
+  .exit:hover, #sound:hover { color: var(--ink); }
 }

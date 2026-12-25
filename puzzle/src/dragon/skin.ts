@@ -36,6 +36,8 @@ export interface DragonUniforms extends Uniforms {
   uLag: { value: number };
   /** 0 = 온전함, 1 = 모두 흩어짐 */
   uGone: { value: number };
+  /** 0 = 머리부터 흩어짐, 1 = 꼬리부터 */
+  uTail: { value: number };
   /** 판 아래는 아직 안 보인다 */
   uClip: { value: number };
   /** 속에서 비치는 빛 (꿈틀댈 때) */
@@ -50,6 +52,7 @@ export function dragonUniforms(shared: Shared, spine: THREE.Texture): DragonUnif
     uSpine: { value: spine },
     uLag: { value: 0.05 },
     uGone: { value: 0 },
+    uTail: { value: 0 },
     uClip: { value: BOARD.top },
     uHeat: { value: 0 },
     uUnder: { value: 1 },
@@ -115,12 +118,18 @@ export function dragonSkin(u: DragonUniforms, maps: { map: THREE.Texture | null;
 	vRest = vec3( position.xy, position.z + aAt.x );`,
       begin_vertex: `
 	vec3 transformed = spinePoint( position, spP, spF );
-	vAt = transformed;
-	vWay = objectNormal;`,
+	#ifdef USE_INSTANCING
+		vAt = ( instanceMatrix * vec4( transformed, 1.0 ) ).xyz;
+		vWay = mat3( instanceMatrix ) * objectNormal;
+	#else
+		vAt = transformed;
+		vWay = objectNormal;
+	#endif`,
     },
     fragmentTop: `${FIELD_GLSL}
 	uniform sampler3D uNoise;
 	uniform float uGone;
+	uniform float uTail;
 	uniform float uClip;
 	uniform float uHeat;
 	uniform float uUnder;
@@ -138,10 +147,19 @@ export function dragonSkin(u: DragonUniforms, maps: { map: THREE.Texture | null;
 	if ( uGone > 0.0 ) {
 		// 머리부터 꼬리로, 빛이 되어 흩어진다
 		float n = texture( uNoise, vRest * 0.62 ).r * 0.5 + texture( uNoise, vRest * 2.3 ).g * 0.5;
-		float at = n + clamp( vRest.z, -1.5, 13.0 ) * 0.055;
-		float cut = uGone * 1.95 - 0.12;
-		if ( at < cut ) discard;
-		gEdge = 1.0 - smoothstep( 0.0, 0.24, at - cut );
+		if ( uTail > 0.5 ) {
+			// 게임: 꼬리부터 머리로, 모양은 그대로 둔 채 속에서 빛이 차오르며 비치듯 옅어진다. 부서지는 조각은 없다
+			float at = ( 11.5 - clamp( vRest.z, -1.5, 13.0 ) ) * 0.075 + n * 0.12;
+			float left = smoothstep( 0.0, 0.5, at - uGone * 1.72 + 0.5 );
+			float grain = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) );
+			if ( left <= grain * 0.98 ) discard;
+			gEdge = 0.85 * ( 1.0 - left );
+		} else {
+			float at = n + clamp( vRest.z, -1.5, 13.0 ) * 0.055;
+			float cut = uGone * 1.95 - 0.12;
+			if ( at < cut ) discard;
+			gEdge = 1.0 - smoothstep( 0.0, 0.24, at - cut );
+		}
 	}`,
       color_fragment: head ? '' : PAINT,
       normal_fragment_maps: head

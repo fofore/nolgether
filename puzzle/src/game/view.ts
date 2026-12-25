@@ -1,0 +1,152 @@
+// 규칙이 알리는 일을 듣고 장면을 시작하고 끝내는 연출가. 규칙에는 아무것도 되돌려 주지 않는다.
+import * as THREE from 'three';
+import { BOARD, clamp } from '../dragon/numbers.ts';
+import type { Board, Ev } from '../sim/board.js';
+import { N, far2, xOf, yOf } from '../sim/kinds.js';
+import { Flock } from './flock.ts';
+import { Fx, TINT } from './fx.ts';
+import { Ground, spotX, spotZ } from './ground.ts';
+import { DragonScene } from './scenes/dragon.ts';
+import { FoxScene } from './scenes/fox.ts';
+import { PhoenixScene } from './scenes/phoenix.ts';
+import type { Cue, Scene, World } from './scenes/scene.ts';
+import { TigerScene } from './scenes/tiger.ts';
+import { Zoo } from './zoo.ts';
+
+type Fire = Extract<Ev, { e: 'fire' }>;
+
+export class View implements World {
+  readonly group = new THREE.Group();
+  readonly fx = new Fx();
+  readonly ground = new Ground(this.fx.shared);
+  readonly zoo = new Zoo(this.fx.shared);
+  readonly flock = new Flock(this.fx, this.ground, this.zoo);
+  cue: Cue = () => {};
+  /** 진동 */
+  buzz: (name: 'born' | 'tiger' | 'dragon' | 'phoenix' | 'fox' | 'pair') => void = () => {};
+  private scenes: Scene[] = [];
+  private lands = 0;
+
+  constructor() {
+    this.group.add(this.ground.group, this.flock.animals.group, this.zoo.group, this.fx.group);
+  }
+  reset(): void {
+    for (const s of this.scenes) s.end();
+    this.scenes = [];
+    this.flock.reset();
+    this.fx.reset();
+    this.ground.reset();
+  }
+  get busy(): boolean {
+    return this.scenes.length > 0 || this.flock.busy || this.fx.busy;
+  }
+  /** 지금 나와 있는 장면의 수 */
+  get acts(): number {
+    return this.scenes.length;
+  }
+
+  hear(b: Board, list: readonly Ev[]): void {
+    this.lands = 0;
+    for (const e of list) this.one(b, e);
+  }
+  private one(b: Board, e: Ev): void {
+    const { fx, flock, ground } = this;
+    if (e.e === 'swap') this.cue(e.how === 'back' ? 'back' : 'swap', spotX(xOf(e.b)));
+    else if (e.e === 'match') {
+      const mid = e.cells.reduce((s, c) => [s[0]! + xOf(c) / e.cells.length, s[1]! + yOf(c) / e.cells.length], [0, 0]);
+      e.ids.forEach((id, i) => flock.leave(id, e.animal, e.cells[i]!, i, e.makes ? 'merge' : 'pop', null, e.seat));
+      const [x, z] = [spotX(mid[0]!), spotZ(mid[1]!)];
+      flock.shove(mid[0]!, mid[1]!, 1.6, 2.4, 0.25);
+      if (!e.makes) fx.ring(x, z, TINT[e.animal], 0.5 + 0.12 * Math.min(5, e.ch), 0.42, 0.42, 0.014, 0.07);
+      this.cue(e.makes ? 'merge' : 'match', x, e.ch);
+    } else if (e.e === 'born') {
+      const p = b.cells[e.at];
+      if (p) flock.birth(p, e.at);
+      const hue = TINT[e.k];
+      const [x, z] = [spotX(xOf(e.at)), spotZ(yOf(e.at))];
+      fx.ring(x, z, hue, 1.5, 0.5, 0.45, 0.018);
+      fx.rays.beam(x, z, fx.clock, 0.55, 0.16, 0.02, hue);
+      fx.spray(at.set(x, BOARD.top + 0.015, z), 26, hue, 0.24, 0.6, 0.65, 0.0012);
+      ground.glow(e.at, hue, 1);
+      ground.thump(x, z, 0.12, 0.05);
+      this.cue('born', x, e.ch);
+      this.buzz('born');
+    } else if (e.e === 'hit') {
+      let best: Scene | null = null;
+      let near = 40;
+      for (const s of this.scenes) {
+        const when = s.claims(e.id, e.at);
+        if (when >= 0 && Math.abs(when - b.tick) < near) [near, best] = [Math.abs(when - b.tick), s];
+      }
+      const i = flock.souls.length;
+      flock.leave(e.id, e.k, e.at, i, best ? 'ride' : 'pop', best);
+      this.cue('chime', spotX(xOf(e.at)), i);
+    } else if (e.e === 'turn') {
+      if (e.quiet) return;
+      flock.turn(e.id);
+      const [x, z] = [spotX(xOf(e.at)), spotZ(yOf(e.at))];
+      fx.ring(x, z, TINT[e.k], 0.9, 0.4, 0.35, 0.014);
+      fx.spray(at.set(x, BOARD.top + 0.02, z), 12, TINT[e.k], 0.18, 0.5, 0.5);
+      ground.glow(e.at, TINT[e.k], 1);
+      this.cue('turn', x);
+    } else if (e.e === 'land') {
+      flock.land(e.id, e.v);
+      if (this.lands++ < 2) this.cue('land', spotX(xOf(e.at)), clamp(e.v / 84));
+    } else if (e.e === 'shuffle') this.cue('shuffle', 0);
+    else if (e.e === 'fire') this.fire(b, e);
+  }
+  private fire(b: Board, e: Fire): void {
+    this.flock.forget(e.id);
+    const from = b.tick;
+    this.buzz(e.pair ? 'pair' : e.k);
+    const { scenes } = this;
+    /** 이미 나와 있는 같은 동물의 수 */
+    const kin = (of: abstract new (...a: never[]) => Scene): number => scenes.filter((s) => s instanceof of).length;
+    if (e.act === 'leap') for (const g of e.to) scenes.push(new TigerScene(this, from, e.at, g, e.carry, kin(TigerScene)));
+    else if (e.act === 'fly') {
+      e.flights.forEach((f, i) => scenes.push(new DragonScene(this, from, e.at, f, e.lead, e.step, i === 0, kin(DragonScene))));
+      // 용과 불사조: 세 줄을 훑는 두 용 사이에서 불사조가 함께 날개를 편다
+      if (e.pair?.includes('phoenix')) scenes.push(new PhoenixScene(this, from, e.at, -1, e.lead, e.step, false));
+    } else if (e.act === 'burst') scenes.push(new PhoenixScene(this, from, e.at, e.r2, e.lead, e.spread, !!e.pair, kin(PhoenixScene)));
+    else if (e.act === 'spirit') scenes.push(new FoxScene(this, from, e.at, { marks: e.marks, start: e.start, flight: e.flight, end: e.end, turn: !!e.turn, spread: 0 }));
+    else {
+      const far = Math.max(...Array.from({ length: N }, (_, c) => Math.round(Math.sqrt(far2(c, e.at)) * e.spread)));
+      scenes.push(new FoxScene(this, from, e.at, { marks: [], start: e.lead, flight: 0, end: e.lead + far, turn: false, spread: e.spread }));
+    }
+  }
+
+  /** now = 지금이 몇 박째인가, ahead = 다음 박까지 지난 만큼 */
+  step(b: Board, ahead: number, dt: number): void {
+    const { fx, ground, flock, zoo } = this;
+    const now = b.tick + ahead;
+    fx.begin(dt);
+    ground.begin();
+    let left = 0;
+    for (const s of this.scenes) {
+      s.step(now, dt);
+      if (s.done) s.end();
+      else this.scenes[left++] = s;
+    }
+    this.scenes.length = left;
+    flock.scenes = this.scenes;
+    flock.update(b, now, ahead, dt);
+    zoo.draw(fx.clock);
+    ground.update(dt);
+    fx.end(dt);
+  }
+
+  /** 규칙의 판과 보이는 판이 같은가. 다르면 다른 칸을 적어 돌려준다 (시험) */
+  differs(b: Board): string[] {
+    const bad: string[] = [];
+    const shown = this.flock.shown();
+    for (let c = 0; c < N; c++) {
+      const p = b.cells[c];
+      const l = p && shown.find((q) => q.id === p.id);
+      if (!p || !l) bad.push(`${c} 없음`);
+      else if (l.k !== p.k || Math.abs(l.x - xOf(c)) + Math.abs(l.y - yOf(c)) > 0.01) bad.push(`${c} ${l.k} ${l.x},${l.y} != ${p.k}`);
+    }
+    if (shown.length !== N) bad.push(`모두 ${shown.length}`);
+    return bad;
+  }
+}
+const at = new THREE.Vector3();

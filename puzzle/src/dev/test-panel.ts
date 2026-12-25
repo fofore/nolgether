@@ -18,7 +18,6 @@ export function open(game: Game): void {
     b.type = 'button';
     b.textContent = label;
     b.addEventListener('click', () => {
-      game.sound.unlock();
       act(b);
     });
     rows[row]!.append(b);

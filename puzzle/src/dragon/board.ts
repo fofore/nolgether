@@ -38,7 +38,7 @@ function slab(m: Clay, w: number, d: number, round: number, rings: readonly (rea
   m.shade(t0);
 }
 
-function frame(): THREE.BufferGeometry {
+export function frame(): THREE.BufferGeometry {
   const m = new Clay();
   const { top, rim, round } = BOARD;
   const [w, d] = [(HALF_W + rim) * 2, (HALF_D + rim) * 2];
@@ -66,7 +66,7 @@ function frame(): THREE.BufferGeometry {
   return m.build();
 }
 
-function pad(): THREE.BufferGeometry {
+export function pad(): THREE.BufferGeometry {
   const m = new Clay();
   const s = CELL - 0.0022;
   slab(m, s, s, 0.0085, [

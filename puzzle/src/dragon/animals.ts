@@ -17,12 +17,16 @@ const body = (c: V3, low: number) => (n: V3): V3 => blend(dim(c, low), c, Math.m
 /** 앞면의 둥근 무늬: 가운데 (x, y), 반지름 (a, b) */
 const round = (n: V3, x: number, y: number, a: number, b: number): number => (n[2] > 0 ? 1 - Math.hypot((n[0] - x) / a, (n[1] - y) / b) : -1);
 const SEG = 16;
+/** 눈의 꼭짓점들 [처음, 끝, 눈의 높이]: 깜빡이고 눈길을 돌린다 */
+let eyes: [number, number, number][] = [];
 /** 신났을 때(j = 1) 눈이 커지고 반짝인다 */
 function eye(m: Clay, x: number, y: number, z: number, r: number, j: number): void {
+  eyes.push([m.count, 0, y]);
   const k = r * (1 + 0.3 * j);
   m.ball([x, y + 0.016 * j, z], [k, k * (1.12 + 0.06 * j), r * 0.6], INK, 0.12, 7);
   m.ball([x - r * 0.28, y + r * (0.42 + 0.35 * j), z + r * (0.5 + 0.03 * j)], [r * (0.33 + 0.16 * j), r * (0.33 + 0.16 * j), r * 0.2], WHITE, 0.3, 4, 0, 0.5);
   m.ball([x + r * 0.36, y - r * 0.36, z + r * 0.46], [r * 0.24 * j, r * 0.24 * j, r * 0.14 * j], WHITE, 0.3, 3, 0, 0.5);
+  eyes[eyes.length - 1]![1] = m.count;
 }
 const cheek = (m: Clay, x: number, y: number, z: number, c: V3, j: number): void => m.ball([x, y + 0.012 * j, z + 0.006 * j], [0.062 * (1 + 0.25 * j), 0.04 * (1 + 0.3 * j), 0.03], c, 0.6, 4);
 /** 활짝 웃는 입: 위는 곧고 아래로 둥글다 */
@@ -109,7 +113,6 @@ const MAKE = [frog, penguin, chick, rabbit, owl];
 export const KINDS = MAKE.length;
 /** 빛이 된 뒤에도 남는 저마다의 빛깔 */
 export const HUE: readonly V3[] = [rgb(0x9dff4a), rgb(0x4aa8ff), rgb(0xffc21c), rgb(0xff6fb0), rgb(0xa873ff)];
-const MOST = 26;
 
 export interface Critter {
   kind: number;
@@ -130,10 +133,19 @@ export interface Critter {
   size: number;
   glow: number;
   seed: number;
+  /** 눈 감음 0~1, 눈길 -1~1 (게임) */
+  blink?: number;
+  look?: number;
 }
 
-/** 뒤로 기댄 각도: 비스듬히 내려다보는 사람과 눈이 마주친다 */
-const LEAN = -0.62;
+export interface Herd {
+  /** 한 동물이 한꺼번에 몇 마리까지 */
+  most: number;
+  /** 뒤로 기댄 각도: 비스듬히 내려다보는 사람과 눈이 마주친다 */
+  lean: number;
+  /** 칸에 대한 크기 */
+  size: number;
+}
 
 export class AnimalsView {
   readonly group = new THREE.Group();
@@ -143,20 +155,27 @@ export class AnimalsView {
   private readonly q = new THREE.Quaternion();
   private readonly axis = new THREE.Vector3();
   readonly triangles: number[] = [];
+  readonly herd: Herd;
 
-  constructor(shared: Shared) {
+  constructor(shared: Shared, herd: Herd = { most: 26, lean: -0.62, size: 0.95 }) {
+    this.herd = herd;
+    const MOST = herd.most;
     const skin = claySkin(shared, true);
     for (const make of MAKE) {
       const m = new Clay();
       const glad = new Clay();
+      eyes = [];
       make(m, 0);
+      const lids = new Float32Array(m.count * 2);
+      for (const [from, to, y] of eyes) for (let i = from; i < to; i++) lids.set([y, 1], i * 2);
       make(glad, 1);
       // 평소에는 크기가 0인 것(벌린 입)은 신났을 때의 법선을 쓴다
       for (let i = 0; i < m.nor.length; i += 3) if (Math.hypot(m.nor[i]!, m.nor[i + 1]!, m.nor[i + 2]!) < 0.5) for (let k = i; k < i + 3; k++) m.nor[k] = glad.nor[k]!;
       const g = m.build();
       g.setAttribute('aJoy', new THREE.BufferAttribute(new Float32Array(glad.pos.map((v, i) => v - m.pos[i]!)), 3));
+      g.setAttribute('aEye', new THREE.BufferAttribute(lids, 2));
       this.triangles.push(m.triangles);
-      const state = new THREE.InstancedBufferAttribute(new Float32Array(MOST * 2), 2).setUsage(THREE.DynamicDrawUsage);
+      const state = new THREE.InstancedBufferAttribute(new Float32Array(MOST * 4), 4).setUsage(THREE.DynamicDrawUsage);
       g.setAttribute('aState', state);
       const mesh = new THREE.InstancedMesh(g, skin, MOST);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -182,7 +201,7 @@ export class AnimalsView {
 		gl_FragColor = vec4( 0.0, 0.0, 0.0, a );
 	}`,
       }),
-      COLS_ROWS,
+      SHADES,
     );
     this.shades.frustumCulled = false;
     this.shades.renderOrder = 1;
@@ -192,16 +211,18 @@ export class AnimalsView {
   draw(list: readonly Critter[]): void {
     const n = [0, 0, 0, 0, 0];
     let s = 0;
-    const { o } = this;
+    const { o, herd } = this;
     for (const c of list) {
       if (c.size <= 0.01) continue;
       const set = this.sets[c.kind]!;
-      const i = n[c.kind]!++;
+      const i = n[c.kind]!;
+      if (i >= herd.most) continue;
+      n[c.kind] = i + 1;
       const low = 1 - c.squash;
-      const k = CELL * 0.95 * c.size;
+      const k = CELL * herd.size * c.size;
       // 뒤로 기댄 만큼 바닥에 붙인다. 날 때는 몸의 가운데를 잡고 돈다
       const fly = c.glow;
-      o.rotation.set(LEAN * (1 + 0.25 * c.lean), 0, 0);
+      o.rotation.set(herd.lean * (1 + 0.25 * c.lean), 0, 0);
       if (c.lean > 0.001) {
         // 용이 있는 쪽으로 몸을 내밀고 고개를 돌린다
         this.axis.set(c.az, 0, -c.ax);
@@ -215,14 +236,14 @@ export class AnimalsView {
       o.position.set(c.x - this.axis.x * fly, c.y + CELL * 0.13 * (1 - fly) + (CELL * 0.4 - this.axis.y) * fly, c.z + CELL * 0.17 * (1 - fly) - this.axis.z * fly);
       o.updateMatrix();
       set.mesh.setMatrixAt(i, o.matrix);
-      set.state.setXY(i, c.joy, c.glow);
+      set.state.setXYZW(i, c.joy, c.glow, c.blink ?? 0, c.look ?? 0);
       const high = Math.max(0, c.y - BOARD.top);
       const w = CELL * (1.02 + high * 4) * (1 - c.glow);
       o.rotation.set(0, 0, 0);
       o.position.set(c.x + 0.002 + high * 0.1, BOARD.top + 0.0006, c.z + 0.002 + high * 0.06);
       o.scale.set(high > 0.16 || c.glow > 0.9 ? 0.0001 : w, 1, w);
       o.updateMatrix();
-      this.shades.setMatrixAt(s++, o.matrix);
+      if (s < SHADES) this.shades.setMatrixAt(s++, o.matrix);
     }
     this.shades.count = s;
     this.shades.instanceMatrix.needsUpdate = true;
@@ -232,6 +253,6 @@ export class AnimalsView {
     });
   }
 }
-const COLS_ROWS = 72;
+const SHADES = 90;
 const UP = new THREE.Vector3(0, 1, 0);
 const FRONT = new THREE.Vector3(0, 0, 1);

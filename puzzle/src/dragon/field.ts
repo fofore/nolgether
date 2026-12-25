@@ -49,6 +49,23 @@ export class Field {
       }
     }
   }
+  /** 퍼져 나가는 고리 (게임). r = 지금 반지름, w = 두께 */
+  ring(x: number, z: number, r: number, w: number, red: number, green: number, blue: number): void {
+    const { sum } = this;
+    const [cx, cz, x0, x1, z0, z1] = area(x, z, r + w * 2.6);
+    for (let j = z0; j <= z1; j++) {
+      const dz = (j - cz) * STEP;
+      for (let i = x0, o = (j * W + x0) * 4; i <= x1; i++, o += 4) {
+        const dx = (i - cx) * STEP;
+        const q = (Math.sqrt(dx * dx + dz * dz) - r) / w;
+        if (q > 2.6 || q < -2.6) continue;
+        const k = Math.exp(-q * q);
+        sum[o]! += red * k;
+        sum[o + 1]! += green * k;
+        sum[o + 2]! += blue * k;
+      }
+    }
+  }
   /** 위에 뜬 둥근 것의 그늘. 높을수록 옅고 넓다 */
   shade(x: number, z: number, r: number, high: number, dark: number): void {
     const { sum } = this;

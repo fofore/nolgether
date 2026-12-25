@@ -31,38 +31,36 @@ export const PACE = {
   /** 위의 것일수록 이만큼 늦게 출발한다: 주르륵 */
   stagger: 1, // 임시값
 
+  // 신비한 동물의 장면이 읽히도록 저마다 붙든 칸만 조금 더 기다린다. 바꾸고 맞추고 떨어지는 빠르기는 그대로다 (제안)
   /** 용: 날아들기까지, 한 칸 지나는 시간, 다 지난 뒤 줄이 비어 있는 시간 */
-  dragonLead: 9, // 임시값
-  dragonStep: 2, // 임시값
-  dragonLinger: 7, // 임시값
-  /** 불사조: 날개를 펴기까지, 불길이 한 칸 번지는 시간, 탄 자리가 비어 있는 시간 */
-  phoenixWindup: 13, // 임시값
-  phoenixSpread: 2, // 임시값
+  dragonLead: 26, // 임시값 (제안)
+  dragonStep: 5, // 임시값 (제안)
+  dragonLinger: 10, // 임시값 (제안)
+  /** 불사조: 날개를 펴기까지, 빛의 물결이 한 칸 번지는 시간, 빈 자리로 있는 시간 */
+  phoenixWindup: 30, // 임시값 (제안)
+  phoenixSpread: 4, // 임시값 (제안)
   phoenixLinger: 10, // 임시값
   /** 불사조 둘 */
-  phoenixPairWindup: 24, // 임시값
-  /** 백호: 뛰어올라 할퀴기까지, 할퀸 자리가 비어 있는 시간, 여럿일 때 사이 */
-  tigerLeap: 26, // 임시값
+  phoenixPairWindup: 42, // 임시값 (제안)
+  /** 백호: 뛰어올라 내려앉기까지, 빈 자리로 있는 시간, 여럿일 때 사이 */
+  tigerLeap: 38, // 임시값 (제안)
   tigerLinger: 9, // 임시값
   tigerGap: 5, // 임시값
   /** 구미호: 변신하기까지, 여우불이 날아가는 시간, 다음 여우불까지, 모두 붙은 뒤 터지기까지 */
-  foxWindup: 22, // 임시값
+  foxWindup: 32, // 임시값 (제안)
   foxFlight: 15, // 임시값
   foxGap: 2, // 임시값
-  foxHold: 9, // 임시값
+  foxHold: 14, // 임시값 (제안)
   foxLinger: 8, // 임시값
   /** 구미호가 다른 특수 동물로 바꿔 놓은 것들이 차례로 터지는 사이 */
   foxTurnGap: 5, // 임시값
   /** 구미호 둘: 판을 쓸기까지, 한 칸 번지는 시간, 빈 판으로 있는 시간 */
-  foxPairWindup: 34, // 임시값
-  foxPairSpread: 3, // 임시값
-  foxPairLinger: 14, // 임시값
+  foxPairWindup: 48, // 임시값 (제안)
+  foxPairSpread: 4, // 임시값 (제안)
+  foxPairLinger: 18, // 임시값 (제안)
 };
 
 export const FEEL = {
-  /** 칸 크기에 대한 동물 크기 */
-  piece: 0.87, // 임시값
-  special: 0.97, // 임시값
   /** 손가락이 칸의 이만큼 움직이면 바꾸기 */
   swipe: 0.32, // 임시값
   /** 아직 떨어지는 중인 것을 밀었을 때 이만큼(초)은 기억했다가 자리에 닿는 대로 바꾼다 */
@@ -71,26 +69,11 @@ export const FEEL = {
   hintAfter: 5, // 임시값
   hintAgain: 3.2, // 임시값
   /** 떨어져 닿을 때 눌리는 정도와 되튀는 빠르기 */
-  squash: 0.2, // 임시값
   squashSpring: 420, // 임시값
   squashDamp: 17, // 임시값
   /** 터질 때 둘레 동물이 밀려나는 정도와 돌아오는 빠르기 */
-  shove: 1, // 임시값
   shoveSpring: 300, // 임시값
   shoveDamp: 15, // 임시값
-  /** 화면 흔들림 (칸 크기에 대한 비율) */
-  shakeMatch: 0.0, // 임시값
-  shakeTiger: 0.09, // 임시값
-  shakeDragon: 0.1, // 임시값
-  shakePhoenix: 0.2, // 임시값
-  shakeBig: 0.34, // 임시값
-  shakeFade: 7, // 임시값
-  /** 동물 하나가 터질 때 나오는 조각 수 */
-  bits: 7, // 임시값
-  /** 한꺼번에 떠 있을 수 있는 조각 수 */
-  mostBits: 900, // 임시값
-  /** 그림의 촘촘함 (전화의 화면 배율이 더 커도 여기까지만) */
-  dense: 2, // 임시값
 };
 
 /** 진동 (밀리초) */

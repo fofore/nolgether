@@ -26,19 +26,19 @@ const SHADE = `
 		reflectedLight.indirectSpecular *= mix( 1.0, sh, 0.8 );
 	}`;
 
-/** 여럿을 한 번에 그리는 찰흙. alive면 aState = [신남, 빛남] */
+/** 여럿을 한 번에 그리는 찰흙. alive면 aState = [신남, 빛남, 눈 감음, 눈길], aEye = [눈의 높이, 눈인가] */
 export function claySkin(shared: Shared, alive: boolean): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 1, vertexColors: true });
   patch(mat, alive ? 'clay-alive' : 'clay', shared as unknown as Uniforms, {
     vertexTop: `
 	attribute vec3 aLook;
-	${alive ? 'attribute vec2 aState; attribute vec3 aJoy; attribute vec4 aOver; varying float vGlow; varying vec4 vOver;' : ''}
+	${alive ? 'attribute vec4 aState; attribute vec2 aEye; attribute vec3 aJoy; attribute vec4 aOver; varying float vGlow; varying vec4 vOver;' : ''}
 	varying vec3 vLook;
 	varying vec3 vAt;
 	varying vec3 vWay;`,
     vertex: {
       begin_vertex: `@
-	${alive ? 'transformed += aJoy * aState.x;' : ''}
+	${alive ? 'transformed += aJoy * aState.x;\n	transformed.y = mix( transformed.y, aEye.x - 0.012, aEye.y * aState.z * 0.88 );\n	transformed.x += aEye.y * aState.w * 0.022;' : ''}
 	vLook = aLook;
 	#ifdef USE_INSTANCING
 		vAt = ( instanceMatrix * vec4( transformed, 1.0 ) ).xyz;

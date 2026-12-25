@@ -13,8 +13,17 @@ const RAMP = /* glsl */ `
 		vec3 c = mix( vec3( 0.34, 0.210, 0.045 ), vec3( 0.84, 0.520, 0.100 ), smoothstep( 0.0, 0.34, h ) );
 		c = mix( c, vec3( 1.0, 0.690, 0.200 ), smoothstep( 0.30, 0.66, h ) );
 		return mix( c, vec3( 1.0, 0.820, 0.390 ), smoothstep( 0.66, 1.04, h ) );
+	}
+	// 다른 빛깔의 빛 (게임의 백호·불사조·구미호): 어두운 제 빛깔 → 제 빛깔 → 하얗게 물든 제 빛깔. 음수면 용의 금빛
+	vec3 rampOf( float h, vec3 hue ) {
+		if ( hue.r < 0.0 ) return ramp( h );
+		vec3 c = mix( hue * 0.42, hue, smoothstep( 0.0, 0.5, h ) );
+		return mix( c, mix( hue, vec3( 1.0, 0.97, 0.93 ), 0.5 ), smoothstep( 0.55, 1.04, h ) );
 	}`;
-const OVER = {
+export type Hue = readonly [number, number, number];
+/** 용의 금빛 (ramp를 그대로 쓰라는 표시) */
+export const AMBER: Hue = [-1, 0, 0];
+export const OVER = {
   transparent: true,
   depthWrite: false,
   blending: THREE.CustomBlending,
@@ -25,10 +34,10 @@ const OVER = {
   premultipliedAlpha: true,
 } as const;
 
-function strip(count: number, size: number): THREE.InstancedBufferAttribute {
+export function strip(count: number, size: number): THREE.InstancedBufferAttribute {
   return new THREE.InstancedBufferAttribute(new Float32Array(count * size), size).setUsage(THREE.DynamicDrawUsage);
 }
-function instanced(shape: THREE.BufferGeometry, attrs: Record<string, THREE.InstancedBufferAttribute>): THREE.InstancedBufferGeometry {
+export function instanced(shape: THREE.BufferGeometry, attrs: Record<string, THREE.InstancedBufferAttribute>): THREE.InstancedBufferGeometry {
   const g = new THREE.InstancedBufferGeometry();
   g.setIndex(shape.index);
   g.setAttribute('position', shape.getAttribute('position'));
@@ -69,22 +78,29 @@ interface Puff {
   seed: number;
   power: number;
   far: number;
+  hue: Hue;
 } // prettier-ignore
-const PUFFS = 96;
 
 export class Puffs {
   readonly mesh: THREE.Mesh;
-  private readonly list: Puff[] = Array.from({ length: PUFFS }, () => ({ on: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, age: 0, life: 1, from: 0, to: 0, seed: 0, power: 1, far: 0 }));
-  private readonly order: Puff[] = [...this.list];
+  private readonly list: Puff[];
+  private readonly order: Puff[];
   private next = 0;
   private readonly shape: THREE.InstancedBufferGeometry;
-  private readonly at = strip(PUFFS, 4);
-  private readonly how = strip(PUFFS, 4);
-  private readonly way = strip(PUFFS, 4);
+  private readonly at: THREE.InstancedBufferAttribute;
+  private readonly how: THREE.InstancedBufferAttribute;
+  private readonly way: THREE.InstancedBufferAttribute;
+  private readonly hue: THREE.InstancedBufferAttribute;
   count = 0;
 
-  constructor(shared: Shared) {
-    this.shape = instanced(ball(3), { aPos: this.at, aHow: this.how, aWay: this.way });
+  constructor(shared: Shared, most = 96, detail = 3) {
+    this.list = Array.from({ length: most }, () => ({ on: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, age: 0, life: 1, from: 0, to: 0, seed: 0, power: 1, far: 0, hue: AMBER }));
+    this.order = [...this.list];
+    this.at = strip(most, 4);
+    this.how = strip(most, 4);
+    this.way = strip(most, 4);
+    this.hue = strip(most, 3);
+    this.shape = instanced(ball(detail), { aPos: this.at, aHow: this.how, aWay: this.way, aHue: this.hue });
     this.mesh = new THREE.Mesh(
       this.shape,
       new THREE.ShaderMaterial({
@@ -97,6 +113,8 @@ export class Puffs {
 	attribute vec4 aPos; // 자리, 크기
 	attribute vec4 aHow; // 나이 0~1, 씨앗, -, 세기
 	attribute vec4 aWay; // 나아가는 쪽, 늘어남
+	attribute vec3 aHue;
+	varying vec3 vHue;
 	varying vec4 vHow;
 	varying vec3 vP;
 	varying vec3 vN;
@@ -109,6 +127,7 @@ export class Puffs {
 		p += aWay.xyz * dot( p, aWay.xyz ) * aWay.w;
 		vec4 mv = modelViewMatrix * vec4( aPos.xyz + p * aPos.w, 1.0 );
 		vHow = aHow;
+		vHue = aHue;
 		vP = position;
 		vN = normalMatrix * normalize( position - aWay.xyz * dot( position, aWay.xyz ) * aWay.w * 0.35 );
 		vE = - mv.xyz;
@@ -118,6 +137,7 @@ export class Puffs {
 	precision highp sampler3D;
 	uniform sampler3D uNoise;
 	uniform float uTime;
+	varying vec3 vHue;
 	varying vec4 vHow;
 	varying vec3 vP;
 	varying vec3 vN;
@@ -136,7 +156,7 @@ export class Puffs {
 		if ( a < 0.003 ) discard;
 		float heat = clamp( thick * 0.62 + ( m - 0.5 ) * 0.4 + 0.12 - age * 0.2, 0.0, 1.0 );
 		heat = 0.36 + 0.6 * heat;
-		gl_FragColor = linearToOutputTexel( vec4( ramp( heat ), 1.0 ) );
+		gl_FragColor = linearToOutputTexel( vec4( rampOf( heat, vHue ), 1.0 ) );
 		gl_FragColor = vec4( gl_FragColor.rgb * a * 0.43, a * 0.22 );
 	}`,
       }),
@@ -145,10 +165,10 @@ export class Puffs {
     this.mesh.renderOrder = 12;
   }
 
-  blow(p: THREE.Vector3, v: THREE.Vector3, life: number, from: number, to: number, seed: number, power = 1): void {
+  blow(p: THREE.Vector3, v: THREE.Vector3, life: number, from: number, to: number, seed: number, power = 1, hue: Hue = AMBER): void {
     const o = this.list[this.next]!;
-    this.next = (this.next + 1) % PUFFS;
-    Object.assign(o, { on: true, x: p.x, y: p.y, z: p.z, vx: v.x, vy: v.y, vz: v.z, age: 0, life, from, to, seed, power });
+    this.next = (this.next + 1) % this.list.length;
+    Object.assign(o, { on: true, x: p.x, y: p.y, z: p.z, vx: v.x, vy: v.y, vz: v.z, age: 0, life, from, to, seed, power, hue });
   }
   clear(): void {
     for (const o of this.list) o.on = false;
@@ -189,20 +209,21 @@ export class Puffs {
       const k = 1 - (1 - o.age) ** 2.2;
       this.at.setXYZW(n, o.x, o.y, o.z, o.from + (o.to - o.from) * k);
       this.how.setXYZW(n, o.age, o.seed, 0, o.power);
+      this.hue.setXYZ(n, o.hue[0], o.hue[1], o.hue[2]);
       const v = Math.hypot(o.vx, o.vy, o.vz) || 1;
       this.way.setXYZW(n, o.vx / v, o.vy / v, o.vz / v, Math.min(0.9, v * 1.1));
       n++;
     }
     this.count = this.shape.instanceCount = n;
     this.mesh.visible = n > 0;
-    this.at.needsUpdate = this.how.needsUpdate = this.way.needsUpdate = true;
+    this.at.needsUpdate = this.how.needsUpdate = this.way.needsUpdate = this.hue.needsUpdate = true;
   }
 }
 
 // ── 칸에서 솟는 빛기둥 ──────────────────────────────────────
 
-const RAYS = 44;
 interface Ray {
+  hue: Hue;
   x: number;
   z: number;
   born: number;
@@ -229,13 +250,19 @@ const SHAFT = (): THREE.CylinderGeometry => new THREE.CylinderGeometry(1, 0.62, 
 export class Rays {
   readonly mesh: THREE.Mesh;
   private readonly shape: THREE.InstancedBufferGeometry;
-  private readonly at = strip(RAYS, 4);
-  private readonly how = strip(RAYS, 4);
+  private readonly at: THREE.InstancedBufferAttribute;
+  private readonly how: THREE.InstancedBufferAttribute;
+  private readonly hue: THREE.InstancedBufferAttribute;
   private readonly list: Ray[] = [];
+  private readonly most: number;
   count = 0;
 
-  constructor(shared: Shared) {
-    this.shape = instanced(SHAFT(), { aPos: this.at, aHow: this.how });
+  constructor(shared: Shared, most = 44) {
+    this.most = most;
+    this.at = strip(most, 4);
+    this.how = strip(most, 4);
+    this.hue = strip(most, 3);
+    this.shape = instanced(SHAFT(), { aPos: this.at, aHow: this.how, aHue: this.hue });
     this.mesh = new THREE.Mesh(
       this.shape,
       new THREE.ShaderMaterial({
@@ -245,9 +272,11 @@ export class Rays {
         vertexShader: SHAFT_VERT(
           `attribute vec4 aPos; // 자리(x, z), 높이, 너비
 	attribute vec4 aHow; // 세기, 씨앗
+	attribute vec3 aHue;
+	varying vec3 vHue;
 	varying vec2 vHow;`,
           `vec3( aPos.x + position.x * aPos.w, ${(BOARD.top - 0.001).toFixed(4)} + position.y * aPos.z, aPos.y + position.z * aPos.w )`,
-          'vHow = aHow.xy;',
+          'vHow = aHow.xy; vHue = aHue;',
         ),
         fragmentShader: `
 	precision highp sampler3D;
@@ -257,13 +286,14 @@ export class Rays {
 	varying vec3 vN;
 	varying vec3 vE;
 	varying vec2 vHow;
+	varying vec3 vHue;
 	${RAMP}
 	void main() {
 		float f = abs( dot( normalize( vN ), normalize( vE ) ) );
 		vec2 a = normalize( vP.xz );
 		float n = texture( uNoise, vec3( a.x * 0.5 + vHow.y, vP.y * 0.10 - uTime * 0.4, a.y * 0.5 + vHow.y * 3.0 ) ).r;
 		float k = f * f * pow( max( 0.0, 1.0 - vP.y ), 1.5 ) * ( 0.45 + 0.9 * smoothstep( 0.35, 0.7, n ) ) * vHow.x;
-		vec4 c = linearToOutputTexel( vec4( ramp( 0.45 + ( 1.0 - vP.y ) * 0.5 * f ), 1.0 ) );
+		vec4 c = linearToOutputTexel( vec4( rampOf( 0.45 + ( 1.0 - vP.y ) * 0.5 * f, vHue ), 1.0 ) );
 		k = min( k, 0.85 );
 		gl_FragColor = vec4( c.rgb * k, k * 0.5 );
 	}`,
@@ -274,14 +304,19 @@ export class Rays {
   }
 
   /** 칸 하나에서 빛이 솟는다 */
-  rise(x: number, z: number, t: number, seed: number, life: number): void {
+  rise(x: number, z: number, t: number, seed: number, life: number, hue: Hue = AMBER, many = 4): void {
     const rnd = seeded(Math.floor(seed * 1e6));
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < many; i++) {
       const a = rnd() * Math.PI * 2;
       const r = i === 0 ? 0 : CELL * (0.14 + rnd() * 0.2);
-      this.list.push({ x: x + Math.cos(a) * r, z: z + Math.sin(a) * r, born: t + i * 0.03, life: life * (i ? 0.7 + rnd() * 0.5 : 1), tall: i ? 0.1 + rnd() * 0.12 : 0.19, wide: i ? 0.003 + rnd() * 0.004 : 0.02, seed: rnd() });
+      this.list.push({ x: x + Math.cos(a) * r, z: z + Math.sin(a) * r, born: t + i * 0.03, life: life * (i ? 0.7 + rnd() * 0.5 : 1), tall: i ? 0.1 + rnd() * 0.12 : 0.19, wide: i ? 0.003 + rnd() * 0.004 : 0.02, seed: rnd(), hue });
     }
-    while (this.list.length > RAYS) this.list.shift();
+    while (this.list.length > this.most) this.list.shift();
+  }
+  /** 굵은 빛기둥 하나 */
+  beam(x: number, z: number, t: number, life: number, tall: number, wide: number, hue: Hue = AMBER): void {
+    this.list.push({ x, z, born: t, life, tall, wide, seed: (x * 91 + z * 57 + t) % 1, hue });
+    while (this.list.length > this.most) this.list.shift();
   }
   clear(): void {
     this.list.length = 0;
@@ -299,11 +334,12 @@ export class Rays {
       const grow = 1 - (1 - Math.min(1, k / 0.3)) ** 3;
       this.at.setXYZW(n, f.x, f.z, f.tall * grow * (1 + k * 0.4), f.wide * (0.7 + 0.5 * k));
       this.how.setXYZW(n, grow * (1 - k) ** 1.3, f.seed, 0, 0);
+      this.hue.setXYZ(n, f.hue[0], f.hue[1], f.hue[2]);
       n++;
     }
     this.count = this.shape.instanceCount = n;
     this.mesh.visible = n > 0;
-    this.at.needsUpdate = this.how.needsUpdate = true;
+    this.at.needsUpdate = this.how.needsUpdate = this.hue.needsUpdate = true;
   }
 }
 
@@ -364,7 +400,7 @@ export class Trails {
 		float l = length( s );
 		s *= smoothstep( 0.05, 0.45, l ) / max( l, 1e-5 ); // 보는 쪽으로 곧장 오는 마디는 가늘게
 		float t = aSide.y;
-		mv.xyz += s * aSide.x * aWay.w * smoothstep( 0.0, 0.16, t ) * ( 1.0 - t );
+		mv.xyz += s * aSide.x * aWay.w * length( modelViewMatrix[ 0 ].xyz ) * smoothstep( 0.0, 0.16, t ) * ( 1.0 - t );
 		vSide = aSide;
 		vHue = aHue;
 		gl_Position = projectionMatrix * mv;
@@ -383,7 +419,7 @@ export class Trails {
 		float a = f * f * pow( 1.0 - t, 0.7 ) * ( 0.6 + 0.7 * smoothstep( 0.32, 0.68, n ) );
 		a = min( a, 0.85 ) * vHue.a;
 		// 가운데는 크림빛 심, 둘레는 제 빛깔
-		vec3 c = mix( vHue.rgb, vec3( 1.0, 0.86, 0.50 ), smoothstep( 0.66, 1.0, f ) * max( 0.0, 0.7 - 1.9 * t ) );
+		vec3 c = mix( vHue.rgb, mix( vec3( 1.0, 0.86, 0.50 ), vHue.rgb * 0.35 + 0.65, smoothstep( 0.5, 0.9, vHue.b ) ), smoothstep( 0.66, 1.0, f ) * max( 0.0, 0.7 - 1.9 * t ) );
 		c = linearToOutputTexel( vec4( c, 1.0 ) ).rgb;
 		gl_FragColor = vec4( c * a * 1.15, a * 0.4 );
 	}`,
@@ -394,6 +430,10 @@ export class Trails {
     this.mesh.visible = false;
   }
 
+  /** 다 스러져 다시 쓸 수 있나 */
+  idle(i: number): boolean {
+    return !this.live[i]!.on && this.live[i]!.power <= 0;
+  }
   clear(): void {
     for (const l of this.live) Object.assign(l, { on: false, power: 0, fresh: true });
     this.mesh.visible = false;
@@ -415,6 +455,10 @@ export class Trails {
     l.wide = wide;
     l.power = power;
     this.push(i, dt, p);
+  }
+  /** 앞머리를 그 자리에 세운다: 놓아주어도 지나치지 않는다 */
+  halt(i: number): void {
+    this.live[i]!.go.set(0, 0, 0);
   }
   private push(i: number, dt: number, p: THREE.Vector3): void {
     const l = this.live[i]!;
@@ -487,25 +531,33 @@ export class Trails {
 
 // ── 반짝이 ──────────────────────────────────────
 
-const MOTES = 620;
 /** 금빛 */
 export const GOLD = [1, 0.5, 0.07] as const;
 
 export class Motes {
   readonly mesh: THREE.Mesh;
   private readonly shape: THREE.InstancedBufferGeometry;
-  private readonly at = strip(MOTES, 4);
-  private readonly way = strip(MOTES, 4);
-  private readonly hue = strip(MOTES, 3);
-  private readonly c = new Float32Array(MOTES * 3);
-  private readonly p = new Float32Array(MOTES * 3);
-  private readonly v = new Float32Array(MOTES * 3);
+  private readonly most: number;
+  private readonly at: THREE.InstancedBufferAttribute;
+  private readonly way: THREE.InstancedBufferAttribute;
+  private readonly hue: THREE.InstancedBufferAttribute;
+  private readonly c: Float32Array;
+  private readonly p: Float32Array;
+  private readonly v: Float32Array;
   /** 나이, 수명, 크기, 씨앗 */
-  private readonly k = new Float32Array(MOTES * 4);
+  private readonly k: Float32Array;
   private next = 0;
   count = 0;
 
-  constructor(shared: Shared) {
+  constructor(shared: Shared, most = 620) {
+    this.most = most;
+    this.at = strip(most, 4);
+    this.way = strip(most, 4);
+    this.hue = strip(most, 3);
+    this.c = new Float32Array(most * 3);
+    this.p = new Float32Array(most * 3);
+    this.v = new Float32Array(most * 3);
+    this.k = new Float32Array(most * 4);
     const g = ball(0);
     this.shape = instanced(g, { aPos: this.at, aWay: this.way, aHue: this.hue });
     this.mesh = new THREE.Mesh(
@@ -540,7 +592,7 @@ export class Motes {
 	void main() {
 		float f = clamp( dot( normalize( vN ), normalize( vE ) ), 0.0, 1.0 );
 		float a = ( 1.0 - smoothstep( 0.5, 1.0, vAge ) ) * smoothstep( 0.05, 0.85, f );
-		vec3 c = mix( vHue, vec3( 1.0, 0.88, 0.56 ), smoothstep( 0.55, 1.0, f ) * 0.8 );
+		vec3 c = mix( vHue, mix( vec3( 1.0, 0.88, 0.56 ), vHue * 0.35 + 0.65, smoothstep( 0.5, 0.9, vHue.b ) ), smoothstep( 0.55, 1.0, f ) * 0.8 );
 		c = linearToOutputTexel( vec4( c, 1.0 ) ).rgb;
 		gl_FragColor = vec4( c * a, a * 0.5 );
 	}`,
@@ -552,11 +604,22 @@ export class Motes {
   }
   throw(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number, seed: number, hue: readonly [number, number, number] = GOLD): void {
     const i = this.next;
-    this.next = (i + 1) % MOTES;
-    this.c.set(hue, i * 3);
-    this.p.set([x, y, z], i * 3);
-    this.v.set([vx, vy, vz], i * 3);
-    this.k.set([0, life, size, seed], i * 4);
+    this.next = (i + 1) % this.most;
+    const { c, p, v, k } = this;
+    const [j, o] = [i * 3, i * 4];
+    c[j] = hue[0];
+    c[j + 1] = hue[1];
+    c[j + 2] = hue[2];
+    p[j] = x;
+    p[j + 1] = y;
+    p[j + 2] = z;
+    v[j] = vx;
+    v[j + 1] = vy;
+    v[j + 2] = vz;
+    k[o] = 0;
+    k[o + 1] = life;
+    k[o + 2] = size;
+    k[o + 3] = seed;
   }
   clear(): void {
     this.k.fill(9);
@@ -564,7 +627,7 @@ export class Motes {
   update(dt: number, t: number): void {
     const { p, v, k } = this;
     let n = 0;
-    for (let i = 0; i < MOTES; i++) {
+    for (let i = 0; i < this.most; i++) {
       const o = i * 4;
       if (k[o]! >= k[o + 1]!) continue;
       k[o]! += dt;
