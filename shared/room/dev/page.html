@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <title>가짜 판</title>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&text=%EB%86%80%EA%B2%8C%EB%8D%94&display=swap" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
+    <style>
+      /* 놀이의 page.css처럼: 화면이 붙박이고 같은 이름(.btn, .card)을 쓴다 */
+      body { position: fixed; inset: 0; margin: 0; overflow: hidden; touch-action: none; user-select: none; background: #23402f; color: #fff; font-family: 'Pretendard Variable', Pretendard, sans-serif; }
+      #play { position: fixed; inset: 60px 0 0; display: grid; place-content: center; gap: 10px; text-align: center; font-size: 20px; }
+      #play button { min-height: 48px; font: inherit; }
+      #out { position: fixed; right: 12px; top: 8px; min-height: 44px; }
+    </style>
+  </head>
+  <body>
+    <button id="out" type="button">나가기</button>
+    <div id="play">
+      <b id="time"></b>
+      <span id="score"></span>
+      <button id="more" type="button">+1</button>
+      <button id="lots" type="button">+30</button>
+      <button id="over" type="button">넘침</button>
+    </div>
+    <script type="module" src="/@room/dev/fake.ts"></script>
+  </body>
+</html>

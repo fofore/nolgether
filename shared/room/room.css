@@ -1,0 +1,139 @@
+/* 색과 크기는 알까기(alkkagi/src/page.css), 놀게더 홈(public/style.css)과 같게: 어두운 바탕에 민트 하나.
+   이름은 모두 rp-로 시작한다: 놀이의 page.css와 섞이지 않는다 */
+.rp {
+  --bg: #0d1011;
+  --panel: #161a1c;
+  --field: #1f2527;
+  --line: #2a3134;
+  --ink: #f2f5f4;
+  --sub: #a9b2b0;
+  --accent: #7fddb6;
+  --accent-ink: #0b1f18;
+  --bad: #ff9c93;
+  position: fixed;
+  z-index: 20;
+  inset: 0;
+  pointer-events: none;
+  color: var(--ink);
+  font-size: 16px;
+  line-height: 1.5;
+  text-align: left;
+  white-space: nowrap;
+}
+.rp, .rp *, .rp *::after { box-sizing: border-box; }
+.rp [hidden] { display: none !important; }
+.rp :where(p, h1, h2, ul, ol) { margin: 0; padding: 0; list-style: none; }
+.rp :where(button, input) { font: inherit; color: inherit; }
+.rp :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+/* ---------- 시작, 모이는 중: 화면을 다 덮고 스스로 밀린다 */
+.rp-page { position: absolute; inset: 0; overflow: hidden auto; overscroll-behavior: contain; touch-action: pan-y; background: var(--bg); pointer-events: auto; }
+.rp-in {
+  max-width: 440px;
+  min-height: 100%;
+  margin: 0 auto;
+  padding: calc(6px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+/* 맨 위 줄: 왼쪽은 로고나 게임 이름, 오른쪽은 나가기 */
+.rp-top { min-height: 52px; display: flex; align-items: center; justify-content: space-between; }
+.rp-top h1 { font-weight: 800; font-size: 20px; line-height: 1.3; letter-spacing: -0.02em; }
+.rp-logo { font-family: 'Jua', 'Pretendard Variable', sans-serif; font-weight: 400; font-size: 27px; line-height: 1; letter-spacing: -0.5px; }
+.rp-logo::after { content: ''; display: inline-block; width: 7px; height: 7px; margin-left: 4px; border-radius: 50%; background: var(--accent); }
+.rp-exit { min-height: 44px; padding: 0 10px; display: inline-flex; align-items: center; border: 0; border-radius: 12px; background: none; color: var(--sub); font-size: 14px; font-weight: 700; text-decoration: none; cursor: pointer; }
+
+/* 표지 그림: 아래쪽이 바탕색으로 스며들고 그 아래로 글이 이어진다 */
+.rp-cover { position: relative; flex: none; padding: 0 16px 14px; border-radius: 18px; overflow: hidden; background: var(--panel); }
+.rp-cover img { display: block; width: calc(100% + 32px); max-width: none; margin: 0 -16px -18px; aspect-ratio: 16 / 9; object-fit: cover; object-position: 50% 32%; -webkit-mask-image: linear-gradient(to top, transparent, #000 56px); mask-image: linear-gradient(to top, transparent, #000 56px); }
+.rp-cover h1 { position: relative; font-weight: 800; font-size: 30px; line-height: 1.2; letter-spacing: -0.02em; }
+.rp-cover p { position: relative; margin-top: 2px; color: #d3dad8; font-size: 15px; line-height: 1.4; }
+.rp-cover.bare { padding-top: 14px; text-align: center; }
+
+.rp-card { background: var(--panel); border-radius: 18px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+.rp-card h2 { display: flex; align-items: baseline; justify-content: space-between; font-weight: 700; font-size: 18px; line-height: 1.3; }
+.rp-card h2 small { font-weight: 500; font-size: 14px; color: var(--sub); }
+.rp-card.mid { padding: 24px 20px 20px; gap: 12px; }
+
+.rp-row { display: flex; gap: 8px; margin: 0; }
+.rp-row .rp-btn { flex: 0 0 80px; padding: 0; }
+.rp-row input { width: 100%; min-width: 0; height: 48px; border: 1px solid var(--line); border-radius: 12px; padding: 0 16px; background: var(--field); font-variant-numeric: tabular-nums; user-select: text; -webkit-user-select: text; }
+.rp-row input::placeholder { color: var(--sub); opacity: 1; }
+.rp-row input:focus { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: 0; }
+.rp-row input:not(:placeholder-shown) { font-size: 20px; font-weight: 700; letter-spacing: 6px; }
+
+.rp-pick { display: grid; grid-template-columns: repeat(var(--n, 3), 1fr); gap: 4px; background: var(--field); border-radius: 12px; padding: 4px; }
+.rp-pick button { min-width: 0; min-height: 44px; border: 0; background: none; border-radius: 9px; padding: 0 4px; font-weight: 600; font-size: 15px; color: var(--sub); cursor: pointer; }
+.rp-pick button[aria-pressed='true'] { background: #364044; color: var(--accent); font-weight: 700; }
+
+.rp-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; border: 0; border-radius: 12px; padding: 0 18px; font-weight: 700; line-height: 1; background: var(--field); cursor: pointer; text-decoration: none; transition: background-color 0.15s ease; }
+.rp-btn:disabled { opacity: 0.6; cursor: default; }
+.rp-btn.big { width: 100%; min-height: 52px; font-size: 17px; }
+/* 홈처럼: 민트는 방 만들기, 혼자 하기는 흰 단추 */
+.rp-btn.light { background: var(--ink); color: #14191a; }
+.rp-btn.primary { background: var(--accent); color: var(--accent-ink); }
+.rp-btn.plain { color: var(--sub); }
+
+.rp-how { text-align: center; font-size: 15px; }
+.rp-why, .rp-say { text-align: center; font-size: 14px; white-space: normal; word-break: keep-all; }
+.rp-why { color: var(--sub); }
+.rp-say { color: var(--bad); font-weight: 500; }
+.rp-why:empty, .rp-say:empty { display: none; }
+
+/* ---------- 모이는 중 */
+.rp-big { text-align: center; font-weight: 800; font-size: 24px; line-height: 1.3; letter-spacing: -0.02em; }
+.rp-who { display: grid; grid-template-columns: 1fr; }
+.rp-who li, .rp-rows li { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.rp-who li { min-height: 40px; }
+.rp-who li + li { border-top: 1px solid var(--line); }
+.rp li i { flex: none; width: 12px; height: 12px; border-radius: 50%; }
+.rp li .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.rp li .text { margin-left: auto; padding-left: 8px; }
+.rp-who .text { color: var(--sub); font-size: 14px; }
+.rp-who .done .text { color: var(--accent); font-weight: 600; }
+
+/* ---------- 3·2·1 */
+.rp-count { position: absolute; inset: 0; display: grid; place-items: center; font-weight: 800; font-size: min(38vmin, 220px); line-height: 1; letter-spacing: -0.04em; color: #fff; text-shadow: 0 4px 32px rgba(0, 0, 0, 0.55), 0 0 4px rgba(0, 0, 0, 0.5); animation: rp-pop 0.32s cubic-bezier(0.2, 1.4, 0.4, 1) both; }
+.rp-count.go { font-size: min(22vmin, 130px); color: var(--accent); }
+@keyframes rp-pop { from { transform: scale(1.7); opacity: 0; } }
+
+/* ---------- 결과: 전화에서는 아래에, 넓은 화면에서는 가운데나 오른쪽에 */
+.rp-result { position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: center; padding: calc(12px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom)); }
+.rp-result .rp-card { width: 100%; max-width: 340px; max-height: 100%; padding: 20px 16px 16px; pointer-events: auto; animation: rp-up 0.32s cubic-bezier(0.2, 1.4, 0.4, 1) both; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45); }
+.rp-won { text-align: center; font-weight: 800; font-size: 28px; line-height: 1.2; letter-spacing: -0.02em; color: var(--accent); }
+.rp-rows { min-height: 0; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; scrollbar-width: thin; scrollbar-color: #4a5457 transparent; }
+.rp-rows li { min-height: 36px; padding: 0 10px; border-radius: 10px; }
+.rp-rows .me { background: var(--field); }
+.rp-rows .place { flex: none; width: 20px; color: var(--sub); font-weight: 700; font-variant-numeric: tabular-nums; }
+.rp-rows .first .place, .rp-rows .first .text { color: var(--accent); }
+.rp-rows .text { font-weight: 700; font-variant-numeric: tabular-nums; }
+.rp-end { flex: none; display: flex; flex-direction: column; gap: 10px; }
+@keyframes rp-up { from { transform: translateY(40px); opacity: 0; } }
+
+@media (min-width: 900px) {
+  .rp-result { align-items: center; }
+  .rp-result.side { justify-content: flex-end; padding-right: 7vw; }
+}
+/* 가로로 든 전화: 이름은 왼쪽, 단추는 오른쪽 */
+@media (max-height: 480px) and (min-width: 560px) {
+  .rp-result { align-items: center; padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+  .rp-result .rp-card { max-width: 560px; display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 200px; gap: 10px 16px; }
+  .rp-won { grid-column: 1 / 3; font-size: 24px; }
+  .rp-rows { max-height: calc(100vh - 120px); }
+  .rp-end { align-self: end; }
+}
+@media (max-height: 860px) { .rp-cover img { aspect-ratio: 16 / 7; } }
+/* 낮은 전화에서도 열 사람이 한눈에 */
+@media (max-height: 640px) { .rp-rows li { min-height: 32px; } .rp-who li { min-height: 36px; } }
+@media (hover: hover) {
+  .rp-btn:hover { background: #2a3235; }
+  .rp-btn.primary:hover { background: #98e8c7; }
+  .rp-btn.light:hover { background: #dde3e1; }
+  .rp-btn:disabled:hover { background: var(--field); }
+  .rp-btn.primary:disabled:hover { background: var(--accent); }
+  .rp-btn.light:disabled:hover { background: var(--ink); }
+  .rp-pick button:hover, .rp-exit:hover { color: var(--ink); }
+  .rp-pick button[aria-pressed='true']:hover { color: var(--accent); }
+}
+@media (prefers-reduced-motion: reduce) { .rp-result .rp-card, .rp-count { animation: none; } .rp-btn { transition: none; } }

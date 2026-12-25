@@ -130,12 +130,12 @@ async function main() {
         await host.until(c => c.state && c.state.code === made.code, '방');
         lists[kind] = [host.state.kind, host.state.gameKey, host.state.catalog.games.filter(g => g.kinds.includes(host.state.kind)).map(g => g.key)];
       }
-      const online = ['chosung', 'liar', 'whoami', 'balance', 'majority', 'image', 'society', 'telepathy', 'weknow', 'alkkagi'];
+      const online = ['chosung', 'liar', 'whoami', 'balance', 'majority', 'image', 'society', 'telepathy', 'weknow', 'alkkagi', 'puzzle', 'nap'];
       const all = [...online.slice(0, 6), 'nunchi', ...online.slice(6)];
       assert.deepEqual(lists, {
         meet: ['meet', 'chosung', all],
         online: ['online', 'chosung', online],
-        vr: ['vr', 'alkkagi', ['alkkagi']],
+        vr: ['vr', 'alkkagi', ['alkkagi', 'puzzle', 'nap']],
         undefined: ['meet', 'chosung', all],
         toString: ['meet', 'chosung', all],
       });

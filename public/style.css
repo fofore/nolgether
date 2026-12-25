@@ -231,10 +231,6 @@ button.step { cursor: pointer; }
   text-align: center;
 }
 
-/* 아직 만드는 중인 게임의 빈자리 */
-.game-tile.soon { padding: 0; align-items: center; justify-content: center; color: var(--muted); font-size: 14px; font-weight: 600; cursor: default; }
-.game-tile.soon::before { content: none; }
-
 .picked { background: var(--field); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; }
 .card.picked { background: var(--surface); padding: 18px; gap: 4px; overflow: hidden; }
 .picked-pic { display: block; width: calc(100% + 36px); max-width: none; height: auto; aspect-ratio: 2 / 1; object-fit: cover; margin: -18px -18px 12px; }
@@ -1201,6 +1197,35 @@ body.screen .ak-side > b { flex-basis: 110px; font-size: 20px; line-height: 50px
 body.screen .ak-side .chip { font-size: 22px; min-height: 50px; line-height: 36px; }
 body.screen .ak-stones { gap: 12px; }
 body.screen .ak-stones i { width: 40px; height: 40px; }
+
+/* ---------- 겨루기의 점수판 (동물 낮잠, 숲속 대소동) */
+
+.vs-clock { font-variant-numeric: tabular-nums; }
+.vs-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+/* 줄은 등수(--i) 자리에 떠 있다: 앞지르면 미끄러져 바뀐다 */
+.vs-list { --row: 48px; position: relative; height: calc(var(--row) * var(--n)); margin: 0; padding: 0; list-style: none; }
+.vs-list li { position: absolute; left: 0; right: 0; top: calc(var(--row) * var(--i, 0)); height: var(--row); display: flex; align-items: center; gap: 10px; transition: top 0.35s ease; }
+.vs-list .pos { flex: none; width: 24px; text-align: center; font-family: var(--display); font-size: 20px; color: var(--muted); }
+.vs-list small { flex: none; color: var(--muted); font-size: 13px; }
+.vs-list b { flex: none; margin-left: auto; font-weight: 800; font-variant-numeric: tabular-nums; }
+.vs-list .first .pos, .vs-list .first b { color: var(--accent); }
+/* 밧줄: 매듭(--at)이 더 당긴 쪽으로 미끄러진다 */
+@property --at { syntax: '<percentage>'; inherits: true; initial-value: 50%; }
+.vs-pair { display: flex; justify-content: space-between; gap: 16px; }
+.vs-pair > div { min-width: 0; display: flex; align-items: center; gap: 8px; }
+.vs-pair:not(.sums) > div:last-child { flex-direction: row-reverse; }
+.vs-pair .vs-name { font-size: 18px; font-weight: 700; }
+.vs-pair.sums b { font-size: 24px; line-height: 1.2; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.vs-rope { position: relative; height: 12px; margin: 8px 14px; border-radius: 6px; background: linear-gradient(to right, var(--c0) var(--at), var(--c1) 0); transition: --at 0.3s ease; }
+.vs-rope::before { content: ''; position: absolute; left: 50%; top: -8px; bottom: -8px; width: 2px; margin-left: -1px; background: var(--edge); }
+.vs-rope i { position: absolute; left: var(--at); top: 50%; width: 28px; height: 28px; margin: -14px; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 4px var(--surface); }
+body.screen .vs-list { --row: 62px; font-size: 26px; }
+body.screen .vs-list .pos { width: 40px; font-size: 30px; }
+body.screen .vs-list small { font-size: 20px; }
+body.screen .vs-pair .vs-name { font-size: 34px; }
+body.screen .vs-pair.sums b { font-size: 56px; }
+body.screen .vs-rope { height: 24px; border-radius: 12px; margin: 28px 30px; }
+body.screen .vs-rope i { width: 60px; height: 60px; margin: -30px; }
 
 /* ---------- big screen (TV / 노트북) */
 

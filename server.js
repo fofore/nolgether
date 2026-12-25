@@ -23,6 +23,8 @@ const GAMES = {
   telepathy: require('./games/telepathy'),
   weknow: require('./games/weknow'),
   alkkagi: require('./games/alkkagi'),
+  puzzle: require('./games/puzzle'),
+  nap: require('./games/nap'),
 };
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -147,45 +149,39 @@ app.get('/api/room/:code', (req, res) => {
     playing: Boolean(room.game),
   });
 });
-// 알까기(혼합현실·폰·PC)는 alkkagi/ 폴더에서 따로 만들어 public/alkkagi 에 넣어 둔 화면을 그대로 내보낸다.
-// 끝의 / 가 없으면 화면 속 파일을 못 찾으므로 붙여 준다.
-const ALKKAGI_TEMPLATE = fs.readFileSync(path.join(PUBLIC_DIR, 'alkkagi', 'index.html'), 'utf8');
-const alkkagiPage = (res, preview) => {
+// 자기 화면이 있는 게임(혼합현실·폰·PC). 저마다 자기 폴더에서 따로 만들어 public/ 에 넣어 둔 화면을 그대로 내보낸다.
+const sendPage = (res, template, preview) => {
   res.set('Cache-Control', 'no-cache');
-  res.type('html').send(ALKKAGI_TEMPLATE.replace('<!--META-->', () => metaTags(preview)));
+  res.type('html').send(template.replace('<!--META-->', () => metaTags(preview)));
 };
-app.get(['/alkkagi', '/alkkagi/index.html'], (req, res) => {
-  if (req.path === '/alkkagi') return res.redirect(302, '/alkkagi/');
-  alkkagiPage(res, {
-    title: '알까기 - 놀게더',
-    description: '돌을 튕겨 상대 돌을 모두 떨어뜨려요. 친구와 넷까지, 컴퓨터와도. VR·폰·PC에서 설치 없이 바로.',
-    url: `${PUBLIC_URL}/alkkagi/`,
+const readPage = file => fs.readFileSync(path.join(PUBLIC_DIR, file), 'utf8');
+const OWN_PAGES = {
+  alkkagi: { title: '알까기 - 놀게더', description: '돌을 튕겨 상대 돌을 모두 떨어뜨려요. 친구와 넷까지, 컴퓨터와도. VR·폰·PC에서 설치 없이 바로.' },
+  puzzle: { title: '숲속 대소동 - 놀게더', description: '숲속 동물을 셋씩 모으면 백호, 용, 불사조, 구미호가 나타나요. 친구와 1:1, 컴퓨터와도. VR·폰·PC에서 설치 없이 바로.' },
+  nap: { title: '동물 낮잠 - 놀게더', description: '졸린 동물을 바구니에 눕히고, 같은 동물끼리 모아 더 큰 동물로 키워요. 친구와 열까지, 혼자서도. VR·폰·PC에서 설치 없이 바로.' },
+};
+for (const [key, page] of Object.entries(OWN_PAGES)) {
+  const template = readPage(`${key}/index.html`);
+  app.get([`/${key}`, `/${key}/index.html`], (req, res) => {
+    if (req.path === `/${key}`) return res.redirect(302, `/${key}/`); // 끝의 / 가 없으면 화면 속 파일을 못 찾는다
+    sendPage(res, template, { ...page, url: `${PUBLIC_URL}/${key}/` });
   });
-});
-// 방에서 알까기를 두는 동안의 판. 두고 있지 않은 방이면(예전 초대 링크도) 대기실로 보낸다.
-app.get('/alkkagi/r/:code', (req, res) => {
-  const { code } = req.params;
-  const room = rooms.get(code);
-  if (!room || !room.game || room.game.key !== 'alkkagi') {
-    return res.redirect(302, `/r/${encodeURIComponent(code)}${new URL(req.url, 'http://x').search}`);
-  }
-  alkkagiPage(res, previewFor(`/r/${code}`, code));
-});
-// 혼자 하는 게임. 저마다 자기 폴더에서 따로 만들어 public/ 에 넣어 둔 화면을 내보낸다 (홈페이지 카드는 public/app.js의 SOLO_GAMES).
-const SOLO_PAGES = {
-  'puzzle/': { title: '숲속 대소동 - 놀게더', description: '숲속 동물을 셋씩 모으면 백호, 용, 불사조, 구미호가 나타나요. 폰·PC에서 설치 없이 바로.' },
-  'nap/': { title: '동물 낮잠 - 놀게더', description: '졸린 동물을 바구니에 눕히고, 같은 동물끼리 모아 더 큰 동물로 키워요. 폰·PC에서 설치 없이 바로.' },
-  'puzzle/dragon.html': { title: '용 미리보기 - 놀게더', description: '책상 위로 솟아오르는 용. 폰·PC로 보고, Quest에서는 내 책상 위에서.' },
-};
-for (const [key, page] of Object.entries(SOLO_PAGES)) {
-  const folder = key.endsWith('/');
-  const template = fs.readFileSync(path.join(PUBLIC_DIR, folder ? `${key}index.html` : key), 'utf8');
-  app.get(folder ? [`/${key.slice(0, -1)}`, `/${key}index.html`] : `/${key}`, (req, res) => {
-    if (folder && !req.path.slice(1).startsWith(key)) return res.redirect(302, `/${key}`); // 끝의 / 가 없으면 화면 속 파일을 못 찾는다
-    res.set('Cache-Control', 'no-cache');
-    res.type('html').send(template.replace('<!--META-->', () => metaTags({ ...page, url: `${PUBLIC_URL}/${key}` })));
+  // 방에서 그 게임을 하는 동안의 판. 하고 있지 않은 방이면(예전 초대 링크도) 대기실로 보낸다.
+  app.get(`/${key}/r/:code`, (req, res) => {
+    const { code } = req.params;
+    const room = rooms.get(code);
+    if (!room || !room.game || room.game.key !== key) {
+      return res.redirect(302, `/r/${encodeURIComponent(code)}${new URL(req.url, 'http://x').search}`);
+    }
+    sendPage(res, template, previewFor(`/r/${code}`, code));
   });
 }
+const DRAGON_TEMPLATE = readPage('puzzle/dragon.html');
+app.get('/puzzle/dragon.html', (req, res) => sendPage(res, DRAGON_TEMPLATE, {
+  title: '용 미리보기 - 놀게더',
+  description: '책상 위로 솟아오르는 용. 폰·PC로 보고, Quest에서는 내 책상 위에서.',
+  url: `${PUBLIC_URL}/puzzle/dragon.html`,
+}));
 app.use(express.static(PUBLIC_DIR, { index: false }));
 app.get('/qr/:code.svg', async (req, res) => {
   if (!/^\d{4}$/.test(req.params.code)) return res.sendStatus(404);
@@ -435,7 +431,7 @@ function viewFor(room, playerId) {
     roster: Object.fromEntries(room.players.map(p => [p.id, { name: p.name, color: p.color }])),
     gameKey: room.gameKey,
     settings: room.settings[room.gameKey],
-    // 대기실에서 자리를 미리 보여 주는 게임(알까기)
+    // 대기실에서 자리를 미리 보여 주는 게임(알까기, 숲속 대소동)
     seating: !room.game && GAMES[room.gameKey].seating ? GAMES[room.gameKey].seating(ctxFor(room), room.settings[room.gameKey]) : null,
     catalog: CATALOG,
     game: room.game ? { key: room.game.key, ...GAMES[room.game.key].view(room.game, ctxFor(room), playerId) } : null,
@@ -610,7 +606,10 @@ io.on('connection', socket => {
     return result;
   });
 
-  // 판을 바꾸지 않는 소식(알까기의 겨누는 모습)을 방의 다른 사람들에게 그대로 전한다. 너무 잦으면 버린다.
+  // 서버의 시각. 화면이 물어본 때와 답을 받은 때로 두 시계의 차이를 안다 (shared/room/link.ts)
+  on('clock', () => ({ ok: true, now: Date.now() }));
+
+  // 판 전체를 다시 보내지 않는 소식(알까기의 겨누는 모습, 겨루기의 지금 점수)을 방의 다른 사람들에게 바로 전한다. 너무 잦으면 버린다.
   let budget = SIGNAL.burst;
   let budgetAt = Date.now();
   on('game:signal', msg => {
@@ -621,7 +620,7 @@ io.on('connection', socket => {
     const mod = room && room.game && GAMES[room.game.key];
     if (budget < 1 || !player || !mod || !mod.signal) return { ok: false };
     budget -= 1;
-    const out = mod.signal(room.game, player.id, msg);
+    const out = mod.signal(room.game, player.id, msg, ctxFor(room));
     if (!out) return { ok: false };
     (out.late ? socket.volatile : socket).to(room.code).emit('game:signal', out.msg);
   });

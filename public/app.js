@@ -77,13 +77,13 @@
     slide: 0, // 홈페이지 맨 위 큰 그림: 몇 번째
     slideHeld: false, // 직접 넘겼으면 true: 더는 저절로 넘기지 않는다
     homeGame: null, // 홈페이지에서 고른 게임 (방을 만들면 그 게임이 골라져 있다)
-    seat: null, // 알까기 자리를 바꾸려고 먼저 누른 사람
+    seat: null, // 자리를 바꾸려고 먼저 누른 사람 (알까기, 숲속 대소동)
     homeKind: null, // 그 게임을 누른 탭에 맞는 방의 종류
     roomInfo: null, // 초대 링크 화면: { code, status: 'loading'|'ok'|'missing'|'error', data }
     showQr: false, // 대기실: QR 크게 보기
   };
 
-  // 알까기 시작 화면의 [방 만들기]가 여는 주소: /#make/게임/종류
+  // 자기 화면이 있는 게임(알까기, 숲속 대소동, 동물 낮잠)의 [방 만들기]가 여는 주소: /#make/게임/종류
   const making = location.hash.match(/^#make\/(\w+)(?:\/(\w+))?$/);
   if (making && route.view === 'home') {
     ui.homeMode = 'create';
@@ -351,7 +351,7 @@
       case 'setting':
         return request('lobby:settings', { settings: { [data.key]: parseValue(data.value) } });
       case 'seat': {
-        // 알까기의 자리: 두 사람을 차례로 누르면 맞바꾼다
+        // 자리: 두 사람을 차례로 누르면 맞바꾼다
         const from = ui.seat;
         ui.seat = from ? null : data.id;
         if (!from || from === data.id) return render();
@@ -578,6 +578,15 @@
     render();
   });
 
+  // 겨루기(동물 낮잠, 숲속 대소동)의 지금 점수. 화면 전체를 다시 그리지 않고 숫자와 자리만 고친다.
+  socket.on('game:signal', ({ from, round, ...now }) => {
+    const g = state && state.game;
+    const seat = from && g && g.round === round && g.seats.find(s => s.id === from);
+    if (!seat) return;
+    Object.assign(seat, now);
+    versusLive();
+  });
+
   socket.on('kicked', () => {
     toast('방장이 방에서 내보냈어요.');
     leaveRoom();
@@ -617,6 +626,7 @@
         }
       }
     }
+    versusLive();
     tick();
     tickCount();
     renderDock();
@@ -687,6 +697,10 @@
       el.textContent = `${left}초`;
       el.classList.toggle('urgent', left <= 5);
     }
+    for (const el of root.querySelectorAll('[data-from]')) {
+      const left = Math.max(0, Math.ceil((Number(el.dataset.to) - now) / 1000));
+      el.textContent = now < Number(el.dataset.from) ? '곧 시작해요' : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+    }
   }
   setInterval(tick, 250);
 
@@ -736,16 +750,19 @@
     return state.game ? gamePage() : lobbyPage();
   }
 
-  // 알까기는 자기 화면(/alkkagi/r/코드)에서 둔다. 두는 사람은 그리로 가고, 끝나면 그 화면이 이리로 돌려보낸다.
-  const seatedAt = g => Boolean(g && g.key === 'alkkagi' && g.me);
+  // 자기 화면(info.page)이 있는 게임은 거기서 한다 (예: /alkkagi/r/코드). 자리가 있는 사람은 그리로 가고, 끝나면 그 화면이 이리로 돌려보낸다.
+  const infoOf = g => (g && state.catalog.games.find(x => x.key === g.key)) || {};
+  const seatedAt = g => Boolean(g && g.me && infoOf(g).page);
   let going = false;
   function goToBoard(before) {
     const g = state.game;
-    if (going || route.view === 'screen' || !g || g.key !== 'alkkagi') return;
-    // 자리가 없는 사람은 대기실에 있다가 시작할 때만 같이 가서 구경한다. 판에서 나왔거나 늦게 왔으면 여기 있는다.
-    if (!g.me && !(before && before.code === state.code && !before.game)) return;
+    const { page: board, scores } = infoOf(g);
+    if (going || route.view === 'screen' || !board) return;
+    // 알까기: 자리가 없는 사람은 대기실에 있다가 시작할 때만 같이 가서 구경한다. 판에서 나왔거나 늦게 왔으면 여기 있는다.
+    // 겨루기(scores)는 언제나 여기서 점수를 본다.
+    if (!g.me && (scores || !(before && before.code === state.code && !before.game))) return;
     going = true;
-    location.replace(`/alkkagi/r/${state.code}${location.search}`);
+    location.replace(`${board}r/${state.code}${location.search}`);
   }
 
   // ------------------------------------------------------------ 홈페이지
@@ -767,6 +784,8 @@
     telepathy: '둘이 얼마나 통할까',
     weknow: '주인공의 답 맞히기',
     alkkagi: '책상 위 돌 튕기기',
+    puzzle: '셋씩 모아 특수 동물 부르기',
+    nap: '같은 동물끼리 모아 재우기',
   };
 
   // 맨 위 큰 그림에 차례로 나오는 게임. tint = 그림이 스며드는 바탕색, pc·phone = 그림에서 보일 자리(object-position).
@@ -782,18 +801,13 @@
   const peopleText = g => (g.minPlayers === g.maxPlayers ? `${g.minPlayers}명` : g.maxPlayers ? `${g.minPlayers}~${g.maxPlayers}명` : `${g.minPlayers}명부터`);
   const adviceText = g => (g.maxPlayers || g.recommended === `${g.minPlayers}명 이상` ? '' : `추천 ${g.recommended}`);
 
-  // 홈페이지의 게임 모두. 알까기는 혼자서도 할 수 있어서 방 만들기가 아니라 자기 시작 화면(info.page)으로 간다.
-  // 방 없이 혼자 하는 게임. 방에서 하는 게임 목록(games/)에는 없고 홈페이지에만 있다.
-  const SOLO_GAMES = [
-    { key: 'puzzle', title: '숲속 대소동', line: '셋씩 모아 특수 동물 부르기', page: '/puzzle/', devices: ['폰', 'PC', 'VR'] },
-    { key: 'nap', title: '동물 낮잠', line: '같은 동물끼리 모아 재우기', page: '/nap/', devices: ['폰', 'PC', 'VR'] },
-  ].map(g => ({ solo: true, kinds: ['online'], devices: ['폰', 'PC'], meta: ['1명', '혼자서'], ...g }));
+  // 홈페이지의 게임 모두. 혼자서도 할 수 있는 게임은 방 만들기가 아니라 자기 시작 화면(info.page)으로 가고, 맨 앞에 온다.
+  const ALONE = { alkkagi: '컴퓨터와도', puzzle: '컴퓨터와도', nap: '혼자서도' };
   const HOME_GAMES = GAME_LIST.map(g => ({
     ...g,
     line: HOME_LINE[g.key] || g.tagline,
-    ...(g.page ? { devices: ['폰', 'PC', 'VR'], meta: ['1~4명', '컴퓨터와도'] } : { devices: ['폰', 'PC'], meta: [peopleText(g), g.minutes] }),
+    ...(g.page ? { devices: ['폰', 'PC', 'VR'], meta: [`1~${g.maxPlayers}명`, ALONE[g.key]] } : { devices: ['폰', 'PC'], meta: [peopleText(g), g.minutes] }),
   })).sort((a, b) => Boolean(b.page) - Boolean(a.page));
-  HOME_GAMES.splice(1, 0, ...SOLO_GAMES);
   // 게임은 아니고 구경만 하는 것. VR·MR 탭에만 있다.
   const DRAGON = { key: 'dragon', title: '용 미리보기', line: '책상 위로 솟아오르는 용', page: '/puzzle/dragon.html', solo: true, devices: ['폰', 'PC', 'VR'], meta: ['구경만'] };
   const homeGame = key => HOME_GAMES.find(g => g.key === key);
@@ -803,7 +817,7 @@
   const wordmark = tag => `<${tag} class="hm-logo">놀게더</${tag}>`;
   // 나가는 단추는 어느 화면에서나 오른쪽 위 (대기실, 게임, 알까기도 같다).
   const topWithExit = attrs => `<header class="hm-top">${wordmark('div')}<button type="button" class="hm-exit" ${attrs}>나가기</button></header>`;
-  // 게임을 여는 단추: 알까기는 링크, 나머지는 그 게임이 골라진 방 만들기. kind = 만들 방의 종류 (알까기는 주소 끝에 달아 보낸다)
+  // 게임을 여는 단추: 자기 화면이 있으면 링크, 나머지는 그 게임이 골라진 방 만들기. kind = 만들 방의 종류 (링크는 주소 끝에 달아 보낸다)
   const gameOpen = (g, cls, inner, kind = 'meet') => (g.page
     ? `<a class="${cls}" href="${g.page}${esc(location.search)}${kind === 'meet' || g.solo ? '' : `#${kind}`}">${inner}</a>`
     : `<button type="button" class="${cls}" data-act="home-mode" data-mode="create" data-game="${esc(g.key)}" data-kind="${kind}">${inner}</button>`);
@@ -969,7 +983,7 @@
         ${gameGrid(games.filter(g => g.call))}`;
     }
     if (tab.key === 'vr') {
-      const g = homeGame('alkkagi');
+      const [g, ...rest] = gamesOf(HOME_GAMES, 'vr');
       return `${lead}
         <article class="hm-solo">
           <div class="pic">${cover(g.key, '(min-width: 900px) 720px, 100vw')}</div>
@@ -984,8 +998,8 @@
             ${gameOpen(g, 'hm-btn light', '게임하기', 'vr')}
           </div>
         </article>
-        <h2 class="hm-h">혼자 하는 게임</h2>
-        ${gameGrid(SOLO_GAMES.filter(x => x.devices.includes('VR')))}
+        <h2 class="hm-h">다른 게임</h2>
+        ${gameGrid(rest)}
         <h2 class="hm-h">미리보기</h2>
         ${gameGrid([DRAGON])}`;
     }
@@ -1174,7 +1188,7 @@
               ${smallCover(g.key)}
               <span class="name">${esc(g.title)}</span>
               <span class="meta">${peopleText(g)}</span>
-            </button>`).join('')}${state.kind === 'vr' ? '<div class="game-tile soon">준비 중</div>'.repeat(2) : ''}</div>
+            </button>`).join('')}</div>
           <div class="picked">${gameAbout}</div>
           ${settingsBlock(state.gameKey, state.settings, true)}
           ${seatingBlock(true)}
@@ -1207,7 +1221,8 @@
       </form>` : '');
   }
 
-  // 알까기: 누가 어느 편인지. 둘이 1:1로 할 때는 정할 것이 없어서 안 보인다. 짝수째가 검은 돌, 홀수째가 흰 돌 (games/alkkagi.js의 seating)
+  // 누가 어디에 앉는지. 둘뿐이면 정할 것이 없어서 안 보인다. 알까기는 짝수째가 검은 돌, 홀수째가 흰 돌 (games/alkkagi.js의 seating),
+  // 숲속 대소동은 앞의 두 사람이 겨룬다 (games/versus.js의 seating).
   function seatingBlock(enabled) {
     if (!state.seating || state.seating.order.length < 3) return '';
     const { order, seats } = state.seating;
@@ -1219,8 +1234,9 @@
     return `
       <div class="setting">
         <div class="setting-label">자리</div>
-        ${row('<i class="ak-dot"></i>검은 돌', playing.filter((id, i) => i % 2 === 0))}
-        ${row('<i class="ak-dot white"></i>흰 돌', playing.filter((id, i) => i % 2 === 1))}
+        ${state.gameKey === 'alkkagi'
+          ? row('<i class="ak-dot"></i>검은 돌', playing.filter((id, i) => i % 2 === 0)) + row('<i class="ak-dot white"></i>흰 돌', playing.filter((id, i) => i % 2 === 1))
+          : row('겨루기', playing)}
         ${row('구경', order.slice(seats))}
         ${enabled ? '<p class="hint">두 사람을 차례로 누르면 자리를 바꿔요.</p>' : ''}
       </div>`;
@@ -1340,7 +1356,7 @@
     const g = state.game;
     const info = state.catalog.games.find(x => x.key === g.key);
     const pages = { liar: liarPage, mafia: mafiaPage, majority: majorityPage, image: imagePage, nunchi: nunchiPage, society: societyPage, ghost: ghostPage, balance: balancePage, chosung: chosungPage, telepathy: telepathyPage, weknow: weknowPage, whoami: whoamiPage, alkkagi: alkkagiPage };
-    const body = pages[g.key](g);
+    const body = info.scores ? versusPage(g) : pages[g.key](g);
     const screen = route.view === 'screen';
     return `
       <main class="page">
@@ -2647,6 +2663,61 @@
       <div class="waiting">끝나면 대기실에서 같이 골라요</div>` : ''}`;
   }
 
+  // ------------------------------------------------------------ 겨루기 (동물 낮잠, 숲속 대소동)
+
+  // 큰 화면(TV)과, 구경하거나 늦게 온 사람이 보는 점수판. 겨루는 사람은 자기 판(/nap/r/코드, /puzzle/r/코드)에 있다.
+  // 여기서는 뼈대만 그리고, 바뀌는 숫자와 자리는 versusLive가 넣는다 (state와 game:signal 모두).
+  function versusPage(g) {
+    const rope = g.key === 'puzzle';
+    const [step, title] = {
+      gather: ['곧 겨뤄요', '모이는 중이에요'],
+      play: ['남은 시간', `<span class="vs-clock" data-from="${g.startAt}" data-to="${g.endAt}"></span>`],
+      result: ['한 판이 끝났어요', versusWinner(g, rope)],
+    }[g.phase];
+    const tag = s => (g.phase !== 'gather' ? '' : s.ready && s.here ? '준비됐어요' : s.here ? '준비하는 중' : '오고 있어요');
+    const who = s => `<span class="dot" style="background:${esc(person(s.id).color)}"></span><span class="vs-name">${esc(person(s.id).name)}</span>`;
+    return `
+      <div class="phase-head"><div class="step">${step}</div><h2>${title}</h2></div>
+      <section class="card">${rope ? `
+        <div class="vs-pair">${g.seats.map(s => `<div>${who(s)}</div>`).join('')}</div>
+        <div class="vs-rope" style="${g.seats.map((s, i) => `--c${i}:${esc(person(s.id).color)}`).join(';')}"><i></i></div>
+        <div class="vs-pair sums">${g.seats.map(s => `<div data-seat="${s.id}"><b>${tag(s)}</b></div>`).join('')}</div>` : `
+        <ol class="vs-list" style="--n:${g.seats.length}">${g.seats.map(s => `
+          <li data-seat="${s.id}"><span class="pos"></span>${who(s)}<small></small><b>${tag(s)}</b></li>`).join('')}
+        </ol>`}
+      </section>
+      ${state.me ? '<div class="waiting">끝나면 대기실에서 같이 골라요</div>' : ''}`;
+  }
+
+  function versusWinner(g, rope) {
+    const first = g.result.places.filter(p => p.place === 1);
+    if (first.length === 1) return `${esc(person(first[0].id).name)}님이 ${rope ? '이겼어요!' : '1등이에요!'}`;
+    return rope ? '비겼어요!' : '공동 1등이에요!';
+  }
+
+  function versusLive() {
+    const g = state && state.game;
+    if (!g || g.phase === 'gather' || !root.querySelector('[data-seat]')) return;
+    const box = id => root.querySelector(`[data-seat="${id}"]`);
+    if (g.key === 'puzzle') {
+      const [a, b] = g.seats;
+      for (const s of g.seats) box(s.id).querySelector('b').textContent = s.sum;
+      const pull = Math.max(-1, Math.min(1, (b.sum - a.sum) / g.limit));
+      root.querySelector('.vs-rope').style.setProperty('--at', `${50 + pull * 50}%`);
+      return;
+    }
+    const order = [...g.seats].sort((a, b) => b.score - a.score);
+    order.forEach((s, i) => {
+      const li = box(s.id);
+      const place = 1 + order.filter(x => x.score > s.score).length;
+      li.style.setProperty('--i', i);
+      li.classList.toggle('first', place === 1 && s.score > 0);
+      li.querySelector('.pos').textContent = place;
+      li.querySelector('b').textContent = `${s.score.toLocaleString('ko-KR')}점`;
+      li.querySelector('small').textContent = s.out && g.phase === 'play' ? '끝' : '';
+    });
+  }
+
   // ------------------------------------------------------------ telepathy
 
   function scoreCard(label, score, title, sub) {
@@ -2912,7 +2983,7 @@
       ${isHost() && !(me && me.isTurn) ? `<div class="actions"><button class="btn" ${gameAct('pass')}>${esc(turnName)}님 차례 넘기기</button><button class="btn ghost" ${gameAct('end')}>여기서 끝내기</button></div>` : ''}`;
   }
 
-  // 알까기 판이 대기실로 돌려보내며 남긴 한 줄 (alkkagi/src/saved.ts)
+  // 판이 대기실로 돌려보내며 남긴 한 줄 (alkkagi/src/saved.ts, shared/room/link.ts)
   try {
     const note = sessionStorage.getItem('nolgether.note');
     sessionStorage.removeItem('nolgether.note');
