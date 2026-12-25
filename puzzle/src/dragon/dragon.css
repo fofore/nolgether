@@ -9,6 +9,8 @@ header { position: fixed; top: calc(8px + env(safe-area-inset-top)); left: 0; ri
 .logo { font-family: 'Jua', 'Pretendard Variable', sans-serif; font-weight: 400; font-size: 27px; line-height: 1; letter-spacing: -0.5px; }
 .logo::after { content: ''; display: inline-block; width: 7px; height: 7px; margin-left: 4px; border-radius: 50%; background: var(--accent); }
 header button { pointer-events: auto; }
+.right { display: flex; align-items: center; gap: 6px; }
+.exit { min-height: 44px; padding: 0 10px; margin-right: -4px; display: inline-flex; align-items: center; border-radius: 12px; color: var(--sub); font-size: 14px; font-weight: 700; text-decoration: none; pointer-events: auto; }
 footer { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; gap: 8px; visibility: hidden; }
 .ready footer { visibility: visible; }
 button { font: inherit; min-height: 48px; border: 0; border-radius: 14px; padding: 0 18px; font-weight: 700; font-size: 15px; line-height: 1; color: var(--ink); background: var(--field); cursor: pointer; }
@@ -17,7 +19,8 @@ button { font: inherit; min-height: 48px; border: 0; border-radius: 14px; paddin
 .pair { display: flex; padding: 4px; border-radius: 14px; background: var(--field); }
 .pair button { min-height: 40px; padding: 0 14px; border-radius: 10px; background: none; color: var(--sub); }
 .pair button[aria-pressed='true'] { background: #39464a; color: var(--ink); }
-#slow[aria-pressed='true'] { box-shadow: inset 0 0 0 2px var(--accent); color: var(--accent); }
+#slow[aria-pressed='true'], #sound[aria-pressed='true'] { box-shadow: inset 0 0 0 2px var(--accent); color: var(--accent); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 #say { position: fixed; inset: 0; margin: 0; display: grid; place-items: center; color: var(--sub); font-weight: 600; pointer-events: none; }
-@media (hover: hover) { #slow:hover, #xr:hover { background: #2a3235; } #again:hover { background: #96e8c5; } }
+@media (max-width: 430px) { footer { gap: 6px; } button { padding: 0 13px; } .pair button { padding: 0 11px; } }
+@media (hover: hover) { #slow:hover, #sound:hover, #xr:hover { background: #2a3235; } #again:hover { background: #96e8c5; } }

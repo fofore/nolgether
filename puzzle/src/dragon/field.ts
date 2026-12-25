@@ -1,5 +1,5 @@
-// 빛과 그늘의 지도: 판을 1.25cm 칸으로 나눠 불빛(색)과 용의 그림자(짙기)를 장면마다 적는다.
-// 진짜 광원을 여럿 켜거나 그림자를 따로 그리지 않아도 불꽃 수십 개가 판과 동물을 비춘다. (안경에서도 가볍다)
+// 빛과 그늘의 지도: 판을 1.25cm 칸으로 나눠 빛(색)과 용의 그림자(짙기)를 장면마다 적는다.
+// 진짜 광원을 여럿 켜거나 그림자를 따로 그리지 않아도 빛 수십 개가 판과 동물을 비춘다. (안경에서도 가볍다)
 import * as THREE from 'three';
 import { HALF_D, HALF_W } from './numbers.ts';
 
@@ -32,7 +32,7 @@ export class Field {
   begin(): void {
     this.sum.fill(0);
   }
-  /** 둥글게 번지는 불빛. r = 반으로 줄어드는 거리쯤 */
+  /** 둥글게 번지는 빛. r = 반으로 줄어드는 거리쯤 */
   light(x: number, z: number, r: number, red: number, green: number, blue: number): void {
     const { sum } = this;
     const rr = (STEP * STEP) / (r * r);
@@ -83,7 +83,7 @@ export const FIELD_GLSL = /* glsl */ `
 		vec2 e = smoothstep( vec2( 0.0 ), vec2( 0.06 ), uv ) * smoothstep( vec2( 0.0 ), vec2( 0.06 ), 1.0 - uv );
 		return f * e.x * e.y;
 	}
-	/** 지도가 밝아지는 쪽 = 불이 있는 쪽 */
+	/** 지도가 밝아지는 쪽 = 빛나는 것이 있는 쪽 */
 	vec3 fieldLight( vec2 xz, vec3 n, float wrap ) {
 		float e = 0.016;
 		vec3 c = fieldAt( xz ).rgb;

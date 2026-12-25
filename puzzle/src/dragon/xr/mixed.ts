@@ -96,7 +96,7 @@ export class Mixed implements PinchSink {
     for (const p of this.input.pinchers) this.point(p);
     this.table.apply(root);
     show.eye.copy(this.table.toLocal(this.p.copy(this.head)));
-    this.sign.draw({ way: show.way, slow: this.stage.slow }, this.hover[0] || this.hover[1] || '');
+    this.sign.draw({ way: show.way, slow: this.stage.slow, loud: this.stage.loud }, this.hover[0] || this.hover[1] || '');
     this.hands.update(dt, this.input.pinchers);
   }
 
@@ -146,6 +146,7 @@ export class Mixed implements PinchSink {
     if (id === 'again') stage.play();
     else if (id === 'way') stage.play(stage.show.way === 'row' ? 'col' : 'row');
     else if (id === 'slow') stage.slow = !stage.slow;
+    else if (id === 'sound') stage.hush();
     else void this.session?.end().catch(() => {});
     stage.onState();
   }

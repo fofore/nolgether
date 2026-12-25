@@ -92,40 +92,38 @@ export class BoardView {
   private still = false;
   /** 뚜껑이 열린 칸 */
   open = -1;
-  readonly uniforms: { uRing: { value: THREE.Vector4 }; uHole: { value: THREE.Vector4 }; uScorch: { value: Float32Array } };
+  readonly uniforms: { uRing: { value: THREE.Vector4 }; uHole: { value: THREE.Vector4 }; uBless: { value: Float32Array } };
 
   constructor(shared: Shared) {
     const skin = claySkin(shared, false);
     this.group.add(new THREE.Mesh(frame(), skin));
-    // 칸은 그을음과 번지는 빛이 더 있다
-    this.uniforms = { uRing: { value: new THREE.Vector4(0, 0, -1, 0) }, uHole: { value: new THREE.Vector4(0, 0, 0, 0) }, uScorch: { value: new Float32Array(COLS * ROWS) } };
+    // 칸은 빛이 머물렀다 번진다
+    this.uniforms = { uRing: { value: new THREE.Vector4(0, 0, -1, 0) }, uHole: { value: new THREE.Vector4(0, 0, 0, 0) }, uBless: { value: new Float32Array(COLS * ROWS) } };
     const base = claySkin(shared, false);
     const old = base.onBeforeCompile;
     base.onBeforeCompile = (s, r) => {
       old.call(base, s, r);
       Object.assign(s.uniforms, this.uniforms as unknown as Uniforms);
-      s.vertexShader = `uniform float uScorch[ ${COLS * ROWS} ];\nvarying float vScorch;\n${s.vertexShader.replace('#include <fog_vertex>', '#include <fog_vertex>\n	vScorch = uScorch[ gl_InstanceID ];')}`;
+      s.vertexShader = `uniform float uBless[ ${COLS * ROWS} ];\nvarying float vBless;\n${s.vertexShader.replace('#include <fog_vertex>', '#include <fog_vertex>\n	vBless = uBless[ gl_InstanceID ];')}`;
       s.fragmentShader = s.fragmentShader
-        .replace('uniform sampler3D uNoise;', 'uniform sampler3D uNoise;\n	uniform vec4 uRing; // 가운데, 지금 반지름, 세기\n	uniform vec4 uHole; // 가운데, 세기\n	varying float vScorch;')
+        .replace('uniform sampler3D uNoise;', 'uniform sampler3D uNoise;\n	uniform vec4 uRing; // 가운데, 지금 반지름, 세기\n	uniform vec4 uHole; // 가운데, 세기\n	varying float vBless;')
         .replace(
           'totalEmissiveRadiance += diffuseColor.rgb * vLook.z;',
           `
 	{
-		float n = texture( uNoise, vAt * vec3( 17.0, 9.0, 17.0 ) ).r;
-		float n2 = texture( uNoise, vAt * vec3( 40.0, 9.0, 40.0 ) + 0.3 ).g;
-		// 그을은 자리: 어둡고, 금이 간 틈으로 불씨가 남는다
-		float hot = vScorch;
-		diffuseColor.rgb *= mix( 1.0, 0.35, smoothstep( 0.0, 0.5, hot ) );
-		float crack = 1.0 - smoothstep( 0.0, 0.085, abs( n - 0.5 ) );
-		totalEmissiveRadiance += ( vec3( 1.5, 0.30, 0.03 ) * crack * ( 0.35 + n2 ) + vec3( 0.5, 0.07, 0.0 ) * smoothstep( 0.45, 0.8, n2 ) ) * hot * hot;
+		// 용이 지나간 칸: 테두리가 금빛으로 물들고, 바닥에 빛결이 흐른다
+		float n = texture( uNoise, vec3( vAt.x * 13.0, uTime * 0.35, vAt.z * 13.0 ) ).r;
+		float lip = smoothstep( -0.0045, -0.0002, vAt.y - ${BOARD.top.toFixed(4)} );
+		vec3 gold = vec3( 1.0, 0.56, 0.11 );
+		totalEmissiveRadiance += gold * vBless * vBless * ( 0.16 + 0.55 * smoothstep( 0.42, 0.66, n ) + 0.5 * lip * vLook.x );
 		// 솟는 순간 퍼지는 고리
 		float r = length( vAt.xz - uRing.xy );
 		float band = exp( - pow( ( r - uRing.z ) / 0.02, 2.0 ) ) * uRing.w;
-		totalEmissiveRadiance += vec3( 0.75, 0.17, 0.02 ) * band;
+		totalEmissiveRadiance += vec3( 0.85, 0.44, 0.08 ) * band;
 		// 뚜껑 틈으로 새는 빛
 		vec2 q = abs( vAt.xz - uHole.xy );
 		float gap = max( q.x, q.y );
-		totalEmissiveRadiance += vec3( 1.0, 0.33, 0.04 ) * uHole.z * exp( - abs( gap - 0.0245 ) * 240.0 );
+		totalEmissiveRadiance += vec3( 1.0, 0.55, 0.12 ) * uHole.z * exp( - abs( gap - 0.0245 ) * 240.0 );
 	}`,
         );
     };
@@ -163,7 +161,7 @@ export class BoardView {
     this.y.fill(0);
     this.vy.fill(0);
     this.tilt.fill(0);
-    this.uniforms.uScorch.value.fill(0);
+    this.uniforms.uBless.value.fill(0);
     this.uniforms.uRing.value.w = this.uniforms.uHole.value.z = 0;
     this.open = -1;
     this.still = false;

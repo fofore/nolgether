@@ -1,4 +1,4 @@
-// 재질: 셋(three)의 물리 재질에 우리 것을 끼워 넣는다. 등뼈로 휘기, 빛 지도, 불티로 흩어지기.
+// 재질: 셋(three)의 물리 재질에 우리 것을 끼워 넣는다. 등뼈로 휘기, 빛 지도, 빛으로 흩어지기.
 import * as THREE from 'three';
 import { FIELD_GLSL } from './field.ts';
 import { BOARD } from './numbers.ts';
@@ -40,7 +40,7 @@ export interface DragonUniforms extends Uniforms {
   uClip: { value: number };
   /** 속에서 비치는 빛 (꿈틀댈 때) */
   uHeat: { value: number };
-  /** 불빛이 아래에서 비추는 세기 */
+  /** 빛이 아래에서 비추는 세기 */
   uUnder: { value: number };
 }
 
@@ -136,8 +136,8 @@ export function dragonSkin(u: DragonUniforms, maps: { map: THREE.Texture | null;
       clipping_planes_fragment: `
 	if ( vAt.y < uClip ) discard;
 	if ( uGone > 0.0 ) {
-		// 머리부터 꼬리로, 얼룩덜룩하게 타 들어간다
-		float n = texture( uNoise, vRest * 0.36 ).r * 0.58 + texture( uNoise, vRest * 1.25 ).g * 0.42;
+		// 머리부터 꼬리로, 빛이 되어 흩어진다
+		float n = texture( uNoise, vRest * 0.62 ).r * 0.5 + texture( uNoise, vRest * 2.3 ).g * 0.5;
 		float at = n + clamp( vRest.z, -1.5, 13.0 ) * 0.055;
 		float cut = uGone * 1.95 - 0.12;
 		if ( at < cut ) discard;
@@ -183,14 +183,14 @@ export function dragonSkin(u: DragonUniforms, maps: { map: THREE.Texture | null;
 		// 초록 비늘에만 도는 옥빛 테
 		float jade = smoothstep( 0.0, 0.10, diffuseColor.g - max( diffuseColor.r, diffuseColor.b * 0.8 ) );
 		totalEmissiveRadiance += vec3( 0.03, 0.34, 0.24 ) * rim * jade * 0.8;
-		// 아래에서 올라오는 불빛
+		// 아래에서 올라오는 빛
 		float high = clamp( ( vAt.y - uClip ) / 0.16, 0.0, 1.0 );
-		vec3 fire = fieldAt( vAt.xz ).rgb * uUnder * ( 1.0 - high ) * ( 0.25 + 0.75 * clamp( 0.45 - nB.y, 0.0, 1.0 ) );
-		totalEmissiveRadiance += fire * diffuseColor.rgb * 0.55;
+		vec3 glow = fieldAt( vAt.xz ).rgb * uUnder * ( 1.0 - high ) * ( 0.25 + 0.75 * clamp( 0.45 - nB.y, 0.0, 1.0 ) );
+		totalEmissiveRadiance += glow * diffuseColor.rgb * 0.55;
 		// 꿈틀댈 때 속에서 비치는 빛
-		totalEmissiveRadiance += uHeat * vec3( 1.0, 0.33, 0.035 ) * ( rim * 1.1 + 0.05 );
+		totalEmissiveRadiance += uHeat * vec3( 1.0, 0.60, 0.16 ) * ( rim * 1.1 + 0.07 );
 		float e = gEdge;
-		totalEmissiveRadiance = mix( totalEmissiveRadiance, mix( vec3( 0.55, 0.028, 0.003 ), vec3( 1.0, 0.27, 0.022 ), e * e ), smoothstep( 0.0, 0.55, e ) );
+		totalEmissiveRadiance = mix( totalEmissiveRadiance, mix( vec3( 0.90, 0.38, 0.03 ), vec3( 1.05, 0.62, 0.13 ), e * e ), smoothstep( 0.0, 0.55, e ) );
 		diffuseColor.rgb *= 1.0 - 0.9 * smoothstep( 0.0, 0.5, e );
 	}`,
     },

@@ -2,12 +2,12 @@
 import * as THREE from 'three';
 import { BOARD, HALF_D, type Way } from '../numbers.ts';
 
-export type SignId = 'again' | 'way' | 'slow' | 'quit';
-const [W, H] = [0.33, 0.044];
+export type SignId = 'again' | 'way' | 'slow' | 'sound' | 'quit';
+const [W, H] = [0.385, 0.044];
 const PX = 2600;
 const FONT = "'Pretendard Variable', Pretendard, 'Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif";
 /** [이름, 왼쪽, 너비] (미터) */
-const BUTTONS: readonly (readonly [SignId, number, number])[] = [['again', 0.005, 0.098], ['way', 0.108, 0.078], ['slow', 0.191, 0.066], ['quit', 0.262, 0.063]];
+const BUTTONS: readonly (readonly [SignId, number, number])[] = [['again', 0.005, 0.098], ['way', 0.108, 0.078], ['slow', 0.191, 0.066], ['sound', 0.262, 0.05], ['quit', 0.317, 0.063]];
 
 export class Sign {
   readonly mesh: THREE.Mesh;
@@ -31,8 +31,8 @@ export class Sign {
     this.mesh.updateMatrix();
   }
 
-  draw(s: { way: Way; slow: boolean }, hot: string): void {
-    const key = `${s.way}${s.slow}${hot}`;
+  draw(s: { way: Way; slow: boolean; loud: boolean }, hot: string): void {
+    const key = `${s.way}${s.slow}${s.loud}${hot}`;
     if (key === this.last) return;
     this.last = key;
     const { g } = this;
@@ -45,9 +45,9 @@ export class Sign {
     g.clearRect(0, 0, W * PX, H * PX);
     box(0, 0, W, H, 0.012, '#465054');
     box(0.0012, 0.0012, W - 0.0024, H - 0.0024, 0.011, '#161A1C');
-    const label: Record<SignId, string> = { again: '다시 보기', way: s.way === 'row' ? '세로로' : '가로로', slow: '느리게', quit: '나가기' };
+    const label: Record<SignId, string> = { again: '다시 보기', way: s.way === 'row' ? '세로로' : '가로로', slow: '느리게', sound: '소리', quit: '나가기' };
     for (const [id, x, w] of BUTTONS) {
-      const mint = id === 'again' || (id === 'slow' && s.slow);
+      const mint = id === 'again' || (id === 'slow' && s.slow) || (id === 'sound' && s.loud);
       box(x, 0.006, w, H - 0.012, 0.008, mint ? (hot === id ? '#A6F0D2' : '#7FDDB6') : hot === id ? '#46545A' : '#2B3336');
       g.fillStyle = mint ? '#0B1F18' : '#F2F5F4';
       g.font = `700 ${0.0135 * PX}px ${FONT}`;

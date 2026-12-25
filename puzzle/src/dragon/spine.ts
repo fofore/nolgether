@@ -94,7 +94,7 @@ export class Spine {
   readonly head = new V();
   readonly face = new V();
   readonly up = new V();
-  /** 자리마다의 점 (그림자, 불티가 쓴다) */
+  /** 자리마다의 점 (그림자, 빛띠가 쓴다) */
   readonly points: THREE.Vector3[] = Array.from({ length: SAMPLES }, () => new V());
   readonly backs: THREE.Vector3[] = Array.from({ length: SAMPLES }, () => new V());
   readonly speed: THREE.Vector3[] = Array.from({ length: SAMPLES }, () => new V());

@@ -19,16 +19,19 @@ export const BEAT = {
   burst: 0.42,
   /** 고개를 돌려 사람 쪽으로 으르렁 */
   roar: 0.84,
-  /** 불이 첫 칸에 닿고, 끝 칸을 지난다 */
-  fire: 0.99,
-  fired: 1.48,
-  /** 불티로 흩어진다 */
+  /** 빛이 첫 칸에 닿고, 끝 칸을 지난다 */
+  shine: 0.99,
+  shone: 1.48,
+  /** 빛이 되어 흩어진다 */
   fade: 1.93,
   gone: 2.4,
   /** 새 동물이 떨어진다 */
-  drop: 2.08,
-  end: 3.2,
+  drop: 2.2,
+  end: 3.3,
 } as const; // 임시값
+
+/** 동물 하나가 빛이 되어 가는 동안 (닿은 때부터, 초) */
+export const SOUL = { bright: 0.13, shrink: 0.24, light: 0.52, spin: 8.5, wide: 0.052 } as const; // 임시값
 
 export type Way = 'row' | 'col';
 

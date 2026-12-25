@@ -4,6 +4,7 @@ import type { HeadParts } from './head.ts';
 import { makeRoom } from './light.ts';
 import { BEAT, BOARD, HALF_D, HALF_W, clamp, type Way } from './numbers.ts';
 import { Show } from './show.ts';
+import { Sound } from './sound.ts';
 import { TableShade } from './table-shade.ts';
 import { Mixed } from './xr/mixed.ts';
 
@@ -15,6 +16,7 @@ export class Stage {
   readonly root = new THREE.Group();
   readonly show: Show;
   readonly mixed: Mixed;
+  readonly sound = new Sound();
   slow = false;
   /** 시험: 시계를 손으로 넘긴다 */
   hand = false;
@@ -56,11 +58,13 @@ export class Stage {
     rim.position.set(0.6, 0.45, -0.9);
     this.scene.add(sun, rim);
     this.show = new Show(head);
+    this.show.cue = (name, n, x) => this.sound.play(name, n, x);
     this.root.add(this.shade.mesh, this.show.group);
     this.scene.add(this.root);
     this.mixed = new Mixed(this);
     this.scene.add(this.mixed.group);
     addEventListener('resize', () => this.resize());
+    document.addEventListener('visibilitychange', () => !this.mixed.on && this.sound.sleep(document.hidden));
     this.drag();
     this.resize();
   }
@@ -85,9 +89,20 @@ export class Stage {
   }
 
   play(way: Way = this.show.way): void {
+    this.sound.cut();
     this.show.reset(way);
     this.wait = 0.45;
     this.onState();
+  }
+
+  /** 소리 단추. 아직 한 번도 안 만졌으면 켜는 것이 먼저다 */
+  hush(): void {
+    if (this.sound.awake) this.sound.set(!this.sound.on);
+    else this.sound.wake();
+    this.onState();
+  }
+  get loud(): boolean {
+    return this.sound.awake && this.sound.on;
   }
 
   /** 켜진 채로 화면이 가려져 있으면 쉰다 */
@@ -108,6 +123,8 @@ export class Stage {
 
   tick(dt: number, frame?: XRFrame): void {
     const xr = this.mixed.on;
+    this.sound.pace = this.slow ? 4 : 1;
+    this.sound.sleep(this.mixed.paused || (!xr && document.hidden));
     if (xr && frame) this.mixed.update(dt, frame);
     const k = this.mixed.paused ? 0 : dt * (this.slow && this.show.t > -1 ? 0.25 : 1);
     if (this.show.t < 0 && (this.wait -= k) <= 0) this.show.play();
