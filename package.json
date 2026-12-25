@@ -6,7 +6,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node --test test/flow.test.js test/alkkagi.test.js",
+    "test": "node --test test/flow.test.js test/alkkagi.test.js test/versus.test.js",
     "brand": "node scripts/render-brand.js"
   },
   "engines": {

@@ -192,7 +192,7 @@ export class RoomLink {
       setTimeout(() => void this.enter(), 2000);
       return;
     }
-    const s = window.io!({ forceNew: true });
+    const s = window.io!({ forceNew: true, reconnectionDelay: 400, reconnectionDelayMax: 3000 });
     this.socket = s;
     const on = (event: string, f: (msg: never) => void): void => s.on(event, (msg) => s === this.socket && f(msg));
     on('connect', () => void this.back());
