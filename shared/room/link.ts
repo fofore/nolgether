@@ -400,6 +400,8 @@ export class RoomLink {
       const from = performance.now();
       const a = await this.request('clock', {});
       const to = performance.now();
+      // 이어진 줄 알지만 답이 없다: 서버가 끊어 주기를 기다리면 45초까지 걸린다
+      if (a.silent && s === this.socket && s.connected && !this.lost) return this.redial();
       if (a.now === undefined || s !== this.socket || to - from >= this.best) return;
       this.best = to - from;
       this.offset = a.now - (from + to) / 2;
