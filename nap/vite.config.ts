@@ -10,8 +10,10 @@ export default defineConfig(({ mode }) => {
   return {
     base: '/nap/',
     plugins: quest ? [basicSsl()] : [],
+    // ../shared는 이 폴더 밖이라 스스로는 three를 못 찾는다: 이 놀이의 것을 쓰게 한다
+    resolve: { dedupe: ['three'] },
     // 퀘스트에서는 코드가 바뀌어도 저절로 새로 열리지 않는다 (놀다가 끊기지 않게)
-    server: { port: quest ? 5273 : 5230, strictPort: true, host: quest, hmr: quest ? false : undefined },
+    server: { port: quest ? 5273 : 5230, strictPort: true, host: quest, hmr: quest ? false : undefined, fs: { allow: ['.', '../shared'] } },
     worker: { format: 'es' },
     build: { outDir: '../public/nap', emptyOutDir: true, chunkSizeWarningLimit: 900 },
   };

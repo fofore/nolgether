@@ -113,6 +113,37 @@ function ring(u: number, i: number, front = FRONT): [number, number, number] {
   return [x1, z0 + r + d, side + 2 * arc + back + d];
 }
 
+/** 밧줄 테두리의 가운데 (바구니 칸): 앞의 트인 가장자리에서 뒤의 테두리까지 한 줄로 이어진다. 혼합현실에서 두 손으로 잡는 곳도 여기다 */
+export function ropeLine(): THREE.Vector3[] {
+  const o = ROPE * 0.9;
+  const half: THREE.Vector3[] = [];
+  const add = (x: number, y: number, z: number): void => {
+    half.push(new THREE.Vector3(x, y, z));
+  };
+  for (const x of [5, 4.2, 3.4, 2.6]) add(x, -o, FRONT + bow(x));
+  for (let i = 0; i <= 8; i++) {
+    const a = (i / 8) * (Math.PI / 2);
+    const x = C - Math.sin(a) * (C + o);
+    add(x, C - Math.cos(a) * (C + o), FRONT + bow(x));
+  }
+  for (let y = 3; y < H - 1.2; y += 1.1) add(-o, y, FRONT);
+  for (let i = 0; i <= 6; i++) {
+    const a = (i / 6) * (Math.PI / 2);
+    add(-o, H + 0.16 - 1 + Math.sin(a), FRONT - 1 + Math.cos(a));
+  }
+  for (let i = 1; i <= 26; i++) {
+    const t = 0.13 + (i / 26) * 0.37;
+    const [x, z] = ring(t, -o, FRONT);
+    if (z < FRONT - 1.2) add(x, H + 0.16, z);
+  }
+  const loop = [...half];
+  for (let i = half.length - 1; i > 0; i--) {
+    const p = half[i]!;
+    if (Math.abs(p.x - 5) > 0.25) loop.push(new THREE.Vector3(W - p.x, p.y, p.z));
+  }
+  return loop;
+}
+
 /** room = 진짜 책상 위: 깔개와 벽의 빛이 없고, 들어 올려 볼 수 있으므로 밑이 막혀 있다. 그물도 성기게 */
 function shape(room: boolean): THREE.BufferGeometry {
   const b = new Build(room ? 0.62 : 1);
@@ -162,34 +193,8 @@ function shape(room: boolean): THREE.BufferGeometry {
     });
   }
 
-  // 밧줄 테두리: 앞의 트인 가장자리에서 뒤의 테두리까지 한 줄로 이어진다
   const o = ROPE * 0.9;
-  const half: THREE.Vector3[] = [];
-  const add = (x: number, y: number, z: number): void => {
-    half.push(new THREE.Vector3(x, y, z));
-  };
-  for (const x of [5, 4.2, 3.4, 2.6]) add(x, -o, FRONT + bow(x));
-  for (let i = 0; i <= 8; i++) {
-    const a = (i / 8) * (Math.PI / 2);
-    const x = C - Math.sin(a) * (C + o);
-    add(x, C - Math.cos(a) * (C + o), FRONT + bow(x));
-  }
-  for (let y = 3; y < H - 1.2; y += 1.1) add(-o, y, FRONT);
-  for (let i = 0; i <= 6; i++) {
-    const a = (i / 6) * (Math.PI / 2);
-    add(-o, H + 0.16 - 1 + Math.sin(a), FRONT - 1 + Math.cos(a));
-  }
-  for (let i = 1; i <= 26; i++) {
-    const t = 0.13 + (i / 26) * 0.37;
-    const [x, z] = ring(t, -o, FRONT);
-    if (z < FRONT - 1.2) add(x, H + 0.16, z);
-  }
-  const loop = [...half];
-  for (let i = half.length - 1; i > 0; i--) {
-    const p = half[i]!;
-    if (Math.abs(p.x - 5) > 0.25) loop.push(new THREE.Vector3(W - p.x, p.y, p.z));
-  }
-  b.tube(loop, ROPE, room ? 16 : 12, true, TRIM);
+  b.tube(ropeLine(), ROPE, room ? 16 : 12, true, TRIM);
 
   // 엮은 겉: 옆과 뒤, 그리고 앞의 낮은 띠
   b.sheet(64, 30, WEAVE, (u, v) => {

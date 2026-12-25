@@ -93,6 +93,19 @@ export class Sound {
     this.tone(c, [330, 440], 0.12, 0.05, { attack: 0.03 });
   }
 
+  /** 바구니의 밧줄을 쥐고 놓는다 (혼합현실): 짚이 살짝 바스락 */
+  hold(on: boolean): void {
+    const c = this.ready('hold', 0.05);
+    if (!c) return;
+    this.rustle(c, on ? 1200 : 1900, on ? 2100 : 700, 0.12, 0.09);
+    this.tone(c, on ? [196, 220] : [220, 185], 0.1, 0.05, { attack: 0.02 });
+  }
+  /** 크기나 각도가 처음 자리에 걸린다 */
+  notch(): void {
+    const c = this.ready('notch', 0.05);
+    if (c) this.tone(c, [494, 523], 0.06, 0.06, { wave: 'triangle' });
+  }
+
   /** 솜구름이 흩어진다 */
   drop(): void {
     const c = this.ready('drop', 0.04);
