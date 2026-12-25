@@ -86,7 +86,12 @@ export class TwoHands {
   /** 바로 앞 장면의 기운 각도와 한 손만 든 높이, 지금까지 더 기울인 각도 (떨림을 빼기 전) */
   private slant = 0;
   private lift = 0;
+  private pole = 0;
   private more = 0;
+  /** 두 손의 높이 차이를 얼마나 잡은 곳의 높이로 믿는지. 나란히 잡고 한 손을 들어 눕히는 중이면 0: 그 높이로는 돌리지 않는다. 판은 언제나 1 */
+  private trust = 1;
+  /** 잡을 때 두 손을 이은 줄 (편 판의 바닥 기준) */
+  private readonly line0 = new Vector3();
   /** 벌리기, 돌리기, 기울이기가 떨림으로 보고 봐주는 몫. 한 번 넘어서면 금방 0이 되어 잡은 곳이 손을 따라잡는다 */
   private readonly loose = [1, 1, 1];
   private readonly past = [false, false, false];
@@ -252,7 +257,10 @@ export class TwoHands {
   /** 가던 곳에 바로 닿는다: 가는 도중에 손을 대도 어중간한 값이 남지 않게 */
   arrive(): void {
     if (!this.to) return;
-    Object.assign(this.table, this.to);
+    const { size, tilt, spin } = this.to;
+    this.table.setSize(size);
+    this.table.setTilt(tilt);
+    this.table.setSpin(spin);
     this.to = null;
     this.table.update();
     this.sink.settled();
@@ -299,8 +307,13 @@ export class TwoHands {
       if (this.crossed(h, hand, was, Math.log(table.size))) table.size = 1;
     } else {
       const was = table.tilt;
-      table.setTilt(was + v * TABLE.stickTilt * DEG * dt);
-      if (was > 0 && table.tilt === 0) this.sink.notch(hand);
+      // 위로 밀면 언제나 더 기운다
+      table.setTilt(was + v * table.way * TABLE.stickTilt * DEG * dt);
+      if (was && was * table.tilt <= 0) {
+        this.sink.notch(hand);
+        if (table.tilt) h.rest = TABLE.stickRest; // 양쪽으로 기우는 것이면 0도에서 잠깐 쉰다
+        table.tilt = 0;
+      }
     }
     table.update();
     return what;
@@ -363,6 +376,7 @@ export class TwoHands {
     }
     const [l, r] = holds;
     this.air = !(l.rim && r.rim);
+    this.trust = 1;
     for (const i of [0, 1] as const) this.tip(i, this.was[i]);
     // 판 가운데가 플레이어를 보는 방향으로 잰다. 잡은 곳은 몸에 가까워서, 조금만 옮겨도 크게 휘둘린다
     this.centre0.copy(table.centre);
@@ -373,7 +387,10 @@ export class TwoHands {
     this.between = this.was[0].distanceTo(this.was[1]);
     this.apart = Math.max(TABLE.twoApart, this.between);
     this.across = this.bearing(this.a.subVectors(this.was[1], this.was[0]));
-    this.slant = this.slope(this.b.copy(this.a).applyAxisAngle(Y, -yaw));
+    this.line0.copy(this.b);
+    if (this.upright) this.trust = this.depth(this.a, 0);
+    this.slant = this.slope(this.b.copy(this.a).applyAxisAngle(Y, -yaw), 0);
+    this.pole = Math.atan2(this.b.z, this.b.y);
     this.line = Math.atan2(this.a.x, this.a.z);
     this.lift = this.more = this.round = this.led = 0;
     this.loose.fill(1);
@@ -400,13 +417,58 @@ export class TwoHands {
 
   /** 방의 방향 v가 편 판의 바닥에서 어느 쪽인지 (라디안) */
   private bearing(v: Vector3): number {
-    const { x, z } = this.flat(this.b.copy(v));
+    const { x, z } = this.level(this.b.copy(v));
     return Math.atan2(x, z);
   }
 
-  /** 두 손을 이은 줄(앞자리가 보는 쪽 기준)이 기운 각도: 먼 쪽이 높으면 양수 */
-  private slope(v: Vector3): number {
-    return Math.atan2(-v.y * Math.sign(v.z), Math.abs(v.z));
+  /** flat과 같되, 믿지 않는 높이 차이 때문에 앞뒤로 어긋나 보이는 만큼은 뺀다 */
+  private level(v: Vector3): Vector3 {
+    this.flat(v);
+    if (this.trust < 1) v.z += (1 - this.trust) * v.y * Math.tan(this.table.tilt);
+    return v;
+  }
+
+  /** 잡을 때의 방향 across도 높이를 똑같이 덜 믿고 재면 얼마나 다른지: 믿는 정도가 바뀌어도 툭 돌지 않게 */
+  private skew(): number {
+    if (this.trust === 1) return 0;
+    const { x, y, z } = this.line0;
+    return wrap(Math.atan2(x, z + (1 - this.trust) * y * Math.tan(this.before.tilt)) - Math.atan2(x, z));
+  }
+
+  /**
+   * 눕는 것은 테두리가 서 있어서, 잡은 두 곳의 높이가 처음부터 다를 수 있다. 그럴 때 잡은 두 곳이 편 바닥에서 앞뒤로 벌어진 길이.
+   * 손이 수평으로 돈 각도(turn)로만 센다: 판의 지금 각도로 세면, 그것으로 다시 판의 각도를 정하면서 떨린다
+   */
+  private apartZ(turn: number): number {
+    const { x, z } = this.line0;
+    return z * Math.cos(turn) - x * Math.sin(turn);
+  }
+
+  /** 서 있는 테두리를 잡았는지: 납작한 판이나 허공은 높이 차이를 따지지 않는다 */
+  private get upright(): boolean {
+    return this.table.way < 0 && !this.air;
+  }
+
+  /** 두 손을 이은 줄 v(앞자리가 보는 쪽 기준)가 앞뒤로 얼마나 벌어졌는지: 0 옆으로 나란하다, 1 넉넉히. 그만큼 각도를 믿는다 */
+  private depth(v: Vector3, turn: number): number {
+    return clamp((Math.abs(this.upright ? this.apartZ(turn) : v.z) - TABLE.deep) / TABLE.deep, 0, 1);
+  }
+
+  /**
+   * 위아래로 포개어 잡았는지 (같은 옆의 위와 아래): 1이면 바로 위아래.
+   * 어느 쪽으로 도는지 알 수 없으니 돌리지 않고, 위의 손이 뒤로 간 만큼 눕는다. 벌리는 것은 키우는 것일 뿐이다
+   */
+  private get stacked(): number {
+    const { x, z } = this.line0;
+    return this.upright ? clamp(2 - Math.hypot(x, z) / TABLE.stack, 0, 1) : 0;
+  }
+
+  /** 두 손을 이은 줄 v로 본 기운 각도: 먼 쪽이 높으면 양수. 서 있는 테두리면 잡은 두 곳의 높이 차이가 그대로가 되는 각도 */
+  private slope(v: Vector3, turn: number): number {
+    if (!this.upright) return Math.atan2(-v.y * Math.sign(v.z), Math.abs(v.z));
+    const rise = (this.line0.y * this.table.size) / this.before.size;
+    const open = Math.acos(clamp(rise / Math.max(1e-6, Math.hypot(v.y, v.z)), -1, 1));
+    return wrap(Math.atan2(v.z, v.y) - (this.apartZ(turn) < 0 ? -open : open));
   }
 
   /** 손으로 by만큼 돌린 각도로. 0도 가까이에서 딱 걸리는데, 벌써 그 가까이였으면 툭 붙지 않고 돌리는 동안 서서히 */
@@ -484,7 +546,8 @@ export class TwoHands {
   /**
    * 테두리를 잡았으면 잡은 두 곳이 두 손에 붙어 있게 하는 크기, 기울기, 돌린 각도는 하나뿐이라 그대로 셈한다.
    * 허공을 잡았으면 두 손이 벌어지고 돈 만큼 판도 커지고 돌고, 판의 가운데는 두 손의 가운데가 간 만큼만 간다.
-   * 두 손이 옆으로 나란해서 어느 쪽이 먼지 알 수 없으면, 한 손만 들면 기울고 한 손만 내리면 눕는다.
+   * 두 손이 옆으로 나란해서 어느 쪽이 먼지 알 수 없으면, 한 손만 들면 기울고 한 손만 내리면 되돌아온다.
+   * 어느 쪽으로 기우는지는 table.way: 판은 먼 쪽이 올라오고, 앞이 트인 바구니는 뒤로 눕는다. 앞뒤로 벌어졌으면 언제나 잡은 곳이 손을 따라온다.
    * 그 사이에서는 두 셈을 섞고, 장면마다 달라진 만큼만 더해서 값이 툭 튀지 않는다.
    */
   private follow(): void {
@@ -500,17 +563,23 @@ export class TwoHands {
     // 기울기는 앞자리가 손을 따라 함께 돈 만큼만 돌려놓고 잰다: 플레이어를 바라보느라 돈 것을 손을 든 것으로 치지 않는다
     a.applyAxisAngle(Y, -this.before.yaw - (this.air ? this.round : this.led));
     // 앞뒤로 벌어진 만큼 믿는다
-    const deep = clamp((Math.abs(a.z) - TABLE.deep) / TABLE.deep, 0, 1);
-    const slant = this.slope(a);
+    const turn = wrap(this.round - this.led);
+    const deep = this.depth(a, turn);
+    const slant = this.slope(a, turn);
     const [up, down] = [this.v[0].y - was[0].y, this.v[1].y - was[1].y];
     const lift = clamp(up + down, -Math.abs(up - down), Math.abs(up - down));
-    this.more += deep * (slant - this.slant) + (1 - deep) * (lift - this.lift) * TABLE.liftTilt * DEG;
-    [this.slant, this.lift] = [slant, lift];
+    const { stacked } = this;
+    let more = deep * wrap(slant - this.slant) + (1 - deep) * (lift - this.lift) * table.way * TABLE.liftTilt * DEG;
+    const pole = Math.atan2(a.z, a.y);
+    if (stacked) more += stacked * (wrap(pole - this.pole) - more);
+    this.more += more;
+    [this.slant, this.lift, this.pole] = [slant, lift, pole];
     const lean = this.beyond(2, this.more, TABLE.twoTilt * DEG);
     table.setTilt(snap(this.tilt0 + lean, 0, TABLE.snapTilt * DEG));
     this.click(0, 2, table.tilt === 0);
-    this.flat(a.subVectors(this.v[1], this.v[0]));
-    const spun = this.air ? this.round : Math.hypot(a.x, a.z) < LINE ? 0 : wrap(Math.atan2(a.x, a.z) - this.across);
+    this.trust = this.upright ? deep : 1;
+    this.level(a.subVectors(this.v[1], this.v[0]));
+    const spun = this.air ? this.round : Math.hypot(a.x, a.z) < LINE ? 0 : wrap(Math.atan2(a.x, a.z) - this.across - this.skew()) * (1 - stacked);
     const by = this.beyond(1, spun, TABLE.twoTurn * DEG);
     this.spinTo(1, by);
     this.name(grow, by);
