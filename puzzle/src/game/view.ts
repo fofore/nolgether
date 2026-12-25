@@ -104,7 +104,9 @@ export class View implements World {
     const kin = (of: abstract new (...a: never[]) => Scene): number => scenes.filter((s) => s instanceof of).length;
     if (e.act === 'leap') for (const g of e.to) scenes.push(new TigerScene(this, from, e.at, g, e.carry, kin(TigerScene)));
     else if (e.act === 'fly') {
-      e.flights.forEach((f, i) => scenes.push(new DragonScene(this, from, e.at, f, e.lead, e.step, i === 0, kin(DragonScene))));
+      // 판에 용이 이만큼 있으면 떼로 난다
+      const flock = !e.pair && b.cells.filter((p) => p?.k === 'dragon').length + kin(DragonScene) > 3;
+      e.flights.forEach((f, i) => scenes.push(new DragonScene(this, from, e.at, f, e.lead, e.step, i === 0, kin(DragonScene), flock)));
       // 용과 불사조: 세 줄을 훑는 두 용 사이에서 불사조가 함께 날개를 편다
       if (e.pair?.includes('phoenix')) scenes.push(new PhoenixScene(this, from, e.at, -1, e.lead, e.step, false));
     } else if (e.act === 'burst') scenes.push(new PhoenixScene(this, from, e.at, e.r2, e.lead, e.spread, !!e.pair, kin(PhoenixScene)));
@@ -130,7 +132,7 @@ export class View implements World {
     this.scenes.length = left;
     flock.scenes = this.scenes;
     flock.update(b, now, ahead, dt);
-    zoo.draw(fx.clock);
+    zoo.draw(fx.clock, fx.face, fx.rise);
     ground.update(dt);
     fx.end(dt);
   }

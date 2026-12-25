@@ -66,7 +66,7 @@ export class PhoenixScene extends Scene {
     const k = smooth(0, lead * 0.8, t);
     const climb = smooth(lead + 0.3, this.over, t);
     const keep = pair ? 0.055 : 0.105;
-    at.set(mix(this.x, clamp(this.x, -keep, keep), k), BOARD.top + 0.012 + k * (pair ? 0.075 : this.r2 < 0 ? 0.17 : 0.05) + climb * climb * 0.12 + 0.004 * Math.sin(t * 7), this.z + 0.012 * k - climb * 0.02);
+    at.set(mix(this.x, clamp(this.x, -keep, keep), k), BOARD.top + 0.012 + k * (pair ? 0.075 : this.r2 < 0 ? 0.17 * fx.tall : 0.05) + climb * climb * 0.12 * fx.tall + 0.004 * Math.sin(t * 7), this.z + 0.012 * k - climb * 0.02);
     // 날개: 치켜들고(모으는 숨), 단번에 펼쳐 내리고, 다시 한 번
     const raise = smooth(0.08, lead - 0.12, t) * (1 - smooth(lead - 0.1, lead + 0.03, t));
     const again = smooth(lead + 0.24, lead + 0.42, t) * (1 - smooth(lead + 0.44, lead + 0.58, t));
@@ -89,7 +89,8 @@ export class PhoenixScene extends Scene {
       f.pose(P.plumes(smooth(0.1, lead, t), t * 6, 0.5 * raise - 0.55 * climb));
       f.at.scale.setScalar(size);
       f.at.position.set(at.x + Math.cos(a) * 0.045 * helix, at.y + Math.sin(a * 0.5) * 0.012 * helix, at.z + Math.sin(a) * 0.04 * helix);
-      f.at.rotation.set(-0.95 + 0.2 * raise - 0.12 * climb, helix * Math.sin(a) * 0.8, helix * Math.cos(a) * 0.35);
+      f.at.rotation.set(-0.95 + 0.2 * raise - 0.12 * climb + fx.rise, helix * Math.sin(a) * 0.8, helix * Math.cos(a) * 0.35);
+      if (fx.face) f.at.quaternion.premultiply(q.setFromAxisAngle(UP, fx.face));
       f.settle();
       f.u.uGone.value = melt;
       f.u.uHeat.value = 0.15 + 0.35 * (1 - smooth(0.1, 0.35, t)) + 0.55 * raise + 0.65 * Math.exp(-Math.abs(t - lead) * 7) + 0.6 * gone;
@@ -192,4 +193,6 @@ export class PhoenixScene extends Scene {
 }
 const p = new V();
 const v = new V();
+const q = new THREE.Quaternion();
+const UP = new V(0, 1, 0);
 const BONES = ['head', 'chest', 'body', 'rump', 'wingL', 'wingR', 'fanL', 'fanR', 'tipL', 'tipR', 'p1_3', 'p3_4', 'p5_3'];

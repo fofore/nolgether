@@ -311,6 +311,17 @@ export class Fx {
   private readonly lent = Array.from({ length: RIBBONS }, () => ({ held: false, turn: 0, at: 0 }));
   /** 보는 사람의 눈 (판 기준) */
   readonly eye = new V(0, 1, 1);
+  /** 눈이 판의 앞에서 옆으로 돌아간 각도와, 내려다보는 각도가 보통 화면의 몇 배인가 (혼합현실). 동물들이 이쪽을 올려다본다 */
+  face = 0;
+  lay = 1;
+  /** 보통 화면보다 이만큼 몸을 일으켜야 눈이 마주친다 (라디안) */
+  get rise(): number {
+    return 0.95 * (1 - this.lay);
+  }
+  /** 얼마나 높이 날아도 되나 0~1 (혼합현실): 기울이거나 키운 판에서 얼굴 앞까지 오지 않게 */
+  tall = 1;
+  /** 판 둘레가 트여 있다 (혼합현실). 화면에서는 용이 화면 위로 벗어나지 않게 낮게 돈다 */
+  open = false;
   clock = 0;
   /** 화면을 흔드는 세기 */
   quake = 0;

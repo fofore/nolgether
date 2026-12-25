@@ -7,7 +7,7 @@ import { layout, type Layout, type Shape } from '../layout.ts';
 import type { View } from './view.ts';
 
 /** 내려다보는 각도와 거리. 거리가 멀어 앞줄과 뒷줄의 크기가 거의 같다 */
-const EYE = { pitch: 1.13, far: 1.6 } as const; // 임시값
+export const EYE = { pitch: 1.13, far: 1.6 } as const; // 임시값
 /** 손가락이 짚는 높이: 이 높이의 판을 짚은 것으로 친다 (동물 몸의 가운데) */
 const TOUCH = 0.02; // 임시값
 /** 선명함의 단계 */
@@ -109,8 +109,13 @@ export class Stage {
   }
   /** 칸 → 화면의 점 (시험) */
   pointOf(cx: number, cy: number): [number, number] {
-    this.v.set((cx - (COLS - 1) / 2) * CELL, BOARD.top + TOUCH, (cy - (ROWS - 1) / 2) * CELL).project(this.camera);
+    this.pointAt(cx, cy, this.v).project(this.camera);
     return [((this.v.x + 1) / 2) * innerWidth, ((1 - this.v.y) / 2) * innerHeight];
+  }
+
+  /** 칸 단위의 자리 → 판의 점 (짚는 높이) */
+  pointAt(cx: number, cy: number, out: THREE.Vector3): THREE.Vector3 {
+    return out.set((cx - (COLS - 1) / 2) * CELL, BOARD.top + TOUCH, (cy - (ROWS - 1) / 2) * CELL);
   }
 
   private seat(dt: number): void {
@@ -136,9 +141,9 @@ export class Stage {
     this.root.scale.setScalar(1);
     this.root.visible = true;
   }
-  /** 장면이 늦으면 선명함과 빛의 양을 조금씩 내린다. 참이면 크기를 다시 잡아야 한다 */
-  pace(dt: number): boolean {
-    this.late = Math.max(0, this.late + (dt > 0.0225 ? 1 : -0.4));
+  /** 장면이 늦으면 선명함과 빛의 양을 조금씩 내린다. slow = 이보다 길면 늦은 것. 참이면 크기를 다시 잡아야 한다 */
+  pace(dt: number, slow = 0.0225): boolean {
+    this.late = Math.max(0, this.late + (dt > slow ? 1 : -0.4));
     if (this.late < 20 || this.grade >= SHARP.length - 1) return false;
     this.late = 0;
     this.grade++;

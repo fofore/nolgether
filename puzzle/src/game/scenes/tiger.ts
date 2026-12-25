@@ -63,10 +63,12 @@ export class TigerScene extends Scene {
     const [dx, dz] = [this.b.x - this.a.x, this.b.z - this.a.z];
     this.side = Math.abs(dx) > 0.01 ? Math.sign(dx) : w.fx.rnd() < 0.5 ? -1 : 1;
     // 얼굴이 보이게, 사람에게 등을 다 돌리지는 않는다
-    const turn = Math.atan2(dx || this.side * 0.02, dz);
-    this.yaw0 = clamp(turn, -1.5, 1.5);
-    this.yaw1 = clamp(turn * 0.4, -0.5, 0.5) || this.side * 0.3;
-    this.high = 0.13 + 0.32 * Math.hypot(dx, dz);
+    const { face } = w.fx;
+    const to = Math.atan2(dx || this.side * 0.02, dz) - face;
+    const turn = Math.atan2(Math.sin(to), Math.cos(to));
+    this.yaw0 = face + clamp(turn, -1.5, 1.5);
+    this.yaw1 = face + (clamp(turn * 0.4, -0.5, 0.5) || this.side * 0.3);
+    this.high = (0.13 + 0.32 * Math.hypot(dx, dz)) * w.fx.tall;
     this.fig = w.zoo.borrow('tiger');
   }
 
@@ -110,6 +112,9 @@ export class TigerScene extends Scene {
       f.pose(P.STRETCH, stretch);
       f.pose(P.REACH, reach);
       f.pose(P.PROUD, proud);
+      // 책상 앞에 앉은 사람은 화면보다 낮은 데서 본다: 그만큼 고개를 덜 든다
+      f.turn('neck', 0.45 * fx.rise);
+      f.turn('head', 0.6 * fx.rise);
       f.bones['root']!.position.y -= P.CROUCH_DOWN * (crouch + thud);
       // 포효할 때 가슴이 부풀고 몸이 떨린다
       f.bones['chest']!.scale.setScalar(1 + 0.05 * roar);
@@ -129,7 +134,7 @@ export class TigerScene extends Scene {
       // 오를 때 코를 들고 내릴 때 숙인다. 비스듬히 내려다보는 사람에게 등만 보이지 않게 몸을 세운다
       const nose = flying ? mix(-0.55, 0.3, smooth(0.1, 0.8, air)) * (1 - smooth(0.85, 1, air)) : 0.1 * crouch;
       const show = -0.62 + 0.24 * smooth(0.6, 1, air) - 0.16 * proud;
-      f.at.quaternion.setFromAxisAngle(X, show).multiply(q.setFromAxisAngle(Y, yaw)).multiply(q.setFromAxisAngle(X, nose)).multiply(q.setFromAxisAngle(Z, -this.side * 0.24 * Math.sin(air * Math.PI)));
+      f.at.quaternion.setFromAxisAngle(Y, fx.face).multiply(q.setFromAxisAngle(X, show * fx.lay)).multiply(q.setFromAxisAngle(Y, yaw - fx.face)).multiply(q.setFromAxisAngle(X, nose)).multiply(q.setFromAxisAngle(Z, -this.side * 0.24 * Math.sin(air * Math.PI)));
       f.settle();
       f.u.uGone.value = gone;
       f.u.uHeat.value = 0.4 * (1 - smooth(0.05, 0.3, t)) + 0.3 * stretch + (down > 0 ? 0.12 * Math.exp(-down * 6) : 0) + 0.3 * roar + 0.8 * gone;
