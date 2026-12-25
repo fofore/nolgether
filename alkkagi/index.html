@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
     <meta name="theme-color" content="#FF6B3D" />
     <title>알까기 - 놀게더</title>
+    <!--META-->
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23FF6B3D'/%3E%3Ccircle cx='24' cy='38' r='15' fill='%2320212a'/%3E%3Ccircle cx='43' cy='24' r='12' fill='%23fff'/%3E%3C/svg%3E" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -19,11 +20,13 @@
         <button id="out" type="button" class="btn small">끝내기</button>
         <span id="turn" class="turn"></span>
         <button id="redo" type="button" class="btn small">처음부터</button>
+        <button id="invite" type="button" class="btn small" data-share hidden>초대하기</button>
       </div>
-      <div class="score">
+      <p id="where" hidden>방 코드 <b></b></p>
+      <div id="score" class="score">
         <b>나</b><span id="mine" class="dots"></span>
         <i></i>
-        <span id="yours" class="dots white"></span><b id="rival">컴퓨터</b>
+        <span id="yours" class="dots white"></span><b id="rival"></b>
       </div>
       <p id="tip"></p>
     </div>
@@ -32,7 +35,7 @@
       <div class="card">
         <p id="won"></p>
         <p id="count"></p>
-        <div class="levels" data-levels></div>
+        <div id="skill" class="levels" data-levels></div>
         <button id="more" type="button" class="btn primary big">다시 하기</button>
         <button id="leave" type="button" class="btn big plain">끝내기</button>
       </div>
@@ -45,15 +48,58 @@
         <p>돌을 튕겨 상대 돌을 모두 떨어뜨려요</p>
       </div>
       <section class="card">
-        <span class="label">컴퓨터 솜씨</span>
+        <h2>혼자 하기<small>컴퓨터 솜씨</small></h2>
         <div class="levels" data-levels></div>
         <button id="xr" type="button" class="btn primary big" hidden>혼합현실로 시작</button>
         <button id="here" type="button" class="btn big">여기서 하기</button>
         <p id="why" role="status"></p>
       </section>
+      <section class="card">
+        <h2>같이하기<small>친구와 둘이</small></h2>
+        <input class="nick" type="text" maxlength="10" placeholder="닉네임 (안 써도 돼요)" aria-label="닉네임" autocomplete="off" />
+        <button id="make" type="button" class="btn primary big">방 만들기</button>
+        <form id="enter" class="row">
+          <input id="code" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="방 코드" aria-label="방 코드" autocomplete="off" enterkeyhint="go" />
+          <button type="submit" class="btn">입장</button>
+        </form>
+        <p id="trouble" class="say" role="alert"></p>
+      </section>
       <p class="how">내 돌을 뒤로 당겼다 놓으면 튕겨요</p>
       <a class="home" href="/#online">← 놀게더 홈으로</a>
-      <a href="./credits.html">저작권 표시</a>
+      <a href="/alkkagi/credits.html">저작권 표시</a>
+    </main>
+
+    <!-- 초대 링크로 들어온 화면 -->
+    <main id="join" class="side" hidden>
+      <div class="brand small"><h1>알까기</h1></div>
+      <form class="card">
+        <p id="host" class="big" role="status"></p>
+        <p id="hint" class="line"></p>
+        <div id="ask">
+          <input class="nick" type="text" maxlength="10" placeholder="닉네임 (안 써도 돼요)" aria-label="닉네임" autocomplete="off" enterkeyhint="go" />
+          <button id="come" type="submit" class="btn primary big">입장하기</button>
+        </div>
+        <p id="refused" class="say" role="alert"></p>
+        <button id="back" type="button" class="btn big plain">처음으로</button>
+      </form>
+    </main>
+
+    <!-- 방: 친구를 기다리거나, 혼합현실에 들어가기 전 -->
+    <main id="room" class="side" hidden>
+      <div class="brand small"><h1>알까기</h1></div>
+      <section class="card">
+        <p id="state" class="big" role="status"></p>
+        <p id="with" class="line"></p>
+        <div id="ticket">
+          <p id="number" aria-label="방 코드"></p>
+          <img id="qr" alt="초대 QR 코드" width="148" height="148" />
+          <button type="button" class="btn primary big" data-share>초대 링크 보내기</button>
+        </div>
+        <button id="into" type="button" class="btn big">혼합현실로 들어가기</button>
+        <button id="flat" type="button" class="btn big">판 먼저 보기</button>
+        <p id="trip" class="say" role="alert"></p>
+        <button id="exit" type="button" class="btn big plain">나가기</button>
+      </section>
     </main>
     <script type="module" src="/src/main.ts"></script>
   </body>

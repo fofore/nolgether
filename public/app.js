@@ -139,6 +139,7 @@
       .catch(() => ({ status: 'error', data: null }))
       .then(result => {
         if (!ui.roomInfo || ui.roomInfo.code !== code) return;
+        if (result.data && result.data.alkkagi) return location.replace(`/alkkagi/r/${code}`); // 알까기 방의 번호
         ui.roomInfo = { code, ...result };
         render();
       });
@@ -755,7 +756,7 @@
           <span class="hm-tags"><i class="vr">VR</i><i>폰</i><i>PC</i></span>
           <span class="hm-name">알까기</span>
           <span class="hm-desc">책상 위 돌 튕기기</span>
-          <span class="hm-note">지금은 컴퓨터와 한 판</span>
+          <span class="hm-note">친구와 둘이, 컴퓨터와도</span>
         </span>
         <span class="hm-go" aria-hidden="true">하기</span>
       </a>

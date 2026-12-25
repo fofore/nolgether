@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { Sound } from './audio/sound.ts';
 import { Computer, Flow, type FlowSink } from './flow.ts';
+import { END, type Online } from './online.ts';
 import { NONE, pick, same, type Pick, type Reach, type Scene as PickScene } from './input/pick.ts';
 import type { Pincher } from './input/pincher.ts';
 import { Pull } from './input/pull.ts';
@@ -17,7 +18,7 @@ import { Confetti } from './view/confetti.ts';
 import { HandsView } from './view/hands-view.ts';
 import { Room } from './view/room.ts';
 import { boxShade } from './view/shade.ts';
-import { Signs, type SignText } from './view/signs.ts';
+import { Signs, type Card, type SignText } from './view/signs.ts';
 import { StonesView } from './view/stones-view.ts';
 
 export type GameState = 'off' | 'screen' | 'xr';
@@ -28,6 +29,7 @@ const HOW: Record<InputKind, string> = {
   mouse: '내 돌을 뒤로 당겼다 놓아요',
 };
 
+
 export class Game implements ScreenSink, FlowSink {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
@@ -37,7 +39,10 @@ export class Game implements ScreenSink, FlowSink {
   readonly table = new Table();
   readonly sound = new Sound();
   readonly computer = new Computer();
-  readonly flow: Flow;
+  /** 지금 두는 판: 컴퓨터와(solo) 또는 친구와 */
+  flow: Flow;
+  readonly solo: Flow;
+  online: Online | null = null;
   readonly stones: StonesView;
   readonly signs: Signs;
   readonly hands = new HandsView();
@@ -74,7 +79,12 @@ export class Game implements ScreenSink, FlowSink {
   /** 한 번이라도 쳐 봤으면 도움말을 안 보인다 */
   private taught = false;
   private sure: { id: string; until: number } = { id: '', until: 0 };
+  /** 친구가 오래 안 오면 이때부터 끝낼지 묻는다 (performance.now) */
+  private patience = 0;
+  private late = false;
   private text!: SignText;
+  /** 끝난 소리를 이미 냈다 */
+  private told = false;
   // 보통 화면의 카메라
   private yaw = 0;
   private pitch = 0;
@@ -110,7 +120,7 @@ export class Game implements ScreenSink, FlowSink {
     this.root.add(shade, new BoardView(this.map).group, this.stones.group, this.aim.mesh, this.confetti.mesh, this.signs.group, this.room.group);
     this.scene.add(this.root, this.hands.group);
 
-    this.flow = new Flow(this.computer, this, this.map);
+    this.flow = this.solo = new Flow(this.computer, this, this.map);
     this.flow.begin(0);
 
     this.xr = new XrInput(this, this.now, this.head);
@@ -164,6 +174,7 @@ export class Game implements ScreenSink, FlowSink {
     this.using = 'hand';
     this.begin('xr');
     this.recentre();
+    if (this.online) this.online.session = session;
     this.xr.attach(session, ref);
     this.onVisibility();
   }
@@ -182,7 +193,7 @@ export class Game implements ScreenSink, FlowSink {
     this.signs.group.visible = xr;
     this.hands.group.visible = xr;
     this.hands.hide();
-    if (this.flow.phase === 'over') this.flow.begin();
+    if (!this.online && this.flow.phase === 'over') this.flow.begin();
     this.paused = false;
     this.last = this.now();
     this.warm();
@@ -207,8 +218,35 @@ export class Game implements ScreenSink, FlowSink {
     this.sound.sleep(true);
     this.state = 'off';
     this.session = null;
+    if (this.online) {
+      this.online.session = null;
+      this.online.tell();
+    }
     this.onEnd();
   };
+
+  // ── 친구와 ──────────────────────────────────────
+
+  /** 친구와 두는 판으로 바꾼다. 컴퓨터와 두던 판은 그대로 남는다 */
+  meet(online: Online): void {
+    if (this.online) return;
+    this.solo.hurry();
+    this.online = online;
+    this.flow = new Flow(online, this, this.map);
+    online.show(this.flow);
+  }
+  /** 컴퓨터와 두던 판으로 돌아온다 */
+  part(): void {
+    if (!this.online) return;
+    this.dropAll();
+    this.confetti.stop();
+    this.online.show(null);
+    this.online = null;
+    this.flow = this.solo;
+    this.room.side(false);
+    this.stones.fresh(this.flow.match);
+    this.changed();
+  }
 
   private readonly recentre = (): void => {
     this.dropAll();
@@ -217,7 +255,9 @@ export class Game implements ScreenSink, FlowSink {
   };
 
   private readonly onVisibility = (): void => {
-    if (this.session) this.setPaused(this.session.visibilityState !== 'visible');
+    if (!this.session) return;
+    this.setPaused(this.session.visibilityState !== 'visible');
+    this.online?.tell();
   };
 
   private setPaused(on: boolean): void {
@@ -243,6 +283,10 @@ export class Game implements ScreenSink, FlowSink {
   /** 새 판 (먼저 하는 사람은 번갈아) */
   again(): void {
     this.dropAll();
+    if (this.online) {
+      this.online.rematch();
+      return;
+    }
     this.confetti.stop();
     this.flow.begin(this.flow.phase === 'over' ? undefined : this.flow.match.first);
   }
@@ -253,16 +297,25 @@ export class Game implements ScreenSink, FlowSink {
     const sure = this.sure.id === id && t < this.sure.until;
     this.sure = { id: '', until: 0 };
     if (id === 'level') this.level = ORDER[(ORDER.indexOf(this.level) + 1) % ORDER.length]!;
-    else if (!sure && this.flow.going) {
+    else if (id === 'stay') {
+      this.patience = performance.now() + TIME.away * 1000;
+      this.late = false;
+      this.changed();
+    } else if (!sure && !this.late && this.flow.going && !this.online?.ended) {
       this.sure = { id, until: t + TIME.sure }; // 한창 두는 중이면 한 번 더 눌러야
       this.changed();
     } else if (id === 'again') this.again();
-    else if (id === 'quit') this.stop();
+    else if (id === 'quit') {
+      this.online?.leave();
+      this.stop();
+    }
   }
 
   // ── 규칙이 알려 주는 일 ──────────────────────────────
 
   fresh(m: Match): void {
+    this.confetti.stop();
+    if (this.online) this.room.side(this.flow.me === 1);
     this.stones?.fresh(m);
   }
   shot(s: Shot): void {
@@ -282,27 +335,50 @@ export class Game implements ScreenSink, FlowSink {
     this.mine.length = 0;
     if (f.phase !== 'over') for (const s of f.match.stones) if (s.on && s.owner === f.me) this.mine.push(s);
     const w = f.match.winner;
-    const result = f.phase !== 'over' ? '' : w === 'draw' ? '무승부!' : w === f.me ? '이겼어요!' : '졌어요';
-    if (result && !this.text?.result) {
+    const over = f.phase === 'over';
+    if (over && !this.told) {
       if (w === 'draw') this.sound.draw();
       else if (w === f.me) {
         this.sound.win();
         this.confetti.burst();
       } else this.sound.lose();
     }
+    this.told = over;
     if (f.mine && !this.text?.mine && this.state !== 'off') this.sound.myTurn();
     const { id } = this.sure;
+    const o = this.online;
+    const mine = f.match.turn === f.me;
+    const wait = f.phase === 'wait';
+    const away = !!o && o.awayAt !== null;
+    const left = [f.left[f.me]!, f.left[1 - f.me]!] as const;
+    const names = ['나', o ? o.friendName : '컴퓨터'] as const;
+    let card: Card | null = null;
+    if (o?.ended) card = { title: END[o.ended][0], line: END[o.ended][1], glad: false, yes: null, no: '처음으로' };
+    else if (over) {
+      const [me, friend] = o?.room ? [o.room.again[f.me], o.room.again[1 - f.me]] : [false, false];
+      card = {
+        title: w === 'draw' ? '무승부!' : w === f.me ? '이겼어요!' : '졌어요',
+        line: away ? '친구가 잠시 나갔어요' : friend ? '친구가 한 판 더 하재요' : `${names[0]} ${left[0]} : ${left[1]} ${names[1]}`,
+        glad: w === f.me || w === 'draw',
+        yes: me ? { id: '', label: '친구를 기다리는 중' } : { id: 'again', label: '다시 하기' },
+        no: '끝내기',
+      };
+    } else if (this.late) card = { title: '친구가 안 와요', line: '더 기다릴까요?', glad: false, yes: { id: 'stay', label: '더 기다리기' }, no: '끝내기' };
+    const help = this.taught ? '' : HOW[this.using];
     this.text = {
-      turn: f.match.turn === f.me ? '내 차례' : f.phase === 'think' ? '생각 중' : '컴퓨터 차례',
+      turn: o?.lost ? '연결 중' : wait ? '기다리는 중' : mine ? '내 차례' : o ? '친구 차례' : f.phase === 'think' ? '생각 중' : '컴퓨터 차례',
       mine: f.mine,
-      names: ['나', '컴퓨터'],
-      left: [...f.left],
+      names,
+      left,
+      white: f.me === 1,
       all: this.map.starts[0]!.length,
-      result,
+      card,
+      code: wait && o?.room ? o.room.code : '',
+      duo: !!o,
       level: `난이도 ${LEVELS[this.level].name}`,
       again: id === 'again' ? '정말 다시?' : '처음부터',
       quit: id === 'quit' ? '정말 끝?' : '끝내기',
-      tip: this.taught ? '' : HOW[this.using],
+      tip: o?.lost ? '연결이 끊겨 다시 잇는 중이에요' : wait ? '친구가 오면 바로 시작해요' : away ? '친구가 잠시 나갔어요' : help,
     };
     this.onText(this.text);
   }
@@ -366,7 +442,10 @@ export class Game implements ScreenSink, FlowSink {
     }
     this.held = null;
     this.stones.lifted = -1;
-    if (!this.flow.play({ stone: h.stone, dx: a.dx, dz: a.dz, power: a.power })) return;
+    if (!this.flow.play({ stone: h.stone, dx: a.dx, dz: a.dz, power: a.power })) {
+      this.online?.aim(null);
+      return;
+    }
     this.taught = true;
     this.counts.shot++;
     p.pulse(HAPTIC.shoot);
@@ -406,6 +485,7 @@ export class Game implements ScreenSink, FlowSink {
     const p = this.list.find((x) => x.hand === this.held!.hand);
     this.held = null;
     this.stones.lifted = -1;
+    this.online?.aim(null);
     this.counts.cancel++;
     if (lost) this.counts.lost++;
     this.sound.cancel();
@@ -457,6 +537,12 @@ export class Game implements ScreenSink, FlowSink {
     }
     this.table.apply(this.root);
     this.flow.update(dt);
+    const since = this.online?.awayAt ?? null;
+    const late = since !== null && performance.now() > Math.max(since + TIME.away * 1000, this.patience);
+    if (late !== this.late) {
+      this.late = late;
+      this.changed();
+    }
     if (this.sure.id && t > this.sure.until) {
       this.sure = { id: '', until: 0 };
       this.changed();
@@ -487,6 +573,7 @@ export class Game implements ScreenSink, FlowSink {
           p.pulse(HAPTIC.notch);
         }
         h.notch = n;
+        this.online?.aim({ stone: h.stone, dx: a.dx, dz: a.dz, power: a.power, ready: a.ready });
       } else if (h.pull.unseen(t)) this.cancel(true);
       // 돌이 사라졌거나 판이 새로 시작되면 놓는다
       if (this.held && !this.flow.mine) this.cancel(false);
@@ -549,6 +636,10 @@ export class Game implements ScreenSink, FlowSink {
       const { plan: p, drawn } = flow;
       const s = flow.match.stones[p.stone]!;
       aim.pull(s.x, s.z, p.dx, p.dz, (0.022 + 0.108 * p.power) * drawn, p.power * drawn, drawn > 0.1, t);
+    } else if (flow.phase === 'think' && this.online && this.online.line.stone >= 0) {
+      const { line } = this.online;
+      const s = flow.match.stones[line.stone]!;
+      aim.pull(s.x, s.z, line.dx, line.dz, 0.022 + 0.108 * line.power, line.power, line.ready, t);
     } else if (flow.mine && !this.paused) {
       const beat = 0.5 + 0.5 * Math.sin(t * 3.2);
       const hot = this.hover.map((h) => (h.what === 'stone' ? h.id : -1));

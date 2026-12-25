@@ -1,9 +1,10 @@
 // 한 판의 차례: 내가 치기 → 구르기 → 상대가 생각하고 겨누고 치기 → 구르기 → … → 결과.
-// 화면은 여기서 나온 것을 보여 주기만 한다. 온라인이 되면 Rival 하나를 새로 만들면 된다 (서버가 보낸 수를 think로 돌려준다).
+// 화면은 여기서 나온 것을 보여 주기만 한다. 상대는 Rival: 컴퓨터(Computer)나 친구(online.ts의 Online).
 import { TIME } from './numbers.ts';
-import { CLASSIC, Thinker, createMatch, makeRng, shoot, type BoardMap, type Level, type Match, type Roll, type RollEvent, type Shot } from './sim/index.js';
+import { CLASSIC, Thinker, createMatch, left, makeRng, shoot, type BoardMap, type Level, type Match, type Roll, type RollEvent, type Shot } from './sim/index.js';
 
-export type Phase = 'aim' | 'think' | 'show' | 'roll' | 'over';
+/** wait = 친구가 아직 안 와서 돌만 놓여 있음 */
+export type Phase = 'wait' | 'aim' | 'think' | 'show' | 'roll' | 'over';
 
 /** 내가 아닌 쪽 */
 export interface Rival {
@@ -13,6 +14,12 @@ export interface Rival {
   think(dt: number): Shot | null;
   /** 판이 새로 시작되는 등 하던 생각을 버린다 */
   drop(): void;
+  /** 겨누는 모습을 이미 보여 줬으면 참: 당기는 흉내 없이 바로 친다 */
+  readonly shown?: boolean;
+  /** 내가 m에서 s를 쳤다 */
+  played?(m: Match, s: Shot): void;
+  /** 다 굴렀다. 심판이 정한 판을 돌려준다 (내 화면의 답은 m). 아직 모르면 null */
+  judge?(m: Match): Match | null;
 }
 
 /** 컴퓨터. 장면마다 몇 밀리초씩만 생각한다 */
@@ -57,7 +64,7 @@ export class Flow {
   match: Match;
   phase: Phase = 'aim';
   /** 나 */
-  readonly me = 0;
+  me = 0;
   /** 화면에 보이는 남은 돌 (떨어지는 순간 줄어든다) */
   readonly left: number[] = [];
   /** 상대가 겨누는 수와, 당긴 정도 0~1 */
@@ -80,18 +87,42 @@ export class Flow {
 
   /** 새 판. 먼저 할 사람을 안 적으면 지난번과 바꾼다 */
   begin(first = (this.match.first + 1) % this.match.players): void {
-    this.rival.drop();
-    this.match = createMatch(this.map, first);
-    this.left.length = 0;
-    for (let i = 0; i < this.match.players; i++) this.left.push(this.map.starts[i]!.length);
-    this.roll = this.next = this.plan = null;
-    this.sink.fresh(this.match);
+    this.adopt(createMatch(this.map, first));
+  }
+
+  /** 하던 것을 버리고 이 판에서 이어 한다 */
+  adopt(m: Match): void {
+    this.lay(m);
     this.pass();
   }
 
-  /** 한창 두는 중인지 (한 수라도 뒀고 안 끝남) */
+  /** 돌만 놓고 기다린다 */
+  wait(): void {
+    this.lay(createMatch(this.map, 0));
+    this.phase = 'wait';
+    this.sink.changed();
+  }
+
+  private lay(m: Match): void {
+    this.rival.drop();
+    this.match = m;
+    this.roll = this.next = this.plan = null;
+    this.count();
+    this.sink.fresh(m);
+  }
+  private count(): void {
+    this.left.length = 0;
+    for (let i = 0; i < this.match.players; i++) this.left.push(left(this.match, i));
+  }
+
+  /** 구르는 중이면 다 구른 것으로 한다 (컴퓨터와 둘 때만) */
+  hurry(): void {
+    if (this.next) this.adopt(this.next);
+  }
+
+  /** 한창 두는 중인지 (컴퓨터와는 한 수라도 뒀고 안 끝남) */
   get going(): boolean {
-    return this.phase !== 'over' && (this.match.shots > 0 || this.phase !== 'aim');
+    return this.phase !== 'over' && this.phase !== 'wait' && (this.match.shots > 0 || this.phase !== 'aim' || !!this.rival.judge);
   }
 
   get mine(): boolean {
@@ -100,7 +131,10 @@ export class Flow {
 
   /** 내가 친다 */
   play(s: Shot): boolean {
-    return this.phase === 'aim' && this.fire(s, this.me);
+    const m = this.match;
+    if (this.phase !== 'aim' || !this.fire(s, this.me)) return false;
+    this.rival.played?.(m, s);
+    return true;
   }
 
   private fire(s: Shot, by: number): boolean {
@@ -130,7 +164,8 @@ export class Flow {
     if (dt <= 0) return;
     if (this.phase === 'think') {
       this.plan = this.rival.think(dt);
-      if (this.plan) {
+      if (this.plan && this.rival.shown) this.fire(this.plan, this.match.turn);
+      else if (this.plan) {
         this.phase = 'show';
         this.clock = this.drawn = 0;
       }
@@ -149,8 +184,16 @@ export class Flow {
         if (e.type === 'fall') this.sink.changed();
       }
       if (this.clock < time + TIME.rest || this.sink.falling()) return;
-      this.match = this.next!;
+      const mine = this.next!;
+      const m = this.rival.judge ? this.rival.judge(mine) : mine;
+      if (!m) return;
+      this.match = m;
       this.roll = this.next = null;
+      // 계산은 어느 기기에서나 같지만, 혹시 다르면 심판을 따른다
+      if (m.stones.some((s, i) => s.on !== mine.stones[i]!.on)) {
+        this.count();
+        this.sink.fresh(m);
+      }
       this.pass();
     }
   }

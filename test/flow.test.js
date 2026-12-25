@@ -300,7 +300,8 @@ async function societyUnitTests() {
     assert.equal(slow.game.phase, 'nominate', 'vote timeout');
     assert.equal(slow.game.tracker, 1, 'nobody voted = fail');
     slow.elect('p2', 'p3', P5);
-    await sleep(200);
+    // 버림 두 번과 처형, 시계 셋이 차례로 울린다. 컴퓨터가 바쁘면 늦게 울리므로 넉넉히 기다린다
+    for (let i = 0; i < 40 && (slow.game.board.society < 4 || slow.game.phase === 'execute'); i++) await sleep(50);
     assert.equal(slow.game.board.society, 4, 'pick timeouts discard at random and enact');
     assert.ok(slow.game.phase === 'nominate' || slow.game.reason === 'leaderExecuted', 'exec timeout executes someone');
     assert.equal(slow.game.dead.length, 1);

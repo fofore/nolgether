@@ -31,6 +31,23 @@ test('같은 수는 언제나 똑같은 답', () => {
   assert.equal(JSON.stringify(playOut(['hard', 'normal'], 5, 0)), JSON.stringify(playOut(['hard', 'normal'], 5, 0)));
 });
 
+test('반 바퀴 돌려 놓고 해도 똑같은 답 (온라인의 둘째 사람은 돌려서 본다)', () => {
+  const turn = (m) => ({ ...m, stones: m.stones.map((s) => ({ ...s, x: -s.x, z: -s.z })) });
+  const rng = makeRng(12);
+  for (let n = 0; n < 200; n++) {
+    let m = createMatch(CLASSIC, n % 2);
+    while (m.winner === null) {
+      const mine = m.stones.filter((s) => s.on && s.owner === m.turn);
+      const s = mine[Math.floor(rng() * mine.length)];
+      const [dx, dz, power] = [rng() - 0.5, (rng() - 0.3) * (m.turn ? 1 : -1), rng()];
+      const a = shoot(m, s.id, dx, dz, power);
+      const b = shoot(turn(m), s.id, -dx, -dz, power);
+      assert.equal(JSON.stringify(turn(b.state)), JSON.stringify(a.state));
+      m = a.state;
+    }
+  }
+});
+
 test('기록의 마지막 장면이 새 상태와 같다', () => {
   const r = shoot(createMatch(CLASSIC, 0), 2, 0.05, -1, 0.9);
   const f = r.roll.frames.at(-1);

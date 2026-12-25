@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const express = require('express');
 const { Server } = require('socket.io');
 const QRCode = require('qrcode');
+const createAlkkagi = require('./alkkagi/server/rooms.cjs');
 
 const GAMES = {
   chosung: require('./games/chosung'),
@@ -93,11 +94,9 @@ function previewFor(reqPath, code) {
   };
 }
 
-function renderIndex(req, res) {
-  const code = /^\d{4}$/.test(req.params.code || '') ? req.params.code : null;
-  const p = previewFor(code ? `/r/${code}` : '/', code);
+function metaTags(p) {
   const image = `${PUBLIC_URL}/og-image.png`;
-  const tags = [
+  return [
     ['property', 'og:type', 'website'],
     ['property', 'og:site_name', '놀게더'],
     ['property', 'og:locale', 'ko_KR'],
@@ -114,6 +113,11 @@ function renderIndex(req, res) {
     ['name', 'twitter:description', p.description],
     ['name', 'twitter:image', image],
   ].map(([attr, key, value]) => `<meta ${attr}="${key}" content="${escapeAttr(value)}">`).join('\n  ');
+}
+
+function renderIndex(req, res) {
+  const code = /^\d{4}$/.test(req.params.code || '') ? req.params.code : null;
+  const tags = metaTags(previewFor(code ? `/r/${code}` : '/', code));
   res.set('Cache-Control', 'no-cache');
   // 홈페이지가 연결을 기다리지 않고 바로 게임을 보여줄 수 있게, 보이는 게임 목록을 함께 넣는다.
   const list = `<script type="application/json" id="game-list">${JSON.stringify(CATALOG.games).replace(/</g, '\\u003c')}</script>`;
@@ -121,12 +125,16 @@ function renderIndex(req, res) {
 }
 
 app.disable('x-powered-by');
-app.get('/healthz', (req, res) => res.json({ ok: true, rooms: rooms.size }));
+app.get('/healthz', (req, res) => res.json({ ok: true, rooms: rooms.size + alkkagi.count() }));
+// 방 번호는 알까기 방과 함께 쓴다: 알까기 방의 번호면 그쪽으로 보낸다.
+app.get('/r/:code', (req, res, next) => (alkkagi.has(req.params.code) ? res.redirect(302, `/alkkagi/r/${req.params.code}`) : next()));
 app.get(['/', '/index.html', '/r/:code', '/screen/:code'], renderIndex);
 // 초대 링크로 들어온 사람에게 보여줄 방 정보. 누구나 볼 수 있는 내용(방장 이름, 인원, 게임)만 준다.
 app.get('/api/room/:code', (req, res) => {
   res.set('Cache-Control', 'no-store');
   const code = req.params.code;
+  const alk = alkkagi.info(code);
+  if (alk) return res.json({ exists: true, alkkagi: true, ...alk });
   const room = /^\d{4}$/.test(code) ? rooms.get(code) : null;
   if (!room) return res.status(404).json({ exists: false });
   const host = activePlayers(room).find(p => p.id === room.hostId);
@@ -141,13 +149,22 @@ app.get('/api/room/:code', (req, res) => {
 });
 // 알까기(혼합현실·폰·PC)는 alkkagi/ 폴더에서 따로 만들어 public/alkkagi 에 넣어 둔 화면을 그대로 내보낸다.
 // 끝의 / 가 없으면 화면 속 파일을 못 찾으므로 붙여 준다.
-app.get('/alkkagi', (req, res) => (req.path.endsWith('/')
-  ? res.sendFile(path.join(PUBLIC_DIR, 'alkkagi', 'index.html'))
-  : res.redirect(302, '/alkkagi/')));
+const ALKKAGI_TEMPLATE = fs.readFileSync(path.join(PUBLIC_DIR, 'alkkagi', 'index.html'), 'utf8');
+app.get(['/alkkagi', '/alkkagi/index.html', '/alkkagi/r/:code'], (req, res) => {
+  if (req.path === '/alkkagi') return res.redirect(302, '/alkkagi/');
+  const room = alkkagi.info(req.params.code);
+  const tags = metaTags({
+    title: !room ? '알까기 - 놀게더' : room.hostName ? `${room.hostName}님이 알까기에 초대했어요` : '알까기 한 판 해요!',
+    description: room ? `방 코드 ${req.params.code} · 링크를 누르면 설치 없이 바로 둘이 한 판!` : '돌을 튕겨 상대 돌을 모두 떨어뜨려요. 친구와 둘이, 컴퓨터와도. VR·폰·PC에서 설치 없이 바로.',
+    url: room ? alkkagi.url(req.params.code) : `${PUBLIC_URL}/alkkagi/`,
+  });
+  res.set('Cache-Control', 'no-cache');
+  res.type('html').send(ALKKAGI_TEMPLATE.replace('<!--META-->', () => tags));
+});
 app.use(express.static(PUBLIC_DIR, { index: false }));
 app.get('/qr/:code.svg', async (req, res) => {
   if (!/^\d{4}$/.test(req.params.code)) return res.sendStatus(404);
-  const svg = await QRCode.toString(joinUrl(req.params.code), {
+  const svg = await QRCode.toString(alkkagi.has(req.params.code) ? alkkagi.url(req.params.code) : joinUrl(req.params.code), {
     type: 'svg',
     margin: 1,
     color: { dark: '#2B2118', light: '#FFFFFF' },
@@ -160,6 +177,21 @@ app.get('/qr/:code.svg', async (req, res) => {
 const rooms = new Map(); // code -> room
 const bindings = new Map(); // socket.id -> { code, playerId } | { code, screen: true }
 const createLog = new Map(); // ip -> 최근 방 생성 시각들
+const alkkagi = createAlkkagi({
+  io,
+  publicUrl: PUBLIC_URL,
+  newCode,
+  isFull,
+  allowCreate: socket => allowCreate(clientIp(socket)),
+  siteHas: code => rooms.has(code),
+  cleanName,
+  nameError,
+  cleanToken,
+});
+
+function isFull() {
+  return rooms.size + alkkagi.count() >= MAX_ROOMS;
+}
 
 // 호스팅 서비스의 프록시가 맨 뒤에 실제 접속 IP를 붙인다. 앞쪽 값은 사용자가 꾸며낼 수 있다.
 function clientIp(socket) {
@@ -184,7 +216,7 @@ function joinUrl(code) {
 function newCode() {
   let code;
   do code = String(1000 + Math.floor(Math.random() * 9000));
-  while (rooms.has(code));
+  while (rooms.has(code) || alkkagi.has(code));
   return code;
 }
 
@@ -398,6 +430,7 @@ function sync(room) {
 // ---------------------------------------------------------------- sockets
 
 io.on('connection', socket => {
+  alkkagi.connect(socket);
   const current = () => {
     const b = bindings.get(socket.id);
     const room = b && rooms.get(b.code);
@@ -431,7 +464,7 @@ io.on('connection', socket => {
   on('room:create', msg => {
     const token = cleanToken(msg.token);
     if (!token) return { ok: false, error: '잘못된 요청이에요.' };
-    if (rooms.size >= MAX_ROOMS) return { ok: false, error: '지금은 방을 더 만들 수 없어요. 잠시 후 다시 시도해 주세요.' };
+    if (isFull()) return { ok: false, error: '지금은 방을 더 만들 수 없어요. 잠시 후 다시 시도해 주세요.' };
     if (!allowCreate(clientIp(socket))) return { ok: false, error: '방을 너무 많이 만들었어요. 잠시 후 다시 시도해 주세요.' };
     const room = createRoom();
     const name = cleanName(msg.name);

@@ -72,6 +72,8 @@ function plant(): THREE.Group {
 export class Room {
   readonly group = new THREE.Group();
   private readonly props: readonly THREE.Object3D[];
+  private tall = false;
+  private white = false;
   static readonly back = new THREE.Color(BACK);
   static readonly fog = new THREE.Fog(BACK, 1.7, 4.2);
 
@@ -106,7 +108,20 @@ export class Room {
 
   /** 세로로 긴 화면은 위쪽에, 넓은 화면은 양옆에 놓는다 */
   arrange(tall: boolean): void {
+    this.tall = tall;
+    this.place();
+  }
+  /** 내 돌 통이 내 쪽에 */
+  side(white: boolean): void {
+    this.white = white;
+    this.place();
+  }
+  private place(): void {
+    const { tall, white } = this;
     const at = tall ? [[0.44, 0.13], [-0.44, -0.17], [0.24, -0.45], [-0.2, -0.47]] : [[0.47, 0.12], [-0.47, 0.03], [0.47, -0.16], [-0.5, -0.26]];
-    this.props.forEach((p, i) => p.position.set(at[i]![0]!, 0, at[i]![1]!));
+    this.props.forEach((p, i) => {
+      const k = white && i < 2 ? 1 - i : i;
+      p.position.set(at[k]![0]!, 0, at[k]![1]!);
+    });
   }
 }
