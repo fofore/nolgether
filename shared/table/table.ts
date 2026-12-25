@@ -48,8 +48,12 @@ export class Table {
   yaw = 0;
   /** 0.5 ~ 2.5 */
   size = 1;
-  /** 판의 먼 쪽이 올라온 각도 (라디안) */
+  /** 판의 먼 쪽이 올라온 각도 (라디안). 음수면 뒤로 누운 것: 앞쪽이 올라온다 */
   tilt = 0;
+  /** 기울일 수 있는 폭 (라디안). 0은 언제나 들어 있다 */
+  readonly range: readonly [number, number];
+  /** 기울이면 어느 쪽으로: 1 먼 쪽이 올라온다 (판), -1 뒤로 눕는다 (앞이 트인 바구니) */
+  readonly way: 1 | -1;
   /** 앞자리에서 보아 판이 돌아간 각도 (라디안). 앞자리와 글은 돌지 않는다 */
   spin = 0;
 
@@ -64,11 +68,17 @@ export class Table {
   readonly side = { left: 0, right: 0, near: 0, far: 0, top: 0, deep: 0 };
   /** 바뀔 때마다 하나씩 늘어난다 */
   version = 0;
+  /** 앞자리가 보는 쪽 기준의 가운데 (앞자리에서), 평평할 때 가운데에서 앞 끝까지 (미터) */
+  private readonly mid = new Vector3();
+  private edge = 0;
   private readonly q = new Quaternion();
   private readonly v = new Vector3();
 
-  constructor(shape: TableShape, base = 1) {
+  /** tilt = 기울일 수 있는 폭 (도) */
+  constructor(shape: TableShape, base = 1, tilt: readonly [number, number] = [0, TABLE.tiltMax]) {
     this.shape = shape;
+    this.range = [Math.min(0, tilt[0]) * DEG, Math.max(0, tilt[1]) * DEG];
+    this.way = this.range[1] >= -this.range[0] ? 1 : -1;
     this.base = this.scale = base;
     this.update();
   }
@@ -97,13 +107,33 @@ export class Table {
     side.far = this.reach(0, 0, -1) * s;
     side.top = this.reach(0, 1, 0) * s;
     // 평평할 때의 앞 가장자리가 앞자리에, 바닥 높이에 오게
-    const edge = this.out(-Math.sin(this.spin), 0, Math.cos(this.spin)) * s;
+    const edge = (this.edge = this.out(-Math.sin(this.spin), 0, Math.cos(this.spin)) * s);
     side.deep = edge + this.out(Math.sin(this.spin), 0, -Math.cos(this.spin)) * s;
-    this.centre.set(0, edge * Math.sin(this.tilt), -side.near).applyAxisAngle(UP, this.yaw).add(this.bar);
+    this.mid.set(0, edge * Math.sin(this.tilt), -side.near);
+    if (this.tilt < 0) this.recline(s);
+    this.centre.copy(this.mid).applyAxisAngle(UP, this.yaw).add(this.bar);
     this.q.setFromAxisAngle(UP, this.yaw);
     this.turn.premultiply(this.q);
     this.back.copy(this.turn).invert();
     this.version++;
+  }
+
+  /** 뒤로 눕힐 때: 바닥의 뒤 끝을 축으로. 배가 나온 모양이어도 가장 낮은 곳이 앞자리의 높이 아래로 내려가지 않는다 */
+  private recline(s: number): void {
+    const foot = this.out(0, -1, 0);
+    const heel = this.heel(foot);
+    this.mid.y = (this.reach(0, -1, 0) - foot) * s;
+    this.mid.z = -this.edge + (heel * (Math.cos(this.tilt) - 1) + foot * Math.sin(this.tilt)) * s;
+  }
+
+  /** 가운데에서 바닥의 뒤 끝까지 (놀이의 길이). foot = 가운데에서 바닥까지 아래로 */
+  private heel(foot: number): number {
+    const p = this.shape.body;
+    const [sin, cos] = [Math.sin(this.spin), Math.cos(this.spin)];
+    const low = -foot + 0.02 * (foot + this.out(0, 1, 0));
+    let best = -Infinity;
+    for (let i = 0; i < p.length; i += 3) if (p[i + 1]! <= low) best = Math.max(best, p[i]! * sin - p[i + 2]! * cos);
+    return best;
   }
 
   /** (x, y, z) 쪽으로 가장 멀리 튀어나온 길이 (놀이의 길이) */
@@ -154,6 +184,10 @@ export class Table {
   /** 앞자리에서 옆으로 x, 판의 면을 따라 뒤로 deep, 면에서 위로 up (미터) → 방. 판이 기울면 함께 기운다: 판 둘레에 글과 단추를 놓을 때 */
   around(v: Vector3, x: number, up: number, deep: number): Vector3 {
     const [c, s] = [Math.cos(this.tilt), Math.sin(this.tilt)];
+    if (this.tilt < 0) {
+      const z = this.edge - deep;
+      return this.fromBar(v.set(x, this.mid.y + up * c - z * s, this.mid.z + up * s + z * c));
+    }
     return this.fromBar(v.set(x, up * c + deep * s, up * s - deep * c));
   }
   /** 방 → 앞자리가 보는 쪽 기준 */
@@ -173,7 +207,7 @@ export class Table {
     this.size = clamp(v, TABLE.sizeMin, TABLE.sizeMax);
   }
   setTilt(v: number): void {
-    this.tilt = clamp(v, 0, TABLE.tiltMax * DEG);
+    this.tilt = clamp(v, ...this.range);
   }
   setSpin(v: number): void {
     this.spin = wrap(v);

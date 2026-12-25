@@ -44,6 +44,8 @@ export interface GripOptions {
   /** 허공에서 키우고 돌릴 때의 가운데 (놀이의 길이). 안 적으면 바닥의 가운데 */
   pivot?: readonly [number, number, number];
   place?: Partial<Place>;
+  /** 기울일 수 있는 폭 (도). 안 적으면 [0, 45]: 먼 쪽이 올라온다. [-45, 0]이면 뒤로 눕는다 (앞이 트인 바구니) */
+  tilt?: readonly [number, number];
   look?: Partial<Look>;
   /** 빛과 글의 renderOrder */
   order?: number;
@@ -87,7 +89,7 @@ export class TableGrip implements TwoHandsSink {
   constructor(o: GripOptions) {
     this.o = o;
     this.where = { ...PLACE, ...o.place };
-    this.table = new Table(o.shape, o.base);
+    this.table = new Table(o.shape, o.base, o.tilt);
     this.hands = new TwoHands(this.table, this);
     if (o.pivot) this.hands.pivot.fromArray(o.pivot);
     this.view = new RimView(o.look, o.order);
@@ -101,7 +103,7 @@ export class TableGrip implements TwoHandsSink {
     this.table.refit(shape);
   }
 
-  /** 저장해 둔 크기와 각도로. 없거나 망가졌으면 100%, 0도 */
+  /** 저장해 둔 크기와 각도로. 없거나 망가졌으면 100%, 0도. 폭을 벗어난 값은 가장 가까운 끝으로 */
   restore(saved: unknown): void {
     const { size, tilt, turn } = (saved && typeof saved === 'object' ? saved : {}) as Record<string, unknown>;
     const num = (v: unknown, or: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : or);
@@ -297,7 +299,7 @@ export class TableGrip implements TwoHandsSink {
 
   private valueOf(what: Changed): string {
     const { size, tilt, spin } = this.table;
-    return what === 'size' ? `${Math.round(size * 100)}%` : what === 'tilt' ? `기울기 ${Math.round(tilt / DEG)}도` : `돌리기 ${Math.round(spin / DEG) + 0}도`;
+    return what === 'size' ? `${Math.round(size * 100)}%` : what === 'tilt' ? `기울기 ${Math.round(Math.abs(tilt) / DEG)}도` : `돌리기 ${Math.round(spin / DEG) + 0}도`;
   }
 
   // ── 보이기 ──
