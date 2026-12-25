@@ -93,6 +93,11 @@ export class Sleeper {
     this.smiling = Math.max(this.smiling, sec);
     this.peeking = 0;
   }
+  /** 기뻐서 폴짝 부푼다 */
+  hop(): void {
+    this.vs += 2.4;
+    this.vEars += 3;
+  }
   /** 자면서 귀만 쫑긋 */
   stir(): void {
     if (this.twitch <= 0) {
@@ -207,6 +212,10 @@ export class Sleeper {
           mouth = bump(k * 1.05) * 0.95;
           if (k > 0.12 && k < 0.86) [eyeL, eyeR, happy] = [0, 0, 1];
           nod = -0.24 * stretch;
+        } else if (this.smiling > 0 && k >= 1) {
+          // 다 깬 다음에 기뻐할 때
+          [happy, eyeL, eyeR, nod] = [1, 0, 0, -0.1];
+          tilt = Math.sin(this.age * 7) * 0.05;
         }
       }
     } else if (yk >= 0) {

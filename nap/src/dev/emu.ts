@@ -1,10 +1,12 @@
-// 만드는 중에만 쓰는 흉내 퀘스트 3 (iwer). 주소 끝에 ?emu 를 붙이고, 콘솔에서  await emuTest()
+// 만드는 중에만 쓰는 흉내 퀘스트 3 (iwer). 주소 끝에 ?emu 를 붙이고, 콘솔에서  await emuTest(), 겨루기는 ?emu&fake=4&sec=70 으로 열고  await duelTest()
 // 화면이 가려져 있어도 시험할 수 있게, 시계와 장면을 손으로 넘긴다: emu.run(초)
 import { metaQuest3, XRDevice } from 'iwer';
 import { Quaternion, Vector3 } from 'three';
 import type { Game } from '../sim/game.js';
 import type { Stage } from '../view/stage.ts';
+import type { Duel } from '../duel/duel.ts';
 import type { Mixed } from '../xr/mixed.ts';
+import { duelTest } from './duel.ts';
 import { emuTest } from './e2e.ts';
 import { Camera } from './shot.ts';
 
@@ -12,6 +14,8 @@ import { Camera } from './shot.ts';
 export interface Bench {
   readonly game: Game;
   readonly mixed: Mixed | null;
+  /** ?fake로 연 가짜 방의 겨루기 */
+  readonly duel: Duel | null;
   readonly aim: number;
   readonly stage: Stage;
   start(seed?: number): void;
@@ -111,5 +115,5 @@ export class Emu {
 
 export function installEmulator(bench: Bench, button: HTMLButtonElement): void {
   const emu = new Emu();
-  Object.assign(window, { emu, bench, emuTest: () => emuTest(emu, bench, button) });
+  Object.assign(window, { emu, bench, emuTest: () => emuTest(emu, bench, button), duelTest: () => duelTest(emu, bench) });
 }

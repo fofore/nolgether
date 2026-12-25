@@ -176,6 +176,31 @@ export class Sound {
     [520, 410, 300].forEach((f, i) => this.tone(c, [f * 0.8, f * 1.25, f * 0.7], 0.7, 0.04, { wave: 'triangle', attack: 0.2, wait: 2.5 + i * 0.22 }));
   }
 
+  /** 겨루기: 3, 2, 1, 시작 */
+  count(n: number): void {
+    const c = this.ready('count', 0.1);
+    if (!c) return;
+    if (n) return this.bell(c, 523, 0.13);
+    [784, 1047].forEach((f, i) => this.bell(c, f, 0.13, i * 0.1));
+  }
+  /** 마지막 10초: 시계가 자장자장 */
+  tick(left: number): void {
+    const c = this.ready('tick', 0.2);
+    if (!c) return;
+    if (left === 10) [659, 784].forEach((f, i) => this.bell(c, f, 0.1, i * 0.14));
+    else this.tone(c, left % 2 ? [440, 415] : [554, 523], 0.09, 0.09, { wave: 'triangle', attack: 0.008 });
+  }
+  /** 시간이 다 됐다 */
+  chime(): void {
+    const c = this.ready('chime', 0.5);
+    if (c) [784, 659, 523].forEach((f, i) => this.bell(c, f, 0.13, i * 0.2));
+  }
+  /** 1등: 오르골이 신나게 */
+  win(): void {
+    const c = this.ready('win', 0.5);
+    if (c) [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) => this.bell(c, f, 0.12, 0.15 + i * 0.14));
+  }
+
   button(): void {
     const c = this.ready('button', 0.05);
     if (!c) return;

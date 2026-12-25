@@ -17,9 +17,23 @@ import { HandsView } from './hands-view.ts';
 import type { Pincher, PinchSink } from './pincher.ts';
 import { above, beam, Carry, FOOT, HOME, onBasket, toCell, touches } from './reach.ts';
 import { shade } from './shade.ts';
-import { Signs, type SignId } from './signs.ts';
+import { Signs, type DuelText, type SignId } from './signs.ts';
 import { XrInput } from './xr-source.ts';
 
+/** 친구와 겨루는 동안 */
+export interface Contest {
+  /** 지금 놓을 수 있다 */
+  readonly open: boolean;
+  /** 한창 하는 중: 나가기는 한 번 더 눌러야 */
+  readonly busy: boolean;
+  /** 게임이 끝나 방으로 돌아갈 일만 남았다 */
+  readonly ended: boolean;
+  readonly text: DuelText;
+  /** 바구니 위의 한 줄. 할 말이 없으면 '' */
+  readonly tip: string;
+  again(): void;
+  leave(): void;
+}
 /** 놀이(main.ts)가 빌려주는 것 */
 export interface Host {
   readonly stage: Stage;
@@ -29,6 +43,9 @@ export interface Host {
   readonly shown: number;
   /** 다 깨어나고 결과가 나올 때 */
   readonly done: boolean;
+  /** 결과의 최고 점수나 새 기록 */
+  readonly best: string;
+  readonly duel: Contest | null;
   aim: number;
   /** 놓는다. 아직 못 놓으면 잠깐 기억했다가 놓는다 */
   release(): void;
@@ -90,6 +107,8 @@ export class Mixed implements PinchSink, Room {
   private readonly m = new THREE.Matrix4();
   /** 표지판이 보는 방향 */
   private facing = 0;
+  /** 사람을 따라 도는 중 */
+  private following = false;
   private readonly q = new THREE.Quaternion();
   private readonly q2 = new THREE.Quaternion();
   private readonly e = new THREE.Euler();
@@ -200,6 +219,20 @@ export class Mixed implements PinchSink, Room {
     stage.renderer.setAnimationLoop(this.loop);
   }
 
+  /** 시험할 때 표지판의 글을 읽는다 */
+  get duelText(): DuelText | null {
+    return this.host.duel?.text ?? null;
+  }
+  /** 켜져 있는 혼합현실. shared/room이 안경을 보고 있는지 안다 */
+  get live(): XRSession | null {
+    return this.session;
+  }
+  /** 지금 동물을 집을 수 있다 */
+  private get can(): boolean {
+    const { game, duel } = this.host;
+    return !game.over && (duel?.open ?? true);
+  }
+
   leave(): void {
     void this.session?.end().catch(() => {});
   }
@@ -268,15 +301,19 @@ export class Mixed implements PinchSink, Room {
     carry.on = this.held !== null;
     carry.hot = this.hover.includes('toy');
     if (this.sure.id && t > this.sure.until) this.sure.id = '';
+    this.follow(dt);
     this.lay();
-    const { game, done, shown } = this.host;
+    const { game, done, shown, best, duel } = this.host;
     const hot = this.hover.find((h) => h !== '' && h !== 'toy' && h !== 'rim') || '';
+    const text = duel?.text ?? null;
     this.signs.update(dt, {
       score: shown,
-      biggest: done ? ANIMALS[game.biggest]!.name : '',
+      biggest: done && !duel ? ANIMALS[game.biggest]!.name : '',
       again: this.sure.id === 'again' ? '정말 다시?' : '다시 하기',
-      quit: this.sure.id === 'quit' ? '나갈까요?' : '나가기',
-      tip: this.taught || game.over ? '' : HOW[this.using],
+      quit: this.sure.id === 'quit' ? '나갈까요?' : duel?.ended ? '대기실로' : '나가기',
+      tip: duel?.tip || (this.taught || game.over || text?.card ? '' : HOW[this.using]),
+      best,
+      duel: text,
     }, hot);
     // 눈에 가까운 동물일수록 곱게
     this.herd.eye.copy(toCell(this.grip.table.toField(this.v.copy(this.head))) as THREE.Vector3);
@@ -300,6 +337,22 @@ export class Mixed implements PinchSink, Room {
     return { x: axes[2] ?? 0, y: axes[3] ?? 0 };
   };
 
+  /** 바구니에서 사람 쪽 */
+  private toward(): number {
+    const { centre } = this.grip.table;
+    return Math.atan2(this.head.x - centre.x, this.head.z - centre.z);
+  }
+  /** 겨룰 때는 등수를 언제든 볼 수 있게: 사람이 옆으로 돌아가면 표지판도 천천히 따라 돈다 */
+  private follow(dt: number): void {
+    if (!this.host.duel || this.laid !== this.grip.table.version) return;
+    const d = this.toward() - this.facing;
+    const off = Math.atan2(Math.sin(d), Math.cos(d));
+    if (Math.abs(off) > 0.3) this.following = true;
+    if (!this.following) return;
+    this.following = Math.abs(off) > 0.02;
+    this.stand(this.facing + off * Math.min(1, dt * 5));
+  }
+
   /** 바구니가 움직였으면 바구니, 그늘, 표지판을 다시 놓는다 */
   private lay(): void {
     const { flat } = this;
@@ -321,28 +374,7 @@ export class Mixed implements PinchSink, Room {
     cells(place);
     this.host.stage.shared.uDesk.value.copy(root.matrix).invert().multiply(this.m);
 
-    // 바구니가 방에서 차지하는 만큼: 사람이 보는 쪽에서 오른쪽 끝, 앞 끝, 들고 있는 동물의 머리
-    this.facing = Math.atan2(this.head.x - place.centre.x, this.head.z - place.centre.z);
-    const [rx, rz] = [Math.cos(this.facing), -Math.sin(this.facing)];
-    let [right, front] = [0, 0];
-    const low = place.bar.y;
-    for (const x of [-0.19, 0.19]) for (const y of [0, 0.42]) for (const z of [-0.11, 0.085]) {
-      place.toRoom(this.v.set(x, y, z));
-      right = Math.max(right, (this.v.x - place.centre.x) * rx + (this.v.z - place.centre.z) * rz);
-      front = Math.max(front, (this.v.z - place.centre.z) * rx - (this.v.x - place.centre.x) * rz);
-    }
-    const top = place.toRoom(this.v.set(0, (HOME.y + 1.6 - FOOT) * CELL, 0)).y;
-    // 바구니를 키우고 줄여도 글은 조금만
-    const k = Math.min(1.5, Math.max(0.8, place.size ** 0.5));
-    const { group } = this.signs;
-    group.position.set(place.centre.x, low, place.centre.z);
-    group.rotation.set(0, this.facing, 0);
-    group.scale.setScalar(k);
-    group.updateMatrixWorld();
-    // 바구니에 가려지지 않게 앞 끝에 나란히. 눈앞까지는 오지 않게
-    front = Math.min(front, Math.hypot(this.head.x - place.centre.x, this.head.z - place.centre.z) - 0.4);
-    this.signs.fit(right / k, front / k, (top - low) / k);
-
+    this.stand(this.toward());
     // 그늘은 책상에 납작하게: 누운 바구니가 위에서 덮는 만큼, 뒤 끝이 닿은 데서 가장 짙게
     this.shadow.position.copy(flat.centre);
     this.shadow.rotation.set(0, flat.heading, 0);
@@ -365,9 +397,37 @@ export class Mixed implements PinchSink, Room {
     lean.z = slant > 1e-3 ? lean.z - lean.x * under.position.x - lean.y * under.position.z : 0;
   }
 
+  /** 표지판을 facing 쪽에서 볼 때의 바구니 둘레에 세운다: 오른쪽과 왼쪽 끝, 앞 끝, 들고 있는 동물의 머리 */
+  private stand(facing: number): void {
+    const { table: place } = this.grip;
+    this.facing = facing;
+    const [rx, rz] = [Math.cos(this.facing), -Math.sin(this.facing)];
+    let [right, left, front] = [0, 0, 0];
+    const low = place.bar.y;
+    for (const x of [-0.19, 0.19]) for (const y of [0, 0.42]) for (const z of [-0.11, 0.085]) {
+      place.toRoom(this.v.set(x, y, z));
+      const across = (this.v.x - place.centre.x) * rx + (this.v.z - place.centre.z) * rz;
+      right = Math.max(right, across);
+      left = Math.max(left, -across);
+      front = Math.max(front, (this.v.z - place.centre.z) * rx - (this.v.x - place.centre.x) * rz);
+    }
+    const top = place.toRoom(this.v.set(0, (HOME.y + 1.6 - FOOT) * CELL, 0)).y;
+    // 바구니를 키우고 줄여도 글은 조금만
+    const k = Math.min(1.5, Math.max(0.8, place.size ** 0.5));
+    const { group } = this.signs;
+    group.position.set(place.centre.x, low, place.centre.z);
+    group.rotation.set(0, this.facing, 0);
+    group.scale.setScalar(k);
+    group.updateMatrixWorld();
+    // 바구니에 가려지지 않게 앞 끝에 나란히. 눈앞까지는 오지 않게
+    front = Math.min(front, Math.hypot(this.head.x - place.centre.x, this.head.z - place.centre.z) - 0.4);
+    this.signs.fit(right / k, left / k, front / k, (top - low) / k);
+  }
+
   /** 표지판에 앉은 인형: 다음 동물, 끝나면 가장 큰 동물 */
   extra(herd: Herd, dt: number): void {
-    const { game, done } = this.host;
+    const { game, duel } = this.host;
+    const done = this.host.done && !duel;
     const kind = done ? game.biggest : game.next;
     const s = this.guest;
     if (s.pose.kind !== kind) {
@@ -420,7 +480,7 @@ export class Mixed implements PinchSink, Room {
   private atToy(c: { x: number; y: number; z: number }): boolean {
     const { game, aim } = this.host;
     const { size } = this.grip.table;
-    return !game.over && (above(c, size) || touches(c, aim, ANIMALS[game.held]!.r, size));
+    return this.can && (above(c, size) || touches(c, aim, ANIMALS[game.held]!.r, size));
   }
 
   /** 손끝에 닿는 동물 → 단추 → 밧줄, 그다음 광선이 가리키는 단추 → 밧줄 → 동물. 다른 무엇도 동물 집기를 가로채지 않는다 */
@@ -445,7 +505,7 @@ export class Mixed implements PinchSink, Room {
     const at = beam(toCell(this.o), this.d);
     // 기다리는 동물을 가리키면 밧줄이 스쳐도 동물. 그 밖의 바구니 앞은 밧줄 위만 밧줄이다
     const { aim } = this.host;
-    const toy = !game.over && at !== null && onBasket(at);
+    const toy = this.can && at !== null && onBasket(at);
     if (toy && Math.hypot(at.x - aim, at.y - HOME.y) < ANIMALS[game.held]!.r + 0.6) return 'toy';
     if (this.grip.reaches(s, held)) return 'rim';
     return toy ? 'toy' : '';
@@ -459,7 +519,7 @@ export class Mixed implements PinchSink, Room {
         h.seen = t;
         this.carry(p, h.carry, t);
       } else if (t - h.seen > CARRY.lost) this.cancel();
-      if (this.held && this.host.game.over) this.cancel();
+      if (this.held && !this.can) this.cancel();
     }
     const hit = p.pinching || this.held || this.grip.busy(i) ? '' : this.find(p);
     if (hit && hit !== this.hover[i]) p.pulse(BUZZ.hover);
@@ -546,7 +606,7 @@ export class Mixed implements PinchSink, Room {
     this.grip.release(p.hand, t, done && p.tracked);
     const h = this.held;
     if (h?.hand !== p.hand) return;
-    if (!done || !p.tracked || this.host.game.over) return this.cancel();
+    if (!done || !p.tracked || !this.can) return this.cancel();
     this.carry(p, h.carry, t);
     this.host.aim = this.host.game.aim(h.carry.release(t));
     this.held = null;
@@ -598,10 +658,17 @@ export class Mixed implements PinchSink, Room {
     const t = this.now();
     const sure = this.sure.id === id && t < this.sure.until;
     this.sure = { id: '', until: 0 };
+    const { duel } = host;
     // 한창 하는 중이면 한 번 더 눌러야 (알까기와 같다)
-    if (!sure && !host.game.over && host.game.drops > 0) this.sure = { id, until: t + SURE };
-    else if (id === 'again') host.start();
-    else if (id === 'quit') this.leave();
+    if (!sure && (duel ? duel.busy : !host.game.over && host.game.drops > 0)) this.sure = { id, until: t + SURE };
+    else if (id === 'again') {
+      if (duel) duel.again();
+      else host.start();
+    }
+    else if (id === 'quit') {
+      duel?.leave();
+      this.leave();
+    }
   }
 
   /** 합쳐질 때 컨트롤러가 울린다 */
