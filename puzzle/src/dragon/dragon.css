@@ -1,0 +1,23 @@
+/* 색과 글꼴은 놀게더 홈과 같게: 어두운 바탕에 민트 하나 */
+:root { --bg: #0d1011; --panel: #161a1c; --field: #1f2527; --ink: #f2f5f4; --sub: #a9b2b0; --accent: #7fddb6; color-scheme: dark; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; background: var(--bg); }
+body { position: fixed; inset: 0; overflow: hidden; overscroll-behavior: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; color: var(--ink); font: 16px/1.5 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', system-ui, sans-serif; white-space: nowrap; -webkit-font-smoothing: antialiased; }
+#view { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; }
+header { position: fixed; top: calc(8px + env(safe-area-inset-top)); left: 0; right: 0; height: 44px; padding: 0 16px; display: flex; align-items: center; justify-content: space-between; pointer-events: none; }
+.logo { font-family: 'Jua', 'Pretendard Variable', sans-serif; font-weight: 400; font-size: 27px; line-height: 1; letter-spacing: -0.5px; }
+.logo::after { content: ''; display: inline-block; width: 7px; height: 7px; margin-left: 4px; border-radius: 50%; background: var(--accent); }
+header button { pointer-events: auto; }
+footer { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; gap: 8px; visibility: hidden; }
+.ready footer { visibility: visible; }
+button { font: inherit; min-height: 48px; border: 0; border-radius: 14px; padding: 0 18px; font-weight: 700; font-size: 15px; line-height: 1; color: var(--ink); background: var(--field); cursor: pointer; }
+#again { background: var(--accent); color: #0b1f18; }
+#xr { min-height: 40px; font-size: 14px; padding: 0 14px; }
+.pair { display: flex; padding: 4px; border-radius: 14px; background: var(--field); }
+.pair button { min-height: 40px; padding: 0 14px; border-radius: 10px; background: none; color: var(--sub); }
+.pair button[aria-pressed='true'] { background: #39464a; color: var(--ink); }
+#slow[aria-pressed='true'] { box-shadow: inset 0 0 0 2px var(--accent); color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+#say { position: fixed; inset: 0; margin: 0; display: grid; place-items: center; color: var(--sub); font-weight: 600; pointer-events: none; }
+@media (hover: hover) { #slow:hover, #xr:hover { background: #2a3235; } #again:hover { background: #96e8c5; } }
