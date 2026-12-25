@@ -16,6 +16,8 @@ const both = (f: (s: 1 | -1) => void): void => {
 const body = (c: V3, low: number) => (n: V3): V3 => blend(dim(c, low), c, Math.min(1, Math.max(0, n[1] * 0.75 + 0.6)));
 /** 앞면의 둥근 무늬: 가운데 (x, y), 반지름 (a, b) */
 const round = (n: V3, x: number, y: number, a: number, b: number): number => (n[2] > 0 ? 1 - Math.hypot((n[0] - x) / a, (n[1] - y) / b) : -1);
+/** 둥근 몸의 겉에서 (x, y)의 앞쪽 깊이: 가운데 높이 c, 반지름 r */
+const front = (x: number, y: number, c: number, r: V3): number => r[2] * Math.sqrt(Math.max(0, 1 - (x / r[0]) ** 2 - ((y - c) / r[1]) ** 2));
 const SEG = 16;
 /** 눈의 꼭짓점들 [처음, 끝, 눈의 높이]: 깜빡이고 눈길을 돌린다 */
 let eyes: [number, number, number][] = [];
@@ -48,7 +50,10 @@ const frog = (m: Clay, j: number): void => {
     m.ball([s * 0.27, 0.05, 0.22], [0.14, 0.06, 0.15], body(g, 0.7), 0.32, 6);
   });
   // 웃는 입
-  for (let i = -3; i <= 3; i++) m.ball([i * (0.044 + 0.008 * j), 0.425 + 0.03 * j + i * i * (0.0055 + 0.002 * j), 0.338 - i * i * 0.0062], [0.03, 0.013, 0.014], rgb(0x235311), 0.5, 3);
+  for (let i = -3; i <= 3; i++) {
+    const [x, y] = [i * (0.036 + 0.008 * j), 0.418 + 0.03 * j + i * i * (0.0052 + 0.002 * j)];
+    m.ball([x, y, front(x, y, 0.35 + 0.02 * j, [0.43, 0.34 + 0.02 * j, 0.35]) + 0.001], [0.03, 0.0125, 0.012], rgb(0x235311), 0.5, 4);
+  }
   grin(m, 0.435, 0.338, 0.135, 0.105, j);
 };
 const penguin = (m: Clay, j: number): void => {
@@ -106,7 +111,7 @@ const owl = (m: Clay, j: number): void => {
   });
   m.ball([0, 0.435 + 0.018 * j, 0.35], [0.048, 0.075 - 0.02 * j, 0.055], rgb(0xf79a1c), 0.26, 6, 0, 0, [0.25 - 0.3 * j, 0, 0]);
   grin(m, 0.395, 0.336, 0.07, 0.08, j);
-  for (const [x, y] of [[-0.09, 0.27], [0.09, 0.27], [0, 0.2]] as const) m.ball([x, y - 0.03 * j, 0.306 - Math.abs(x) * 0.2 - (0.27 - y) * 0.25], [0.04, 0.02, 0.018], rgb(0x9470dc), 0.5, 3);
+  for (const [x, y] of [[-0.09, 0.27], [0.09, 0.27], [0, 0.2]] as const) m.ball([x, y - 0.03 * j, front(x, y - 0.03 * j, 0.41, [0.4, 0.4, 0.34])], [0.04, 0.02, 0.018], rgb(0x9470dc), 0.5, 3);
 };
 
 const MAKE = [frog, penguin, chick, rabbit, owl];
@@ -145,11 +150,20 @@ export interface Herd {
   lean: number;
   /** 칸에 대한 크기 */
   size: number;
+  /** 보는 사람이 판의 앞에서 옆으로 돌아간 각도 (혼합현실) */
+  face?: number;
+  /** 눈앞의 동물은 곱게 그린다 (혼합현실): 눈의 자리, 이보다 가까우면(판 기준), 많아야 몇 마리 */
+  near?: { eye: THREE.Vector3; reach: number; most: number };
 }
 
+type Set = { mesh: THREE.InstancedMesh; state: THREE.InstancedBufferAttribute };
 export class AnimalsView {
   readonly group = new THREE.Group();
-  private readonly sets: { mesh: THREE.InstancedMesh; state: THREE.InstancedBufferAttribute }[] = [];
+  private readonly sets: Set[] = [];
+  /** 눈앞에서 볼 고운 것 (refine 뒤에) */
+  private readonly fine: Set[] = [];
+  private readonly shared: Shared;
+  private readonly far = new Float32Array(128);
   private readonly shades: THREE.InstancedMesh;
   private readonly o = new THREE.Object3D();
   private readonly q = new THREE.Quaternion();
@@ -159,31 +173,8 @@ export class AnimalsView {
 
   constructor(shared: Shared, herd: Herd = { most: 26, lean: -0.62, size: 0.95 }) {
     this.herd = herd;
-    const MOST = herd.most;
-    const skin = claySkin(shared, true);
-    for (const make of MAKE) {
-      const m = new Clay();
-      const glad = new Clay();
-      eyes = [];
-      make(m, 0);
-      const lids = new Float32Array(m.count * 2);
-      for (const [from, to, y] of eyes) for (let i = from; i < to; i++) lids.set([y, 1], i * 2);
-      make(glad, 1);
-      // 평소에는 크기가 0인 것(벌린 입)은 신났을 때의 법선을 쓴다
-      for (let i = 0; i < m.nor.length; i += 3) if (Math.hypot(m.nor[i]!, m.nor[i + 1]!, m.nor[i + 2]!) < 0.5) for (let k = i; k < i + 3; k++) m.nor[k] = glad.nor[k]!;
-      const g = m.build();
-      g.setAttribute('aJoy', new THREE.BufferAttribute(new Float32Array(glad.pos.map((v, i) => v - m.pos[i]!)), 3));
-      g.setAttribute('aEye', new THREE.BufferAttribute(lids, 2));
-      this.triangles.push(m.triangles);
-      const state = new THREE.InstancedBufferAttribute(new Float32Array(MOST * 4), 4).setUsage(THREE.DynamicDrawUsage);
-      g.setAttribute('aState', state);
-      const mesh = new THREE.InstancedMesh(g, skin, MOST);
-      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      mesh.frustumCulled = false;
-      mesh.count = 0;
-      this.sets.push({ mesh, state });
-      this.group.add(mesh);
-    }
+    this.shared = shared;
+    this.build(this.sets, herd.most, 1);
     // 발밑의 그늘
     const flat = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
     this.shades = new THREE.InstancedMesh(
@@ -208,32 +199,81 @@ export class AnimalsView {
     this.group.add(this.shades);
   }
 
+  private build(sets: Set[], most: number, fine: number): void {
+    const skin = (this.skin ??= claySkin(this.shared, true));
+    for (const make of MAKE) {
+      const m = new Clay(fine);
+      const glad = new Clay(fine);
+      eyes = [];
+      make(m, 0);
+      const lids = new Float32Array(m.count * 2);
+      for (const [from, to, y] of eyes) for (let i = from; i < to; i++) lids.set([y, 1], i * 2);
+      make(glad, 1);
+      // 평소에는 크기가 0인 것(벌린 입)은 신났을 때의 법선을 쓴다
+      for (let i = 0; i < m.nor.length; i += 3) if (Math.hypot(m.nor[i]!, m.nor[i + 1]!, m.nor[i + 2]!) < 0.5) for (let k = i; k < i + 3; k++) m.nor[k] = glad.nor[k]!;
+      const g = m.build();
+      g.setAttribute('aJoy', new THREE.BufferAttribute(new Float32Array(glad.pos.map((v, i) => v - m.pos[i]!)), 3));
+      g.setAttribute('aEye', new THREE.BufferAttribute(lids, 2));
+      this.triangles.push(m.triangles);
+      const state = new THREE.InstancedBufferAttribute(new Float32Array(most * 4), 4).setUsage(THREE.DynamicDrawUsage);
+      g.setAttribute('aState', state);
+      const mesh = new THREE.InstancedMesh(g, skin, most);
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.frustumCulled = false;
+      mesh.count = 0;
+      sets.push({ mesh, state });
+      this.group.add(mesh);
+    }
+  }
+  private skin: ReturnType<typeof claySkin> | null = null;
+  /** 눈앞에서 볼 고운 모양을 지어 둔다 */
+  refine(most: number): void {
+    if (!this.fine.length) this.build(this.fine, most, 2);
+  }
+  /** 고운 것으로 그릴 거리의 제곱: 가까운 순으로 정한 수까지만 */
+  private cut(list: readonly Critter[]): number {
+    const { near } = this.herd;
+    if (!near || !this.fine.length) return -1;
+    let n = 0;
+    for (const c of list) if (c.size > 0.01 && n < this.far.length) this.far[n++] = near.eye.distanceToSquared(this.axis.set(c.x, c.y, c.z));
+    const most = near.reach * near.reach;
+    return n > near.most ? Math.min(most, this.far.subarray(0, n).sort()[near.most - 1]!) : most;
+  }
+
   draw(list: readonly Critter[]): void {
+    const cut = this.cut(list);
     const n = [0, 0, 0, 0, 0];
+    const m = [0, 0, 0, 0, 0];
     let s = 0;
     const { o, herd } = this;
+    const face = herd.face ?? 0;
+    const [fx, fz] = [Math.sin(face), Math.cos(face)];
     for (const c of list) {
       if (c.size <= 0.01) continue;
-      const set = this.sets[c.kind]!;
-      const i = n[c.kind]!;
+      const fine = cut > 0 && m[c.kind]! < herd.near!.most && herd.near!.eye.distanceToSquared(this.axis.set(c.x, c.y, c.z)) <= cut;
+      const set = (fine ? this.fine : this.sets)[c.kind]!;
+      const used = fine ? m : n;
+      const i = used[c.kind]!;
       if (i >= herd.most) continue;
-      n[c.kind] = i + 1;
+      used[c.kind] = i + 1;
       const low = 1 - c.squash;
       const k = CELL * herd.size * c.size;
       // 뒤로 기댄 만큼 바닥에 붙인다. 날 때는 몸의 가운데를 잡고 돈다
       const fly = c.glow;
       o.rotation.set(herd.lean * (1 + 0.25 * c.lean), 0, 0);
+      if (face) o.quaternion.premultiply(this.q.setFromAxisAngle(UP, face));
       if (c.lean > 0.001) {
         // 용이 있는 쪽으로 몸을 내밀고 고개를 돌린다
         this.axis.set(c.az, 0, -c.ax);
         o.quaternion.premultiply(this.q.setFromAxisAngle(this.axis.normalize(), c.lean * 0.2));
-        o.quaternion.multiply(this.q.setFromAxisAngle(UP, Math.max(-0.75, Math.min(0.75, Math.atan2(c.ax, Math.max(0.15, c.az + 0.35)))) * c.lean));
+        o.quaternion.multiply(this.q.setFromAxisAngle(UP, Math.max(-0.75, Math.min(0.75, Math.atan2(c.ax * fz - c.az * fx, Math.max(0.15, c.ax * fx + c.az * fz + 0.35)))) * c.lean));
       }
       if (c.sway) o.quaternion.multiply(this.q.setFromAxisAngle(FRONT, c.sway));
       if (c.spin) o.quaternion.multiply(this.q.setFromAxisAngle(UP, c.spin));
       o.scale.set(k * (1 + (1 - low) * 0.5), k * low, k * (1 + (1 - low) * 0.5));
       this.axis.set(0, 0.42 * k * low, 0).applyQuaternion(o.quaternion);
-      o.position.set(c.x - this.axis.x * fly, c.y + CELL * 0.13 * (1 - fly) + (CELL * 0.4 - this.axis.y) * fly, c.z + CELL * 0.17 * (1 - fly) - this.axis.z * fly);
+      const out = CELL * 0.17 * (1 - fly);
+      o.position.set(c.x + fx * out - this.axis.x * fly, c.y + CELL * 0.13 * (1 - fly) + (CELL * 0.4 - this.axis.y) * fly, c.z + fz * out - this.axis.z * fly);
       o.updateMatrix();
       set.mesh.setMatrixAt(i, o.matrix);
       set.state.setXYZW(i, c.joy, c.glow, c.blink ?? 0, c.look ?? 0);
@@ -247,10 +287,14 @@ export class AnimalsView {
     }
     this.shades.count = s;
     this.shades.instanceMatrix.needsUpdate = true;
-    this.sets.forEach(({ mesh, state }, k) => {
-      mesh.count = n[k]!;
-      mesh.instanceMatrix.needsUpdate = state.needsUpdate = true;
-    });
+    const send = (sets: Set[], used: number[]): void =>
+      sets.forEach(({ mesh, state }, k) => {
+        mesh.visible = used[k]! > 0;
+        mesh.count = used[k]!;
+        mesh.instanceMatrix.needsUpdate = state.needsUpdate = true;
+      });
+    send(this.sets, n);
+    send(this.fine, m);
   }
 }
 const SHADES = 90;

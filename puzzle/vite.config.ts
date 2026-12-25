@@ -4,7 +4,9 @@ import { defineConfig } from 'vite';
 // 다 만든 것(build)은 놀게더 서버가 바로 내보내는 ../public/puzzle 에 들어간다.
 export default defineConfig({
   base: '/puzzle/',
-  server: { port: 5220, strictPort: true },
+  // ../shared(세 놀이가 함께 쓰는 판 잡기)는 이 폴더 밖이라 스스로는 three를 못 찾는다: 이 놀이의 것을 쓰게 한다
+  resolve: { dedupe: ['three'] },
+  server: { port: 5220, strictPort: true, fs: { allow: ['.', '../shared'] } },
   build: {
     outDir: '../public/puzzle',
     emptyOutDir: true,

@@ -68,7 +68,7 @@ export class DragonScene extends Scene {
   /** 솟는 구멍은 처음 한 마리만 낸다 */
   private readonly first: boolean;
 
-  constructor(w: World, from: number, home: number, f: Flight, lead: number, step: number, first: boolean, kin = 0) {
+  constructor(w: World, from: number, home: number, f: Flight, lead: number, step: number, first: boolean, kin = 0, flock = false) {
     super(w, from);
     this.f = f;
     this.home = home;
@@ -82,7 +82,8 @@ export class DragonScene extends Scene {
     this.last = this.lead + (n - 1) * this.pace;
     this.over = this.last + 0.74;
     this.size = f.wide > 1 ? 1.45 : 1;
-    this.thin = among(kin, 0.5);
+    // 구미호가 부른 용의 떼: 모두 날씬하게, 그래야 사이로 판이 보인다
+    this.thin = flock ? 0.6 - 0.02 * Math.min(5, kin) : among(kin, 0.5); // 임시값
     this.body = kin < (w.zoo.low ? 4 : 6) ? w.zoo.dragon() : null;
     this.path = this.route();
     const { marks } = this.path;
@@ -105,7 +106,10 @@ export class DragonScene extends Scene {
     const { half, size } = this;
     const [hx, hz] = [spotX(xOf(this.home)), spotZ(yOf(this.home))];
     const u0 = this.along(hx, hz);
-    const v0 = (this.f.dir === 'h' ? hz : hx) - this.mid;
+    // 배와 얼굴이 사람 쪽을 보게 돈다: 판을 돌려 놓았으면 거울처럼 뒤집는다 (혼합현실)
+    const { face } = this.w.fx;
+    const m = (this.f.dir === 'h' ? Math.cos(face) : Math.sin(face) + 0.4) < 0 ? -1 : 1;
+    const v0 = ((this.f.dir === 'h' ? hz : hx) - this.mid) * m;
     const S = Math.min(-half - 0.012, u0 - 0.055);
     const k = half / 0.15;
     // [u, 높이, 옆], 등이 향하는 쪽
@@ -126,16 +130,24 @@ export class DragonScene extends Scene {
       [[0.02 * k, 0.3, 0.075], [0.05, 1, -0.25]],
       [[-0.075 * k, 0.355, 0.085], [0, 1, -0.2]],
     ];
-    // 위로 가는 줄은 판 위쪽에서 화면을 벗어나기 쉬워, 끝에서 판 안쪽으로 돌아든다
-    if (this.f.dir === 'v' && this.f.back)
-      [[0, 0.13], [-0.004, 0.162], [-0.045, 0.186], [-0.1, 0.2], [-0.155, 0.215]].forEach(([u, h], i) => {
-        list[10 + i]![0][0] = half + u!;
-        list[10 + i]![0][1] = h!;
-        list[10 + i]![0][2] *= 1.6;
+    // 위로 가는 줄은 판 위쪽에서 화면을 벗어나고 센 수를 가리기 쉬워, 끝에서 판 안쪽으로 낮게 돌아든다
+    const tight = this.f.dir === 'v' && !this.w.fx.open;
+    if (tight && this.f.back)
+      [[0.11, 0.094], [0.15, 0.09], [0.147, 0.124], [0.118, 0.16], [0.07, 0.186], [0.01, 0.202], [-0.05, 0.216]].forEach(([u, h], i) => {
+        list[8 + i]![0][0] = u!;
+        list[8 + i]![0][1] = h!;
+        if (i > 1) list[8 + i]![0][2] *= 1.6;
       });
     const knots: Knot[] = list.map(([[u, h, v], b], i) => {
-      const [x, y, z] = this.place(u, i > 2 && size > 1 ? h * 1.22 : h, v, p).toArray();
-      return { at: [x, y, z], back: this.f.dir === 'h' ? [this.s * b[0], b[1], b[2]] : [b[2], b[1], this.s * b[0]] };
+      const high = i > 2 && size > 1 ? h * 1.22 : h;
+      this.place(u, high > 0.1 ? mix(0.1, high, this.w.fx.tall) : high, v * m, p);
+      if (tight && i > 1) {
+        // 화면에서 판의 뒤 끝보다 위로 올라간 만큼 앞으로, 아래로 (보통 화면이 내려다보는 각도로 잰다)
+        const over = 0.426 * p.y - 0.904 * p.z - 0.21 + 0.068 * size; // 임시값
+        if (over > 0) p.add(v3.set(0, -over * 0.94, over * 0.66));
+      }
+      const [x, y, z] = p.toArray();
+      return { at: [x, y, z], back: this.f.dir === 'h' ? [this.s * b[0], b[1], b[2] * m] : [b[2] * m, b[1], this.s * b[0]] };
     });
     return new Path(knots);
   }
@@ -344,4 +356,5 @@ const v = new V();
 const up = new V();
 const dir = new V();
 const lean = new V();
+const v3 = new V();
 const UP = new V(0, 1, 0);

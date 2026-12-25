@@ -50,6 +50,10 @@ export class Stage {
   private readonly home: Herd;
   /** 손에 들려 있는가 (혼합현실): 손을 따라 제자리에서 벗어난 만큼. 가로 자리는 언제나 aim */
   readonly carry = { on: false, hot: false, y: 0, z: 0 };
+  private readonly desk = new THREE.Vector3();
+  private readonly up = new THREE.Quaternion();
+  private readonly q = new THREE.Quaternion();
+  private readonly e = new THREE.Euler();
   private readonly hand = { y: 0, z: 0, hot: 0 };
   private readonly camera = new THREE.PerspectiveCamera(20, 1, 8, 120);
   private readonly basket: THREE.Mesh;
@@ -71,7 +75,7 @@ export class Stage {
   /** 테두리에 얼마나 가까운가 0~1 */
   private brink = 0;
   private guideOn = 0;
-  private fallen: { s: Sleeper; x: number; y: number; r: number; age: number; landed: boolean } | null = null;
+  private fallen: { s: Sleeper; x: number; y: number; r: number; age: number; yaw: number; landed: boolean } | null = null;
   calm = false;
 
   constructor(box: HTMLElement, canvas: HTMLCanvasElement) {
@@ -106,6 +110,7 @@ export class Stage {
       this.root.rotation.set(0, 0, 0);
       this.root.scale.setScalar(1);
       this.root.visible = true;
+      this.shared.uDesk.value.identity();
     }
   }
 
@@ -226,7 +231,7 @@ export class Stage {
       for (const o of g.pieces) this.sleeper(o.id, o.kind, o.full).smile(1.6);
     } else if (e.type === 'end') {
       const p = find(e.id);
-      if (p) this.fallen = { s: this.sleeper(p.id, p.kind, p.full), x: p.x, y: H - p.y, r: p.full, age: 0, landed: false };
+      if (p) this.fallen = { s: this.sleeper(p.id, p.kind, p.full), x: p.x, y: H - p.y, r: p.full, age: 0, yaw: 0, landed: false };
       for (const o of g.pieces) this.sleeper(o.id, o.kind, o.full).wake(o.id === e.id ? 2 : 1.5 + clamp(o.y / H, 0, 1) * 0.6 + Math.random() * 0.25);
     }
   }
@@ -453,6 +458,7 @@ export class Stage {
     const f = this.fallen;
     if (!f) return;
     f.age += dt;
+    f.s.pose.yaw = f.yaw;
     const p = f.s.update(dt, { place: 'up', spin: 0, vx: 0, vy: 0, restless: 0, lean: 0, over: 0 });
     const [ex, ey, ez] = [PILLOW.x, PILLOW.top + f.r * 0.9, PILLOW.z];
     // 앞으로 넘어와(0~0.55초) 깃털처럼 천천히 내려온다(~1.75초)
@@ -466,14 +472,28 @@ export class Stage {
     p.r = f.r * PLUMP;
     p.solid = false;
     p.warm = 0;
+    f.yaw = p.yaw;
+    if (this.room) this.toDesk(p, ease(b));
     if (b >= 1 && !f.landed) {
       f.landed = true;
       f.s.squash(0, 1, 0.1);
-      this.fx.fluff(ex, PILLOW.top, ez, f.r * 0.8, 10, 0xffffff, 0.6);
-      this.fx.feathers(ex, PILLOW.top + 0.5, ez, f.r, 3);
+      const at = this.desk.set(ex, PILLOW.top + 0.2, ez).applyMatrix4(this.shared.uDesk.value);
+      this.fx.fluff(at.x, at.y - 0.2, at.z, f.r * 0.8, 10, 0xffffff, 0.6);
+      this.fx.feathers(at.x, at.y + 0.3, at.z, f.r, 3);
       this.landed?.();
     }
     this.herd.put(p);
+  }
+  /** 누운 바구니에서 책상의 방석으로 내려오는 만큼(k) 책상에 바로 선다 */
+  private toDesk(p: Pose, k: number): void {
+    const m = this.shared.uDesk.value;
+    const at = this.desk.set(p.x, p.y, p.z).applyMatrix4(m);
+    p.x += (at.x - p.x) * k;
+    p.y += (at.y - p.y) * k;
+    p.z += (at.z - p.z) * k;
+    this.up.identity().slerp(this.q.setFromRotationMatrix(m), k).multiply(this.q.setFromEuler(this.e.set(0, p.yaw, p.turn, 'ZYX')));
+    this.e.setFromQuaternion(this.up, 'ZYX');
+    [p.pitch, p.yaw, p.turn] = [this.e.x, this.e.y, this.e.z];
   }
   /** 방석에 내려앉는 소리는 밖에서 */
   landed?: () => void;

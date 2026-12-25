@@ -11,6 +11,11 @@ export const blend = (a: V3, b: V3, k: number): V3 => [a[0] + (b[0] - a[0]) * k,
 export const dim = (a: V3, k: number): V3 => [a[0] * k, a[1] * k, a[2] * k];
 
 export class Clay {
+  /** 공을 얼마나 잘게 나누나 (눈앞에서 볼 것은 2) */
+  private readonly fine: number;
+  constructor(fine = 1) {
+    this.fine = fine;
+  }
   readonly pos: number[] = [];
   readonly nor: number[] = [];
   readonly col: number[] = [];
@@ -71,7 +76,7 @@ export class Clay {
   build(spine = false): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(this.pos), 3));
-    g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(this.nor.map((v) => Math.round(v * 127))), 3, true));
+    g.setAttribute('normal', this.fine > 1 ? new THREE.BufferAttribute(new Int16Array(this.nor.map((v) => Math.round(v * 32767))), 3, true) : new THREE.BufferAttribute(new Int8Array(this.nor.map((v) => Math.round(v * 127))), 3, true));
     g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(this.col.map((v) => Math.round(Math.sqrt(Math.min(1, Math.max(0, v))) * 255))), 3, true));
     g.setAttribute('aLook', new THREE.BufferAttribute(new Uint8Array(this.look.map((v) => Math.round(Math.min(1, v) * 255))), 3, true));
     if (this.over.some((v, i) => i % 4 === 3 && v > -1)) {
@@ -90,6 +95,7 @@ export class Clay {
   /** 찌그러진 공. 위아래로 seg칸 */
   ball(center: V3, r: V3, c: V3 | ((n: V3) => V3), rough: number, seg = 10, metal = 0, glow = 0, turn: V3 = [0, 0, 0], shape?: (n: V3) => number, over?: { c: V3; f: (n: V3) => number }): void {
     const t0 = this.triangles;
+    seg = Math.round(seg * (seg > 9 ? 1 + (this.fine - 1) * 0.75 : this.fine));
     const w = Math.round(seg * 1.5);
     const e = new THREE.Euler(turn[0], turn[1], turn[2]);
     const v = new THREE.Vector3();

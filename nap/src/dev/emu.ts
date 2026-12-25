@@ -99,6 +99,11 @@ export class Emu {
     c.quaternion.set(q.x, q.y, q.z, q.w);
   }
 
+  /** 스틱: x 오른쪽, y 아래가 + */
+  stick(side: Side, x: number, y: number): void {
+    this.device.controllers[side]!.updateAxes('thumbstick', x, y);
+  }
+
   press(side: Side, id: 'trigger' | 'squeeze', on: boolean): void {
     this.device.controllers[side]!.updateButtonValue(id, on ? 1 : 0);
   }

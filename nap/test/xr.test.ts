@@ -1,11 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Euler, Vector3 } from 'three';
+import './three-here.mjs';
+import { Vector3 } from 'three';
 import { ANIMALS, BASKET } from '../src/numbers.js';
 import { buildToy } from '../src/view/animals.ts';
 import { CARRY, CELL } from '../src/xr/feel.ts';
-import { Place } from '../src/xr/place.ts';
 import { above, beam, Carry, HOME, onBasket, toCell, touches } from '../src/xr/reach.ts';
+
+// ../shared는 three-here가 길을 알려 준 다음에 불러야 three를 찾는다
+const { DEG, Table } = await import('../../shared/table/index.ts');
+const { Rim, RimSpot } = await import('../../shared/table/rim.ts');
+const { gripShape } = await import('../src/xr/grip-shape.ts');
 
 const FPS = 72;
 
@@ -46,19 +51,50 @@ test('동물을 바로 집으면 튀지 않고, 떨어진 데를 집으면 손�
 });
 
 test('어떤 크기와 기울기에서도 방 ↔ 칸이 맞고, 손끝이 동물에 닿는다', () => {
-  const p = new Place();
-  for (const size of [0.5, 1, 2.5]) for (const tilt of [0, 45]) for (const yaw of [-140, 0, 60]) {
-    p.at.set(0.2, 0.7, -0.5);
-    p.size = size;
-    p.turn.setFromEuler(new Euler((tilt * Math.PI) / 180, (yaw * Math.PI) / 180, 0, 'YXZ'));
-    p.changed();
+  const p = new Table(gripShape(), 1, [-45, 0]);
+  for (const size of [0.5, 1, 2.5]) for (const tilt of [0, -20, -45]) for (const yaw of [-140, 0, 60]) {
+    p.bar.set(0.2, 0.7, -0.5);
+    p.setSize(size);
+    p.setTilt(tilt * DEG);
+    p.setSpin(yaw * DEG);
+    p.update();
     const local = new Vector3((7 - BASKET.w / 2) * CELL, (HOME.y + 1.9) * CELL, HOME.z * CELL);
     const room = p.toRoom(local.clone());
-    const c = toCell(p.toLocal(room.clone()));
+    const c = toCell(p.toField(room.clone()));
     assert.ok(Math.abs(c.x - 7) < 1e-6 && Math.abs(c.y - HOME.y) < 1e-6 && Math.abs(c.z - HOME.z) < 1e-6);
     // 손끝이 2.5cm 빗나가도 병아리를 집는다
     room.y += 0.025;
-    assert.ok(touches(toCell(p.toLocal(room)), 7, ANIMALS[0]!.r, size) || above(c, size), `${size} ${tilt} ${yaw}`);
+    assert.ok(touches(toCell(p.toField(room)), 7, ANIMALS[0]!.r, size) || above(c, size), `${size} ${tilt} ${yaw}`);
+  }
+});
+
+test('두 손으로 잡는 테두리는 눈에 보이는 밧줄: 양옆에서 잡히고, 바구니 안이나 동물 자리에서는 안 잡힌다', () => {
+  const p = new Table(gripShape(), 1, [-45, 0]);
+  p.update();
+  const rim = new Rim();
+  rim.lay(p);
+  const spot = new RimSpot();
+  const far = (x: number, y: number, z: number): number => rim.near(...p.toRoom(new Vector3(x, y, z)).toArray(), spot);
+  for (const k of [-1, 1]) for (const y of [0.15, 0.25, 0.38]) assert.ok(far(k * 0.16, y, 0.057) < 0.006, `${k} ${y}`);
+  assert.ok(far(0, 0.057 + 13 * CELL, -0.09) < 0.03, '뒤쪽 위');
+  assert.ok(far(0, 0.25, 0) > 0.1, '바구니 안');
+  assert.ok(far(0, (HOME.y + 1.9) * CELL, HOME.z * CELL) > 0.05, '기다리는 동물');
+});
+
+test('뒤로 누우면 바닥의 뒤 끝이 책상에 그대로 있고, 어디도 책상 밑으로 내려가지 않는다', () => {
+  const shape = gripShape();
+  const p = new Table(shape, 1, [-45, 0]);
+  p.bar.set(0.1, 0.7, -0.4);
+  p.update();
+  const heel = (): Vector3 => p.toRoom(new Vector3(0, 0, -0.1026));
+  const was = heel();
+  for (const tilt of [-5, -15, -30, -45]) {
+    p.setTilt(tilt * DEG);
+    p.update();
+    assert.ok(heel().distanceTo(was) < 0.004, `${tilt}: ${heel().distanceTo(was)}`);
+    let low = Infinity;
+    for (let i = 0; i < shape.body.length; i += 3) low = Math.min(low, p.toRoom(new Vector3(...shape.body.slice(i, i + 3))).y);
+    assert.ok(Math.abs(low - 0.7) < 0.002, `${tilt}: 가장 낮은 데 ${low}`);
   }
 });
 

@@ -36,9 +36,9 @@ export function layout(w: number, h: number, safe: { top: number; bottom: number
   const info = 58;
   const bottom = 10 + safe.bottom;
   const f = Math.min((w - 4) / sw, (h - top - info - bottom) / sh, MOST / sw);
-  // 남는 자리는 위로: 겨루기가 생기면 상대와 체력이 들어갈 곳이고, 엄지는 아래가 편하다
+  // 센 수와 판을 남는 자리의 가운데에. 겨루기가 생기면 판을 내리고 위에 상대를 둔다
   const spare = h - top - info - bottom - sh * f;
-  const y = top + info + spare * (w > 700 ? 0.5 : 0.8);
+  const y = top + info + spare * 0.5;
   const cx = w / 2;
   const [x, width] = [cx + s.left * f, sw * f];
   const pad = Math.max(0, 14 - x);

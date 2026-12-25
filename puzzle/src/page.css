@@ -35,11 +35,12 @@ body {
 button { font: inherit; color: inherit; }
 p, h1 { margin: 0; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-#view { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; }
+#view { position: fixed; z-index: 0; inset: 0; width: 100%; height: 100%; touch-action: none; }
 
 /* 맨 위 줄: 왼쪽은 로고, 오른쪽은 나가기. 놀게더의 다른 화면과 같은 자리와 크기 */
 .top {
   position: fixed;
+  z-index: 1;
   top: calc(6px + env(safe-area-inset-top));
   left: 50%;
   width: 100%;
@@ -58,8 +59,12 @@ p, h1 { margin: 0; }
 .exit, #sound { min-height: 44px; padding: 0 10px; display: inline-flex; align-items: center; border: 0; border-radius: 12px; background: none; color: var(--sub); font-size: 14px; font-weight: 700; text-decoration: none; cursor: pointer; pointer-events: auto; }
 .exit { margin-right: -4px; }
 
+/* 혼합현실로 하기: 되는 안경에서만 보인다 */
+.mr { position: fixed; z-index: 1; left: 50%; top: calc(env(safe-area-inset-top) + 10px); transform: translateX(-50%); text-align: center; pointer-events: none; }
+#why { color: var(--sub); font-size: 14px; }
+
 /* 자리는 main.ts가 판에 맞춰 정한다 (--x, --y, --w) */
-#info { position: fixed; left: var(--x); top: var(--y); width: var(--w); height: 52px; display: grid; grid-template-columns: 1fr auto; align-items: center; pointer-events: none; visibility: hidden; }
+#info { position: fixed; z-index: 1; left: var(--x); top: var(--y); width: var(--w); height: 52px; display: grid; grid-template-columns: 1fr auto; align-items: center; pointer-events: none; visibility: hidden; }
 .ready #info { visibility: visible; }
 #info h1 { grid-column: 1; font-weight: 500; font-size: 14px; line-height: 1.35; color: var(--sub); }
 #info p { grid-column: 1; font-weight: 700; font-size: 17px; line-height: 1.35; }

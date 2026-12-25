@@ -92,6 +92,7 @@ export class XrInput {
     slot.joints.valid = false;
     const pad = source.gamepad as (Gamepad & { hapticActuators?: readonly GamepadHapticActuator[] }) | undefined;
     p.actuator = p.kind === 'controller' ? (pad?.hapticActuators?.[0] ?? null) : null;
+    p.pad = p.kind === 'controller' ? (pad ?? null) : null;
     slot.filter.rules = p.kind === 'controller' ? SMOOTH.controller : SMOOTH.hand;
     slot.filter.reset();
     return slot;
@@ -103,7 +104,7 @@ export class XrInput {
     slot.done = false;
     const p = slot.pincher;
     p.connected = p.pinching = p.sample.tracked = false;
-    p.actuator = null;
+    p.actuator = p.pad = null;
     p.joints = null;
     this.sink.drop(p);
   }

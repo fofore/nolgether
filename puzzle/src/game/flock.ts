@@ -15,6 +15,8 @@ import type { Zoo } from './zoo.ts';
 const V = THREE.Vector3;
 /** 몸이 뒤로 기대어 서므로, 보이는 몸이 칸의 가운데에 오게 앞으로 당겨 세운다 */
 const FRONT = 0.0085; // 임시값
+/** 보통 화면에서 뒤로 기댄 각도 */
+const LEAN = -0.95;
 
 /** 동물 하나의 겉모습. 자리(x, y)는 칸 단위 */
 interface Look {
@@ -86,6 +88,8 @@ export class Flock {
   private ripples: { x: number; z: number; speed: number; reach: number; high: number; born: number }[] = [];
   held: { id: number; dx: number; dy: number } | null = null;
   chosen = 0;
+  /** 혼합현실: 두 손이 고르고 있는 동물 */
+  readonly points = [0, 0];
   hint: { cells: number[]; at: number } | null = null;
   calm = false;
   /** 센 동물의 빛이 날아가는 곳 (판 기준) */
@@ -96,7 +100,7 @@ export class Flock {
     this.fx = fx;
     this.ground = ground;
     this.zoo = zoo;
-    this.animals = new AnimalsView(fx.shared, { most: 84, lean: -0.95, size: 1 });
+    this.animals = new AnimalsView(fx.shared, { most: 84, lean: LEAN, size: 1 });
   }
 
   reset(): void {
@@ -129,12 +133,13 @@ export class Flock {
     return [...this.looks.values()].map(({ id, k, x, y }) => ({ id, k, x, y }));
   }
   /** 이 자리에 보이는 동물 (칸 단위, 칸의 가운데가 정수) */
-  pieceAt(x: number, y: number): number {
+  /** stay = 바로 앞에 고르고 있던 동물: 조금 벗어나도 붙잡아 둔다 */
+  pieceAt(x: number, y: number, stay = 0): number {
     let best = 0;
     let near = 0.62;
     for (const l of this.looks.values()) {
       if (l.y < -0.6) continue;
-      const d = Math.max(Math.abs(l.x - x), Math.abs(l.y - y));
+      const d = Math.max(Math.abs(l.x - x), Math.abs(l.y - y)) - (l.id === stay ? 0.14 : 0);
       if (d < near) [near, best] = [d, l.id];
     }
     return best;
@@ -221,6 +226,8 @@ export class Flock {
     });
     for (const [id, l] of this.looks) if (l.seen !== this.frame) this.looks.delete(id);
     this.fly(dt);
+    this.animals.herd.lean = LEAN * this.fx.lay;
+    this.animals.herd.face = this.fx.face;
     this.animals.draw(this.list);
   }
 
@@ -369,6 +376,12 @@ export class Flock {
       up += 0.006;
       joy = Math.max(joy, 0.7);
     }
+    if (this.points.includes(l.id)) {
+      ground.edge(cell, TINT.mint, 0.6);
+      up += 0.004;
+      size *= 1.04;
+      joy = Math.max(joy, 0.45);
+    }
     if (this.hint?.cells.includes(cell)) {
       const u = (now - this.hint.at) / TICKS;
       const k = Math.max(0, Math.sin(clamp(u / 0.9) * Math.PI * 3)) * (1 - u * 0.4);
@@ -382,8 +395,8 @@ export class Flock {
       joy = Math.max(joy, k);
     }
     c.joy += (joy - c.joy) * (1 - Math.exp(-dt * (joy > c.joy ? 22 : 6)));
-    c.x = spotX(x);
-    c.z = spotZ(y) + FRONT;
+    c.x = spotX(x) + FRONT * Math.sin(fx.face);
+    c.z = spotZ(y) + FRONT * Math.cos(fx.face);
     c.y = BOARD.top + up + (p.off === 0 && p.st === 'rest' ? ground.lift(cell) : 0);
     c.squash = sq;
     c.size = size;
@@ -482,7 +495,7 @@ export class Flock {
       // 다 함께 스러진다
       fade = 1 - (a - o.freed) / 0.35;
       if (fade <= 0) return false;
-      at.y += dt * 0.22 * fade;
+      at.y += dt * 0.22 * fade * fx.tall;
     } else {
       const jump = Math.sin(Math.min(1, q / 0.24) * Math.PI * 0.62) * 0.032;
       const k = clamp((q - 0.2) / (0.42 + 0.02 * o.i));

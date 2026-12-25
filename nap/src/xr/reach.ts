@@ -17,7 +17,7 @@ export const FOOT = OUTER.bottom;
 /** 기다리는 동물의 자리 */
 export const HOME = { y: H + RULES.dropFrom, z: 0.5 };
 
-/** 바구니의 자리(place.ts, 미터) → 바구니 칸 */
+/** 바구니의 자리(100%일 때의 미터) → 바구니 칸 */
 export const toCell = (v: Spot, out: Spot = { x: 0, y: 0, z: 0 }): Spot => {
   out.x = v.x / CELL + W / 2;
   out.y = v.y / CELL + FOOT;
