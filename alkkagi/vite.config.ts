@@ -19,7 +19,7 @@ export default defineConfig(({ mode }) => {
       host: quest,
       // 퀘스트에서는 코드가 바뀌어도 저절로 새로 열리지 않는다 (놀다가 끊기지 않게)
       hmr: quest ? false : undefined,
-      proxy: Object.fromEntries(['/socket.io', '/api', '/qr'].map((p) => [p, { target: site, ws: true }])),
+      proxy: Object.fromEntries(['/socket.io', '/api', '/qr', '/covers'].map((p) => [p, { target: site, ws: true }])),
     },
     build: { outDir: '../public/alkkagi', emptyOutDir: true, chunkSizeWarningLimit: 900 },
   };

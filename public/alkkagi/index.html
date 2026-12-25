@@ -3,15 +3,14 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-    <meta name="theme-color" content="#FF6B3D" />
+    <meta name="theme-color" content="#0D1011" />
     <title>알까기 - 놀게더</title>
     <!--META-->
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23FF6B3D'/%3E%3Ccircle cx='24' cy='38' r='15' fill='%2320212a'/%3E%3Ccircle cx='43' cy='24' r='12' fill='%23fff'/%3E%3C/svg%3E" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Jua&display=swap" rel="stylesheet" />
-    <script type="module" crossorigin src="/alkkagi/assets/index-CEnXHYNF.js"></script>
-    <link rel="stylesheet" crossorigin href="/alkkagi/assets/index-CpPHgp7O.css">
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%237FDDB6'/%3E%3Ccircle cx='24' cy='38' r='15' fill='%2320212a'/%3E%3Ccircle cx='43' cy='24' r='12' fill='%23fff'/%3E%3C/svg%3E" />
+    <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+    <link id="font" rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'" />
+    <script type="module" crossorigin src="/alkkagi/assets/index-DMcdz9zr.js"></script>
+    <link rel="stylesheet" crossorigin href="/alkkagi/assets/index-94c2BcB2.css">
   </head>
   <body>
     <canvas id="view" hidden></canvas>
@@ -43,8 +42,9 @@
     </div>
 
     <main id="start">
-      <div class="brand">
-        <div class="art" aria-hidden="true"><s></s><s></s><s></s><s></s></div>
+      <div class="brand cover">
+        <!-- 표지 그림은 놀게더의 public/covers에 있다. 못 받으면 글만 남는다 -->
+        <img  src="/covers/alkkagi.webp" alt="" onerror="this.parentNode.classList.remove('cover');this.remove()" />
         <h1>알까기</h1>
         <p>돌을 튕겨 상대 돌을 모두 떨어뜨려요</p>
       </div>

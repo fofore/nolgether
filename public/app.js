@@ -568,7 +568,6 @@
     const outside = isOutside();
     if (outside && html === drawn) return;
     drawn = outside ? html : '';
-    setLook(outside);
     root.innerHTML = html;
 
     for (const input of root.querySelectorAll('input[id]')) {
@@ -684,16 +683,10 @@
       </div>`;
   }
 
-  // 방 밖의 화면(홈페이지·방 만들기·초대 링크)만 어두운 새 모습이다. 대기실과 게임은 원래 모습 그대로.
-  // index.html 의 <head> 에도 같은 판단이 있다: 첫 화면이 밝게 번쩍이지 않게.
+  // 방 밖의 화면: 홈페이지·방 만들기·초대 링크
   function isOutside() {
     if (route.view === 'screen' || (state && state.me)) return false;
     return !(connecting && store.get(KEY.room));
-  }
-
-  function setLook(dark) {
-    document.documentElement.classList.toggle('hm-dark', dark);
-    document.querySelector('meta[name="theme-color"]').content = dark ? '#0D1011' : '#FF6B3D';
   }
 
   function page() {
@@ -756,6 +749,9 @@
     ? `<a class="${cls}" href="${g.href}">${inner}</a>`
     : `<button type="button" class="${cls}" data-act="home-mode" data-mode="create" data-game="${esc(g.key)}">${inner}</button>`);
   const cover = (key, sizes, attrs = '') => `<img src="/covers/${esc(key)}-s.webp" srcset="/covers/${esc(key)}-s.webp 600w, /covers/${esc(key)}.webp 1200w" sizes="${sizes}" width="1200" height="675" alt="" decoding="async" ${attrs}>`;
+
+  // 대기실에서 쓰는 작은 그림. 방 상태가 올 때마다 다시 그려도 깜빡이지 않게 바로 푼다(sync).
+  const smallCover = (key, cls = '') => `<img class="${cls}" src="/covers/${esc(key)}-s.webp" width="600" height="338" alt="" decoding="sync" onerror="this.remove()">`;
 
   function homePage() {
     if (ui.homeMode === 'create') return createPage();
@@ -1049,6 +1045,7 @@
       <main class="page">
         ${topbar}
         <section class="card picked">
+          ${smallCover(selected.key, 'picked-pic')}
           <div class="label">방장이 고른 게임</div>
           ${gameAbout}
           ${penaltyNote}
@@ -1116,6 +1113,7 @@
           <div class="label">게임 고르기</div>
           <div class="games">${state.catalog.games.map(g => `
             <button class="game-tile ${g.key === state.gameKey ? 'on' : ''}" data-act="select-game" data-game="${g.key}" aria-pressed="${g.key === state.gameKey}">
+              ${smallCover(g.key)}
               <span class="name">${esc(g.title)}</span>
               <span class="meta">${esc(g.recommended)}</span>
             </button>`).join('')}</div>
@@ -1242,16 +1240,19 @@
           <div class="screen-lobby">
             <img class="qr" src="/qr/${esc(state.code)}.svg" alt="입장 QR 코드">
             <div>
-              <div class="logo" style="font-size:40px">놀게더</div>
+              ${wordmark('div')}
               <p class="join-hint">폰 카메라로 QR을 찍거나, 아래 코드로 들어오세요</p>
               <div class="room-code">${esc(state.code)}</div>
               <p class="link-text" style="font-size:18px">${esc(state.joinUrl)}</p>
             </div>
           </div>
         </section>
-        <section class="card">
-          <div class="label" style="font-size:20px">참가자 ${state.players.length}명 · 다음 게임: ${esc(selected.title)}</div>
-          ${state.players.length ? playersBlock(false) : '<p class="hint" style="font-size:20px">아직 아무도 없어요.</p>'}
+        <section class="card screen-next">
+          <div>
+            <div class="label" style="font-size:20px">참가자 ${state.players.length}명 · 다음 게임: ${esc(selected.title)}</div>
+            ${state.players.length ? playersBlock(false) : '<p class="hint" style="font-size:20px">아직 아무도 없어요.</p>'}
+          </div>
+          ${smallCover(selected.key)}
         </section>
       </main>`;
   }
@@ -1285,7 +1286,7 @@
   function finalBlock(g, againLabel, extra = '') {
     const titles = g.titles || [];
     return `
-      <div class="banner">최종 결과</div>
+      <div class="banner end">최종 결과</div>
       ${extra}
       ${g.ranking ? `<section class="card">${rankingBlock(g.ranking)}</section>` : ''}
       ${titles.length ? `<section class="card"><div class="label">오늘의 칭호</div><div class="titles">${g.titles.map(t => `

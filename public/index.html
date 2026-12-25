@@ -3,17 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#FF6B3D">
-  <script>
-    // 방 밖의 화면은 어두운 모습이다. 그리기 전에 바탕색부터 맞춘다 (app.js 의 isOutside 와 같은 판단).
-    (function () {
-      var p = new URLSearchParams(location.search).get('p'), room = null;
-      try { room = localStorage.getItem('nolgether.room' + (p ? '.' + p : '')); } catch (e) {}
-      if (room || location.pathname.indexOf('/screen/') === 0) return;
-      document.documentElement.classList.add('hm-dark');
-      document.querySelector('meta[name="theme-color"]').content = '#0D1011';
-    })();
-  </script>
+  <meta name="theme-color" content="#0D1011">
+  <meta name="color-scheme" content="dark">
   <title>놀게더</title>
   <!--META-->
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">

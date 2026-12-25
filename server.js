@@ -34,9 +34,10 @@ const HOST_GRACE_MS = 15000;
 // 연결이 끊겨도 이 시간 동안은 게임에 남아 있는 것으로 본다 (카톡에 잠깐 갔다 오기, 새로 고침).
 const PRESENCE_GRACE_MS = Number(process.env.PRESENCE_GRACE_MS) || 20000;
 const ROOM_TTL_MS = 3 * 60 * 60 * 1000;
+// 참가자 색: 어두운 바탕에서 서로 잘 구분되는 차분한 색. 앞에서부터 차례로 쓴다.
 const COLORS = [
-  '#FF6B3D', '#2F80ED', '#27AE60', '#F2B705', '#9B51E0', '#EB5757',
-  '#00A79D', '#F2994A', '#3FA9F5', '#C05BD6', '#6BBF59', '#E86A92',
+  '#F0875F', '#6AAAF2', '#5FB04E', '#F3D46E', '#B07BE8', '#DC5A94',
+  '#2B98A6', '#AD7F5A', '#6A6FDD', '#F2BFDA', '#B3C24A', '#CBD3DC',
 ];
 const BANNED_WORDS = ['시발', '씨발', 'ㅅㅂ', '병신', 'ㅂㅅ', '좆', '개새', 'fuck', 'shit'];
 

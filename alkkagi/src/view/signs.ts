@@ -5,14 +5,18 @@ import type { Plate } from '../input/pick.ts';
 import { BOARD, bounds, type BoardMap } from '../sim/index.js';
 import { canvas } from './textures.ts';
 
-export const FONT = "'Jua', 'Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif";
-/** 친구 이름에는 Jua에 없는 글자도 온다. 한 이름 안에서 글꼴이 섞이지 않게 기기의 글꼴로 */
+/** 친구 이름에는 Pretendard에 없는 글자도 온다. 한 이름 안에서 글꼴이 섞이지 않게 기기의 글꼴로 */
 const PLAIN = "'Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif";
-const INK = '#2B2118';
-const MUTED = '#8A7B6E';
-const ORANGE = '#FF6B3D';
-const SOFT = '#FFE6DC';
-const PAPER = '#FFF7EE';
+const FONT = `'Pretendard Variable', Pretendard, ${PLAIN}`;
+// 색은 놀게더 홈과 같게 (src/page.css). 밝은 방에서도 글이 읽히게 판은 비치지 않는다
+const PANEL = '#161A1C';
+/** 어두운 방에서도 판의 끝이 보이게 */
+const EDGE = '#465054';
+const FIELD = '#2B3336';
+const INK = '#F2F5F4';
+const SUB = '#B4BDBB';
+const MINT = '#7FDDB6';
+const MINT_INK = '#0B1F18';
 /** 1미터를 몇 픽셀로 그리는지 */
 const PX = 2400;
 
@@ -20,7 +24,7 @@ const PX = 2400;
 export interface Card {
   title: string;
   line: string;
-  /** 기쁜 소식 (주황 글씨) */
+  /** 기쁜 소식 (민트 글씨) */
   glad: boolean;
   /** 첫째 단추. id가 ''이면 눌리지 않고, null이면 없다 */
   yes: { id: string; label: string } | null;
@@ -59,9 +63,15 @@ function round(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: 
   g.fill();
 }
 
+/** 표지판의 바탕 */
+function board(g: CanvasRenderingContext2D, w: number, h: number, r: number, fill = PANEL): void {
+  round(g, 2, 2, w - 4, h - 4, r, EDGE);
+  round(g, 6, 6, w - 12, h - 12, r - 4, fill);
+}
+
 /** 칸에 넘치면 글자를 줄여 언제나 한 줄 */
 function word(g: CanvasRenderingContext2D, s: string, x: number, y: number, size: number, color: string, most: number, align: CanvasTextAlign = 'center', plain = false): void {
-  const font = (px: number): string => (plain ? `700 ${px * 0.86}px ${PLAIN}` : `${px}px ${FONT}`);
+  const font = (px: number): string => (plain ? `700 ${px * 0.86}px ${PLAIN}` : `700 ${px * 0.94}px ${FONT}`);
   g.font = font(size);
   const w = g.measureText(s).width;
   if (w > most) g.font = font((size * most) / w);
@@ -76,18 +86,19 @@ function stone(g: CanvasRenderingContext2D, x: number, y: number, r: number, whi
   g.arc(x, y, r, 0, Math.PI * 2);
   if (!on) {
     g.lineWidth = r * 0.16;
-    g.strokeStyle = '#E2D2C0';
+    g.strokeStyle = '#59646A';
     g.stroke();
     return;
   }
   const l = g.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.1, x, y, r);
-  l.addColorStop(0, white ? '#FFFFFF' : '#6b6e76');
-  l.addColorStop(1, white ? '#E3DACB' : '#15161a');
+  l.addColorStop(0, white ? '#FFFFFF' : '#6B7074');
+  l.addColorStop(1, white ? '#E4E6E3' : '#08090A');
   g.fillStyle = l;
   g.fill();
-  if (white) {
-    g.lineWidth = r * 0.07;
-    g.strokeStyle = '#C9BBA6';
+  if (!white) {
+    // 어두운 판 위의 검은 돌은 테두리로 보인다
+    g.lineWidth = r * 0.12;
+    g.strokeStyle = '#9AA5A2';
     g.stroke();
   }
 }
@@ -185,14 +196,21 @@ export class Signs {
     this.group.add(...this.all.map((p) => p.mesh));
     // 글꼴은 글자 묶음마다 따로 받아진다: 새 묶음이 올 때마다 다시 그려야 몇 글자만 다른 글꼴로 남지 않는다
     document.fonts?.addEventListener('loadingdone', this.redo);
+    // 글꼴의 목록(index.html의 #font)이 표지판보다 늦게 올 수도 있다
+    this.study();
+    document.getElementById('font')?.addEventListener('load', this.study);
+  }
+
+  private readonly study = (): void => {
+    this.redo();
     this.learn('나 컴퓨터 내 차례 생각 중 자리 옮기기 처음부터 다시 하기 난이도 쉬움 보통 어려움 끝내기 한 번 더 눌러요 이겼어요! 졌어요 무승부! 0123456789');
     this.learn('친구를 기다리는 중 방 코드 친구 차례 연결 중 친구가 잠시 나갔어요 아직 안 와요 더 기다리기 처음으로 한 판 더 하재요 사라졌어요 다른 곳에서 이어서');
-  }
+  };
 
   private readonly redo = (): void => this.all.forEach((p) => p.forget());
   /** 이 글자들의 글꼴을 미리 받는다 */
   private learn(text: string): void {
-    document.fonts?.load(`40px 'Jua'`, text).then(this.redo, () => {});
+    document.fonts?.load(`700 40px 'Pretendard Variable'`, text).then(this.redo, () => {});
   }
 
   /** 지금 누를 수 있는 단추들 */
@@ -227,9 +245,9 @@ export class Signs {
     this.code.mesh.visible = !card && s.code !== '';
 
     this.status.draw(`${s.turn}|${s.mine}|${s.left}|${s.names}|${s.white}`, (g, w, h) => {
-      round(g, 6, 6, w - 12, h - 12, 54, PAPER);
-      round(g, w / 2 - 172, 26, 344, 96, 48, s.mine ? ORANGE : '#EFE2D2');
-      word(g, s.turn, w / 2, 74, 58, s.mine ? '#fff' : INK, 310);
+      board(g, w, h, 54);
+      round(g, w / 2 - 172, 26, 344, 96, 48, s.mine ? MINT : FIELD);
+      word(g, s.turn, w / 2, 74, 58, s.mine ? MINT_INK : INK, 310);
       s.names.forEach((name, who) => {
         const dir = who === 0 ? 1 : -1;
         const x = who === 0 ? 44 : w - 44;
@@ -240,52 +258,52 @@ export class Signs {
     this.tip.mesh.visible = s.tip !== '' && !card;
     if (s.tip) {
       this.tip.draw(s.tip, (g, w, h) => {
-        round(g, 4, 4, w - 8, h - 8, h / 2, 'rgba(43, 33, 24, 0.82)');
-        word(g, s.tip, w / 2, h / 2, 50, '#FFF7EE', w - 70);
+        board(g, w, h, h / 2 - 2);
+        word(g, s.tip, w / 2, h / 2, 50, INK, w - 70);
       });
     }
     const names: Record<string, string> = { again: s.again, level: s.level, quit: s.quit };
     this.menu.draw(`${s.again}|${s.level}|${s.quit}|${hot}`, (g, w, h, at) => {
-      round(g, 2, 2, w - 4, h - 4, 40, 'rgba(255, 247, 238, 0.94)');
+      board(g, w, h, 40);
       for (const id of ['again', 'level', 'quit']) {
         const [x, y, bw, bh] = at(id);
         const on = hot === id;
-        round(g, x, y, bw, bh, 30, on ? ORANGE : id === 'quit' ? '#F3E8DA' : SOFT);
-        word(g, names[id]!, x + bw / 2, y + bh / 2, 46, on ? '#fff' : id === 'quit' ? MUTED : ORANGE, bw - 36);
+        round(g, x, y, bw, bh, 26, on ? MINT : FIELD);
+        word(g, names[id]!, x + bw / 2, y + bh / 2, 46, on ? MINT_INK : id === 'quit' ? SUB : INK, bw - 36);
       }
     });
     this.leave.draw(`${s.quit}|${hot}`, (g, w, h, at) => {
-      round(g, 2, 2, w - 4, h - 4, 40, 'rgba(255, 247, 238, 0.94)');
+      board(g, w, h, 40);
       const [x, y, bw, bh] = at('quit');
       const on = hot === 'quit';
-      round(g, x, y, bw, bh, 30, on ? ORANGE : '#F3E8DA');
-      word(g, s.quit, x + bw / 2, y + bh / 2, 46, on ? '#fff' : MUTED, bw - 36);
+      round(g, x, y, bw, bh, 26, on ? MINT : FIELD);
+      word(g, s.quit, x + bw / 2, y + bh / 2, 46, on ? MINT_INK : SUB, bw - 36);
     });
     if (s.code) {
       this.code.draw(s.code, (g, w, h) => {
-        round(g, 4, 4, w - 8, h - 8, 44, PAPER);
-        word(g, '방 코드', w / 2, 58, 46, MUTED, w - 60);
-        word(g, s.code, w / 2, 170, 148, ORANGE, w - 60);
+        board(g, w, h, 44);
+        word(g, '방 코드', w / 2, 58, 46, SUB, w - 60);
+        word(g, s.code, w / 2, 170, 148, MINT, w - 60);
       });
     }
     this.grip.draw(`${hot === 'grip'}`, (g, w, h) => {
       const on = hot === 'grip';
-      round(g, 4, 4, w - 8, h - 8, h / 2, on ? ORANGE : 'rgba(255, 247, 238, 0.92)');
-      word(g, '↔ 자리 옮기기', w / 2, h / 2, 44, on ? '#fff' : MUTED, w - 60);
+      board(g, w, h, h / 2 - 2, on ? MINT : PANEL);
+      word(g, '↔ 자리 옮기기', w / 2, h / 2, 44, on ? MINT_INK : SUB, w - 60);
     });
     if (!card) return;
     const { yes } = card;
     this.card.draw(`${card.title}|${card.line}|${card.no}|${yes?.id}|${yes?.label}|${hot}`, (g, w, h, at) => {
-      round(g, 6, 6, w - 12, h - 12, 60, PAPER);
-      word(g, card.title, w / 2, card.line ? 112 : 140, 118, card.glad ? ORANGE : INK, w - 80);
-      word(g, card.line, w / 2, 220, 46, MUTED, w - 80, 'center', s.duo);
+      board(g, w, h, 60);
+      word(g, card.title, w / 2, card.line ? 112 : 140, 118, card.glad ? MINT : INK, w - 80);
+      word(g, card.line, w / 2, 220, 46, SUB, w - 80, 'center', s.duo);
       const button = (key: string, label: string, fill: string, color: string): void => {
         const [x, y, bw, bh] = at(key);
         round(g, x, y, bw, bh, 36, fill);
         word(g, label, x + bw / 2, y + bh / 2, 58, color, bw - 40);
       };
-      button(yes ? 'quit' : 'only', card.no, hot === 'quit' ? '#E6D5C1' : '#F3E8DA', MUTED);
-      if (yes) button('again', yes.label, !yes.id ? '#F6EDE2' : hot === yes.id ? '#FF8A5F' : ORANGE, yes.id ? '#fff' : MUTED);
+      button(yes ? 'quit' : 'only', card.no, hot === 'quit' ? '#46535A' : FIELD, hot === 'quit' ? INK : SUB);
+      if (yes) button('again', yes.label, !yes.id ? '#1F2527' : hot === yes.id ? '#C4F5E1' : MINT, yes.id ? MINT_INK : SUB);
     });
   }
 }
