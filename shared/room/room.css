@@ -102,6 +102,7 @@
 .rp-result { position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: center; padding: calc(12px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom)); }
 .rp-result .rp-card { width: 100%; max-width: 340px; max-height: 100%; padding: 20px 16px 16px; pointer-events: auto; animation: rp-up 0.32s cubic-bezier(0.2, 1.4, 0.4, 1) both; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45); }
 .rp-won { text-align: center; font-weight: 800; font-size: 28px; line-height: 1.2; letter-spacing: -0.02em; color: var(--accent); }
+.rp-won.sad { color: var(--ink); }
 .rp-rows { min-height: 0; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; scrollbar-width: thin; scrollbar-color: #4a5457 transparent; }
 .rp-rows li { min-height: 36px; padding: 0 10px; border-radius: 10px; }
 .rp-rows .me { background: var(--field); }

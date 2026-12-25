@@ -1216,16 +1216,19 @@ body.screen .ak-stones i { width: 40px; height: 40px; }
 .vs-pair:not(.sums) > div:last-child { flex-direction: row-reverse; }
 .vs-pair .vs-name { font-size: 18px; font-weight: 700; }
 .vs-pair.sums b { font-size: 24px; line-height: 1.2; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.vs-rope { position: relative; height: 12px; margin: 8px 14px; border-radius: 6px; background: linear-gradient(to right, var(--c0) var(--at), var(--c1) 0); transition: --at 0.3s ease; }
-.vs-rope::before { content: ''; position: absolute; left: 50%; top: -8px; bottom: -8px; width: 2px; margin-left: -1px; background: var(--edge); }
+.vs-rope { position: relative; height: 12px; margin: 8px 14px; border-radius: 6px; background: linear-gradient(to right, transparent var(--at), var(--c0) 0 50%, transparent 0), linear-gradient(to right, transparent 50%, var(--c1) 0 var(--at), transparent 0), var(--edge); transition: --at 0.3s ease; }
+.vs-rope::before { content: ''; position: absolute; left: 50%; top: -6px; bottom: -6px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--muted); }
 .vs-rope i { position: absolute; left: var(--at); top: 50%; width: 28px; height: 28px; margin: -14px; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 4px var(--surface); }
-body.screen .vs-list { --row: 62px; font-size: 26px; }
+.vs-list .vs-tag, .vs-pair.sums .vs-tag { color: var(--muted); font-size: 15px; font-weight: 600; }
+body.screen .vs-list { --row: min(62px, calc((100vh - 310px) / var(--n))); font-size: 26px; }
 body.screen .vs-list .pos { width: 40px; font-size: 30px; }
 body.screen .vs-list small { font-size: 20px; }
 body.screen .vs-pair .vs-name { font-size: 34px; }
 body.screen .vs-pair.sums b { font-size: 56px; }
+body.screen .vs-list .vs-tag, body.screen .vs-pair.sums .vs-tag { font-size: 24px; }
 body.screen .vs-rope { height: 24px; border-radius: 12px; margin: 28px 30px; }
 body.screen .vs-rope i { width: 60px; height: 60px; margin: -30px; }
+@media (prefers-reduced-motion: reduce) { .vs-list li, .vs-rope { transition: none; } }
 
 /* ---------- big screen (TV / 노트북) */
 

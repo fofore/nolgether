@@ -151,6 +151,7 @@ export class RoomPages {
       if (/^\d{4}$/.test(code)) location.assign(`/r/${code}${location.search}`);
       else at.wrong!.textContent = '숫자 네 자리를 넣어 주세요';
     });
+    at.code!.addEventListener('input', () => (at.wrong!.textContent = ''));
     at.exit!.addEventListener('click', () => {
       const l = this.now;
       if (!l) location.assign(`/${location.search}`);
@@ -220,6 +221,7 @@ export class RoomPages {
     this.shown = text;
     card.classList.toggle('side', o.side === true);
     at.won!.textContent = o.title;
+    at.won!.classList.toggle('sad', o.rows.some((r) => r.me && r.place !== 1));
     at.rows!.replaceChildren(
       ...o.rows.map((r) => {
         const li = line(r.color, r.name, r.value);

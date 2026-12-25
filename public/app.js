@@ -2672,18 +2672,18 @@
     const [step, title] = {
       gather: ['곧 겨뤄요', '모이는 중이에요'],
       play: ['남은 시간', `<span class="vs-clock" data-from="${g.startAt}" data-to="${g.endAt}"></span>`],
-      result: ['한 판이 끝났어요', versusWinner(g, rope)],
+      result: ['한 판이 끝났어요', g.result && versusWinner(g, rope)],
     }[g.phase];
-    const tag = s => (g.phase !== 'gather' ? '' : s.ready && s.here ? '준비됐어요' : s.here ? '준비하는 중' : '오고 있어요');
+    const tag = s => (g.phase !== 'gather' ? '<b></b>' : `<b class="vs-tag">${s.ready && s.here ? '준비됐어요' : s.here ? '준비하는 중' : '오고 있어요'}</b>`);
     const who = s => `<span class="dot" style="background:${esc(person(s.id).color)}"></span><span class="vs-name">${esc(person(s.id).name)}</span>`;
     return `
       <div class="phase-head"><div class="step">${step}</div><h2>${title}</h2></div>
       <section class="card">${rope ? `
         <div class="vs-pair">${g.seats.map(s => `<div>${who(s)}</div>`).join('')}</div>
         <div class="vs-rope" style="${g.seats.map((s, i) => `--c${i}:${esc(person(s.id).color)}`).join(';')}"><i></i></div>
-        <div class="vs-pair sums">${g.seats.map(s => `<div data-seat="${s.id}"><b>${tag(s)}</b></div>`).join('')}</div>` : `
-        <ol class="vs-list" style="--n:${g.seats.length}">${g.seats.map(s => `
-          <li data-seat="${s.id}"><span class="pos"></span>${who(s)}<small></small><b>${tag(s)}</b></li>`).join('')}
+        <div class="vs-pair sums">${g.seats.map(s => `<div data-seat="${s.id}">${tag(s)}</div>`).join('')}</div>` : `
+        <ol class="vs-list" style="--n:${g.seats.length}">${g.seats.map((s, i) => `
+          <li data-seat="${s.id}" style="--i:${i}"><span class="pos"></span>${who(s)}<small></small>${tag(s)}</li>`).join('')}
         </ol>`}
       </section>
       ${state.me ? '<div class="waiting">끝나면 대기실에서 같이 골라요</div>' : ''}`;
