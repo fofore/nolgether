@@ -1,5 +1,5 @@
 // 시작 화면과 친구와 두기 전의 화면, 그리고 보통 화면(PC, 전화)에서 판 위에 겹쳐 보이는 글과 단추.
-import { Game } from './game.ts';
+import { Game, SIDES } from './game.ts';
 import { END, Online } from './online.ts';
 import { me, tellLobby } from './saved.ts';
 import { LEVELS, type Level } from './sim/index.js';
@@ -130,13 +130,18 @@ if (online) {
 function paintRoom(o: Online): void {
   const { table: t } = o;
   const started = (t?.match.shots ?? 0) > 0;
-  $('state').textContent = o.ended ? END[o.ended] : o.leaving ? '대기실로 가는 중' : o.lost ? '다시 연결하는 중' : !t ? '연결하는 중' : started ? '두는 중이에요' : '둘이 모였어요!';
-  $('with').textContent = t && !o.leaving ? `나 · ${o.friendName}${o.awayAt === null ? '' : o.coming ? ' · 오고 있어요' : ' · 잠시 나갔어요'}` : '';
+  const seen = o.watching;
+  $('state').textContent = o.ended ? END[o.ended] : o.leaving ? '대기실로 가는 중' : o.lost ? '다시 연결하는 중' : !t ? '연결하는 중' : started || seen ? '두는 중이에요' : o.team ? '다 모였어요!' : '둘이 모였어요!';
+  const away = !o.absent ? '' : o.absent.came ? ' · 잠시 나갔어요' : ' · 오고 있어요';
+  const me = t?.me?.side ?? 0;
+  const lines = !t || o.leaving ? [] : o.team || seen ? [me, 1 - me].map((s, i) => `${seen ? SIDES[s as 0 | 1] : ['우리 편', '상대 편'][i]} · ${o.side(s).join(', ')}`) : [`나 · ${o.side(1 - me)[0]}${away}`];
+  $('with').textContent = lines[0] ?? '';
+  $('against').textContent = lines[1] ?? '';
   const ready = t !== null && !o.leaving;
   $('into').hidden = !ready || !xrOk;
-  $('into').textContent = started ? '혼합현실로 이어 하기' : '혼합현실로 시작';
+  $('into').textContent = seen ? '혼합현실로 보기' : started ? '혼합현실로 이어 하기' : '혼합현실로 시작';
   $('flat').hidden = !ready;
-  $('flat').textContent = started ? '여기서 이어 하기' : '여기서 하기';
+  $('flat').textContent = seen ? '여기서 보기' : started ? '여기서 이어 하기' : '여기서 하기';
   $('flat').classList.toggle('primary', !xrOk);
 }
 
@@ -145,7 +150,10 @@ function paintRoom(o: Online): void {
 function paint(s: SignText): void {
   if (game?.state !== 'screen') return;
   const turn = $('turn');
-  turn.textContent = s.turn;
+  turn.replaceChildren(...(s.up ? [part('small', s.up.tag), part('b', s.up.name), ' 차례'] : [s.turn]));
+  turn.classList.toggle('ours', s.up?.ours === true);
+  hud.classList.toggle('team', online?.team === true);
+  $('self').textContent = s.names[0];
   turn.classList.toggle('mine', s.mine);
   dots($('mine'), s.left[0], s.all, s.white);
   dots($('yours'), s.left[1], s.all, !s.white);
@@ -168,7 +176,13 @@ function paint(s: SignText): void {
   more.disabled = !card.yes?.id;
   more.dataset.id = card.yes?.id ?? '';
   more.textContent = card.yes?.label ?? '';
-  $('leave').textContent = card.no;
+  $('leave').textContent = card.no.label;
+  $('leave').dataset.id = card.no.id;
+}
+function part(tag: 'small' | 'b', text: string): HTMLElement {
+  const e = document.createElement(tag);
+  e.textContent = text;
+  return e;
 }
 function label(b: HTMLElement, text: string, plain: string): void {
   b.textContent = text;
@@ -187,7 +201,7 @@ here.addEventListener('click', screen);
 $('out').addEventListener('click', () => game?.press('quit'));
 $('redo').addEventListener('click', () => game?.press('again'));
 $('more').addEventListener('click', () => game?.press($('more').dataset.id!));
-$('leave').addEventListener('click', () => game?.press('quit'));
+$('leave').addEventListener('click', () => game?.press($('leave').dataset.id!));
 
 // 같이하기는 놀게더의 대기실에서: 알까기가 골라진 방을 만들러 간다. 주소 끝의 #이름은 홈에서 보던 탭 (만들 방의 종류)
 $<HTMLAnchorElement>('make').href = `/${location.search}#make/alkkagi${location.hash.replace('#', '/')}`;

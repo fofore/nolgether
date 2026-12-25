@@ -1183,10 +1183,22 @@ body.screen .sc-news { font-size: 22px; }
 
 /* ---------- alkkagi: 남은 돌 (떨어진 돌은 빈자리) */
 
+a.btn { text-align: center; text-decoration: none; }
+/* 대기실의 자리 */
+.ak-side { display: flex; align-items: flex-start; gap: 8px; }
+.ak-side + .ak-side { margin-top: 2px; }
+.ak-side > b { flex: 0 0 72px; line-height: 44px; font-size: 14px; font-weight: 600; white-space: nowrap; }
+.ak-side .chips { min-width: 0; }
+.ak-side .chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ak-side span.chip { line-height: 30px; cursor: default; }
 .ak-stones { margin-left: auto; display: inline-flex; gap: 6px; }
-.ak-stones i { width: 18px; height: 18px; border-radius: 50%; background: radial-gradient(circle at 34% 28%, #6B7074, #08090A 62%); box-shadow: 0 0 0 1.5px var(--muted); }
-.ak-stones.white i { background: radial-gradient(circle at 34% 28%, #FFFFFF, #E4E6E3 70%); box-shadow: none; }
+.ak-stones i { width: 18px; height: 18px; }
+.ak-dot { display: inline-block; width: 14px; height: 14px; margin-right: 6px; vertical-align: -2px; }
+.ak-stones i, .ak-dot { border-radius: 50%; background: radial-gradient(circle at 34% 28%, #6B7074, #08090A 62%); box-shadow: 0 0 0 1.5px var(--muted); }
+.ak-stones.white i, .ak-dot.white { background: radial-gradient(circle at 34% 28%, #FFFFFF, #E4E6E3 70%); box-shadow: none; }
 .ak-stones i.gone { background: none; box-shadow: inset 0 0 0 1.5px var(--edge); transform: scale(0.55); }
+body.screen .ak-side > b { flex-basis: 110px; font-size: 20px; line-height: 50px; }
+body.screen .ak-side .chip { font-size: 22px; min-height: 50px; line-height: 36px; }
 body.screen .ak-stones { gap: 12px; }
 body.screen .ak-stones i { width: 40px; height: 40px; }
 

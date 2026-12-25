@@ -158,7 +158,7 @@ app.get(['/alkkagi', '/alkkagi/index.html'], (req, res) => {
   if (req.path === '/alkkagi') return res.redirect(302, '/alkkagi/');
   alkkagiPage(res, {
     title: '알까기 - 놀게더',
-    description: '돌을 튕겨 상대 돌을 모두 떨어뜨려요. 친구와 둘이, 컴퓨터와도. VR·폰·PC에서 설치 없이 바로.',
+    description: '돌을 튕겨 상대 돌을 모두 떨어뜨려요. 친구와 넷까지, 컴퓨터와도. VR·폰·PC에서 설치 없이 바로.',
     url: `${PUBLIC_URL}/alkkagi/`,
   });
 });
@@ -426,6 +426,8 @@ function viewFor(room, playerId) {
     roster: Object.fromEntries(room.players.map(p => [p.id, { name: p.name, color: p.color }])),
     gameKey: room.gameKey,
     settings: room.settings[room.gameKey],
+    // 대기실에서 자리를 미리 보여 주는 게임(알까기)
+    seating: !room.game && GAMES[room.gameKey].seating ? GAMES[room.gameKey].seating(ctxFor(room), room.settings[room.gameKey]) : null,
     catalog: CATALOG,
     game: room.game ? { key: room.game.key, ...GAMES[room.game.key].view(room.game, ctxFor(room), playerId) } : null,
   };
@@ -561,7 +563,7 @@ io.on('connection', socket => {
     const { info } = GAMES[room.gameKey];
     const count = activePlayers(room).filter(p => p.connected).length;
     if (count < info.minPlayers) return { ok: false, error: `${info.title}은(는) 최소 ${info.minPlayers}명이 필요해요.` };
-    if (info.maxPlayers && count > info.maxPlayers) return { ok: false, error: `${info.title}은(는) ${info.maxPlayers}명만 할 수 있어요.` };
+    if (info.maxPlayers && !info.watch && count > info.maxPlayers) return { ok: false, error: `${info.title}은(는) ${info.maxPlayers}명만 할 수 있어요.` };
     // 설정에 따라 인원 조건이 달라지는 게임(예: 유령 받아쓰기 팀전)
     const mod = GAMES[room.gameKey];
     const settingError = mod.startError && mod.startError(mod.normalizeSettings(room.settings[room.gameKey] || {}), count);

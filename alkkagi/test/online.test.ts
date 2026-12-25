@@ -62,11 +62,13 @@ function state(side: 0 | 1, m: Match = createMatch(CLASSIC, 0), over: Msg = {}):
     game: {
       key: 'alkkagi',
       seats: [seat('a', 0), seat('b', 1)],
+      team: false,
+      up: m.turn ? 'b' : 'a',
       started: 1,
       round: 1,
       match: { first: m.first, turn: m.turn, shots: m.shots, winner: m.winner, stones: m.stones.map((s) => [s.x, s.z, s.on ? 1 : 0]) },
       last: null,
-      me: { side },
+      me: { id: side ? 'b' : 'a', side },
       ...over,
     },
   } as SiteState;
@@ -92,7 +94,7 @@ test('이으면 내 자리를 되찾고 판에 왔다고 알린다', async () =>
   const { s, o, f } = await sit(1);
   assert.deepEqual(s.sent[0], { event: 'room:resume', msg: { code: '1234', token: '표' } });
   assert.ok(s.types().includes('here'));
-  assert.deepEqual([o.friendName, o.lost, f.me, f.phase], ['하나', false, 1, 'think']);
+  assert.deepEqual([o.name(o.table!.up), o.lost, f.me, f.phase], ['하나', false, 1, 'think']);
   // 둘째 사람은 판을 반 바퀴 돌려 받는다
   const [x, z] = (state(1).game!.match.stones[7] as number[]).slice(0, 2);
   assert.deepEqual([f.match.stones[7]!.x, f.match.stones[7]!.z], [-x!, -z!]);
@@ -113,7 +115,7 @@ test('끊긴 사이에 친 수는 다시 이어지면 보낸다', async () => {
   const r = shoot(createMatch(CLASSIC, 0), 2, 0, -1, 0.5);
   assert.ok(r.ok);
   const n = s.types().filter((t) => t === 'shot').length;
-  const last: Shot & { n: number; by: number } = { n: 0, by: 0, stone: 2, dx: 0, dz: -1, power: 0.5 };
+  const last: Shot & { n: number; id: string } = { n: 0, id: 'a', stone: 2, dx: 0, dz: -1, power: 0.5 };
   s.hear('state', state(0, r.state, { last }));
   s.hear('state', state(0, r.state, { last }));
   assert.equal(s.types().filter((t) => t === 'shot').length, n);
@@ -140,7 +142,7 @@ test('게임이 끝나도 연결은 남아서, 안경을 쓴 채로 새 판이 �
   const { s, o, f } = await sit();
   const r = shoot(createMatch(CLASSIC, 0), 2, 0, -1, 0.5);
   assert.ok(r.ok);
-  s.hear('state', state(0, r.state, { last: { n: 0, by: 0, stone: 2, dx: 0, dz: -1, power: 0.5 } }));
+  s.hear('state', state(0, r.state, { last: { n: 0, id: 'a', stone: 2, dx: 0, dz: -1, power: 0.5 } }));
   s.hear('state', { roster: {}, game: { key: 'telepathy' } });
   assert.deepEqual([o.ended, o.table, s.connected], ['over', null, true]);
   s.sent = [];
@@ -176,8 +178,75 @@ test('친구가 오는 중, 자리 비움, 한 판 더', async () => {
   const t = state(0).game!;
   const friend = (over: Msg): void => s.hear('state', state(0, undefined, { seats: [t.seats[0], { ...t.seats[1], ...over }] }));
   friend({ came: false, away: 1000 });
-  assert.equal(o.coming, true);
+  assert.equal(o.absent?.came, false);
   assert.ok(Math.abs(performance.now() - o.awayAt! - 1000) < 50);
   friend({ again: true });
-  assert.deepEqual([o.coming, o.awayAt, o.again], [false, null, [false, true]]);
+  assert.deepEqual([o.absent, o.awayAt, o.again.me, o.again.others.length], [null, null, false, 1]);
+});
+
+/** 2:2. a·c가 검은 돌, b·d가 흰 돌. up이 칠 차례 */
+function four(me: string | null, up: string, m: Match = createMatch(CLASSIC, 0), over: Msg = {}): SiteState {
+  const seats = ['a', 'b', 'c', 'd'].map((id, i) => ({ id, side: i % 2, again: false, came: true, away: null as number | null }));
+  const mine = seats.find((s) => s.id === me);
+  const r = state(0, m, { seats, team: true, up, me: mine && { id: mine.id, side: mine.side }, ...over });
+  return { ...r, roster: { a: { name: '가' }, b: { name: '나' }, c: { name: '다' }, d: { name: '라' } } };
+}
+const run = (f: Flow): void => {
+  for (let i = 0; i < 2000 && f.phase === 'roll'; i++) f.update(1 / 60);
+};
+
+test('2:2: 우리 편 차례라도 내 차례가 아니면 기다리고, 같은 편이 치면 굴러간다', async () => {
+  const { s, o, f } = await sit();
+  s.hear('state', four('c', 'a', undefined, { started: 2 }));
+  assert.deepEqual([f.me, f.phase, o.team, o.name(o.who(f.match)), o.side(0), o.side(1)], [0, 'think', true, '가', ['가', '다'], ['나', '라']]);
+  assert.equal(f.play({ stone: 2, dx: 0, dz: -1, power: 0.3 }), false);
+  s.hear('game:signal', { n: 0, stone: 2, dx: 1, dz: 0, power: 0.1, ready: true });
+  f.update(1 / 60);
+  assert.equal(o.line.stone, 2);
+  const shot = { stone: 2, dx: 1, dz: 0, power: 0.1 };
+  const one = shoot(createMatch(CLASSIC, 0), 2, 1, 0, 0.1);
+  assert.ok(one.ok);
+  s.hear('state', four('c', 'b', one.state, { started: 2, last: { n: 0, id: 'a', ...shot } }));
+  f.update(1 / 60);
+  assert.equal(f.phase, 'roll');
+  assert.equal(o.name(o.who(f.match)), '가', '구르는 동안은 친 사람');
+  run(f);
+  assert.deepEqual([f.phase, o.name(o.who(f.match))], ['think', '나']);
+  const two = shoot(one.state, 7, 1, 0, 0.1);
+  assert.ok(two.ok);
+  s.hear('state', four('c', 'c', two.state, { started: 2, last: { n: 1, id: 'b', ...shot, stone: 7 } }));
+  f.update(1 / 60);
+  for (let i = 0; i < 200 && f.phase === 'show'; i++) f.update(1 / 60);
+  run(f);
+  assert.equal(f.phase, 'aim');
+});
+
+test('2:2: 같은 편이 제 차례에 나가면 내가 이어서, 안 오는 사람은 칠 차례인 사람부터', async () => {
+  const { s, o, f } = await sit();
+  s.hear('state', four('c', 'a', undefined, { started: 2 }));
+  assert.equal(f.phase, 'think');
+  const all = four('c', 'c').game!.seats;
+  s.hear('state', four('c', 'c', undefined, { started: 2, seats: all.slice(1) }));
+  assert.deepEqual([f.phase, o.gone], ['aim', '가']);
+  const off = all.slice(1).map((x) => (x.id === 'c' ? x : { ...x, away: 5000 }));
+  s.hear('state', four('c', 'd', undefined, { started: 2, seats: off }));
+  assert.deepEqual([o.absent?.id, o.spare], ['d', true]);
+  o.skip();
+  assert.deepEqual(s.sent.at(-1)!.msg, { type: 'skip', id: 'd' });
+});
+
+test('자리가 없으면 구경하고, 나가기는 아무에게도 알리지 않는다', async () => {
+  const { s, o, f } = await sit();
+  s.sent = [];
+  s.hear('state', four(null, 'a', undefined, { started: 2 }));
+  assert.deepEqual([o.watching, o.ended, f.me, f.phase], [true, null, -1, 'think']);
+  o.tell();
+  o.leave();
+  assert.deepEqual([o.ended, s.sent], ['over', []]);
+  // 두던 사람이 나가면 남은 판이 이어져도 나는 끝
+  const b = await sit();
+  b.s.hear('state', four('a', 'a', undefined, { started: 2 }));
+  b.o.leave();
+  b.s.hear('state', four(null, 'c', undefined, { started: 2 }));
+  assert.equal(b.o.ended, 'over');
 });

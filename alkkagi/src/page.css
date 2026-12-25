@@ -160,6 +160,13 @@ p.big { font-weight: 800; font-size: 24px; line-height: 1.3; letter-spacing: -0.
 .bar > .btn { padding: 0; width: 88px; }
 .turn { font-weight: 700; font-size: 18px; line-height: 44px; padding: 0 20px; border-radius: 22px; background: var(--over); }
 .turn.mine { background: var(--accent); color: var(--accent-ink); }
+/* 여럿이거나 구경할 때: 편, 이름, 차례를 한 줄에. 긴 이름만 줄어든다 */
+.turn { min-width: 0; max-width: 100%; }
+.turn:has(b) { display: flex; gap: 6px; }
+.turn small { flex: none; font-size: 14px; font-weight: 600; color: var(--sub); }
+.turn small:empty { display: none; }
+.turn b { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 700; }
+.turn.ours, .turn.ours small { color: var(--accent); }
 .score, #tip { border-radius: 19px; background: var(--over); }
 .score { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 16px; font-size: 14px; }
 .score i { width: 1px; height: 16px; background: #4a5457; margin: 0 4px; }
@@ -198,8 +205,14 @@ p.big { font-weight: 800; font-size: 24px; line-height: 1.3; letter-spacing: -0.
 @media (prefers-reduced-motion: reduce) { #result .card { animation: none; } .btn, .dots u { transition: none; } }
 /* 전화에서는 두 칸이 한눈에 들어오게 */
 @media (max-height: 860px) { .cover img { aspect-ratio: 16 / 7; } }
+@media (max-width: 479px) {
+  #hud.team .bar { grid-template-columns: 1fr auto; }
+  #hud.team .turn { grid-column: 1; justify-self: start; }
+  #hud.team #out { grid-column: 2; }
+}
 @media (max-width: 359px) {
   .bar { grid-template-columns: 78px 1fr 78px; gap: 6px; }
   .bar > .btn { width: 78px; min-width: 0; font-size: 14px; }
   .turn { padding: 0 14px; font-size: 16px; }
+  #hud.team .score { padding: 0 12px; gap: 6px; }
 }

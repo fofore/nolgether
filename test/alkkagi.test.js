@@ -104,7 +104,7 @@ async function main() {
       assert.ok(res.ok, res.error);
       await Promise.all(two.map(p => p.until(c => game(c).match.shots === m.shots + 1, '다음 수')));
       assert.deepEqual(flat(game(two[0])), flat(game(two[1])), '두 사람의 판이 같다');
-      assert.deepEqual(game(two[0]).last, { n: m.shots, by: m.turn, ...s });
+      assert.deepEqual(game(two[0]).last, { n: m.shots, id: two[m.turn].state.me.id, ...s });
       assert.equal(JSON.stringify(board(game(two[1]))), JSON.stringify(mine.state), '계산이 끝자리까지 같다');
       assert.ok(m.shots < 300);
     }
@@ -165,11 +165,12 @@ async function main() {
       const [guest, third] = [person('온이'), person('셋째')];
       await guest.join(code);
       await third.join(code);
-      assert.ok((await host.call('game:start')).error.includes('2명만'), '셋이면 못 한다');
+      const ids = [host, guest, third].map(p => p.state.me.id);
+      assert.deepEqual(host.state.seating, { order: ids, seats: 2 }, '1:1이면 셋째는 구경');
       await third.call('room:leave');
       assert.ok((await host.call('game:start')).ok);
       await guest.until(inMatch, '시작');
-      assert.deepEqual([game(host).me, game(guest).me, game(host).match.turn, game(host).round], [{ side: 0 }, { side: 1 }, 0, 1], '먼저 들어온 사람이 검은 돌이고 먼저');
+      assert.deepEqual([game(host).me, game(guest).me, game(host).match.turn, game(host).round], [{ id: ids[0], side: 0 }, { id: ids[1], side: 1 }, 0, 1], '먼저 들어온 사람이 검은 돌이고 먼저');
       assert.deepEqual([away(host, 1) === null, game(host).seats[1].came], [false, false], '아직 판에 안 왔다');
       assert.ok(!JSON.stringify(guest.state).includes(host.token), '표는 남에게 안 보인다');
       assert.equal((await info(code)).playing, true);
@@ -270,7 +271,7 @@ async function main() {
       assert.ok(!(await person('남').resume(code)).ok, '표가 없으면 못 돌아온다');
       const back = person('둘', { token: guest.token });
       assert.ok((await back.resume(code)).ok);
-      assert.deepEqual([game(back).me, flat(game(back))], [{ side: 1 }, before], '두던 판 그대로');
+      assert.deepEqual([game(back).me.side, flat(game(back))], [1, before], '두던 판 그대로');
       await host.until(c => away(c, 1) === null, '돌아옴');
       assert.ok((await back.act('shot', { n: 1, stone: 7, dx: 0, dz: 1, power: 0.3 })).ok, '이어서 둔다');
 
@@ -284,7 +285,7 @@ async function main() {
       // 같은 사람이 다른 창으로 오면 앞의 창은 물러난다. 초대 링크로 다시 들어와도 제자리
       const other = person('하나', { token: host.token });
       assert.ok((await other.join(code)).ok);
-      assert.deepEqual(game(other).me, { side: 0 });
+      assert.equal(game(other).me.side, 0);
       await host.until(c => c.events.includes('replaced'), '다른 창');
       assert.ok(!(await host.act('shot', { n: 2, stone: 2, dx: 0, dz: -1, power: 0.3 })).ok);
       assert.ok((await other.resume(code)).ok, '같은 연결로 또 물어도 괜찮다');
@@ -361,6 +362,188 @@ async function main() {
       await tv.until(c => game(c).match.shots === 1, 'TV에도');
       await guest.act('quit');
       await tv.until(inLobby, 'TV 대기실');
+    },
+
+    async '2:2: 자리, 차례, 겨눔, 다시 하기'() {
+      const [a, b, c, d, e] = ['가', '나', '다', '라', '마'].map(n => person(n));
+      const { code } = await a.create({ gameKey: 'alkkagi' });
+      for (const p of [b, c]) await p.join(code);
+      const id = p => p.state.me.id;
+      const names = p => p.state.seating.order.map(x => p.state.roster[x].name).join('');
+      assert.ok(!(await b.call('lobby:settings', { settings: { mode: 'two' } })).ok, '방장만');
+      await a.call('lobby:settings', { settings: { mode: 'two' } });
+      await b.until(s => s.state.settings.mode === 'two', '2:2');
+      assert.deepEqual([names(b), b.state.seating.seats], ['가나다', 3], '셋이면 2:1');
+      for (const p of [d, e]) await p.join(code);
+      assert.deepEqual([names(a), a.state.seating.seats], ['가나다라마', 4]);
+
+      // 방장이 두 사람의 자리를 맞바꾼다: 라와 마, 나와 다
+      await a.call('lobby:settings', { settings: { order: [a, c, b, e, d].map(id) } });
+      await e.until(s => names(s) === '가다나마라', '자리');
+      for (const order of [null, 'x', [1, {}, null, id(a), id(a)]]) assert.ok((await a.call('lobby:settings', { settings: { order } })).ok);
+      assert.equal(names(a), '가나다라마', '엉뚱한 순서는 들어온 순서로');
+      await a.call('lobby:settings', { settings: { order: [a, c, b, e, d].map(id) } });
+
+      assert.ok((await a.call('game:start')).ok, '다섯이어도 시작');
+      const four = [a, c, b, e];
+      await Promise.all([...four, d].map(p => p.until(inMatch, '시작')));
+      assert.deepEqual([four.map(p => game(p).me.side), game(d).me, game(a).team], [[0, 1, 0, 1], undefined, true]);
+
+      const turn = [0, 0];
+      const pass = async (who, n) => {
+        const mine = who.state.game.me.side;
+        const stone = game(who).match.stones.findIndex((s, i) => s[2] === 1 && (i < 5 ? 0 : 1) === mine);
+        const shot = { n, stone, dx: 1, dz: 0, power: 0.02 };
+        for (const p of [...four, d]) {
+          if (p === who) continue;
+          assert.ok(!(await p.act('shot', shot)).ok, '남의 차례');
+          assert.ok(!(await p.aim(shot)).ok);
+        }
+        assert.equal(game(who).up, id(who));
+        const heard = four.concat(d).map(p => p.aims.length);
+        assert.ok((await who.aim(shot)).ok);
+        await Promise.all([...four, d].map((p, i) => p === who || p.until(x => x.aims.length === heard[i] + 1, '겨눔은 모두에게')));
+        assert.ok((await who.act('shot', shot)).ok);
+        assert.ok((await who.act('shot', shot)).ok, '다시 보낸 같은 수');
+        await Promise.all([...four, d].map(p => p.until(x => game(x).match.shots === n + 1, '다음 수')));
+        turn[mine]++;
+      };
+      for (let n = 0; n < 9; n++) await pass(four[n % 4], n);
+      assert.deepEqual(turn, [5, 4], '가 다 나 마 가 …');
+
+      // 새로 고쳐도 제 차례. 끝까지 두고 넷 다 눌러야 다음 판
+      const back = await c.reopen(code);
+      four[1] = back;
+      assert.deepEqual([game(back).me.side, game(back).up], [1, id(back)]);
+      const rng = sim.makeRng(3);
+      const at = p => four.findIndex(x => id(x) === game(p).up);
+      let next = 1;
+      while (game(a).match.winner === null) {
+        const m = board(game(a));
+        assert.equal(at(a), next, '차례가 한 사람씩');
+        const s = new sim.Thinker(m, ['hard', 'easy'][m.turn], rng).choose();
+        assert.ok((await four[next].act('shot', { n: m.shots, ...s })).ok);
+        await Promise.all(four.map(p => p.until(x => game(x).match.shots === m.shots + 1, '다음 수')));
+        next = (next + 1) % 4;
+      }
+      await d.until(x => game(x).match.winner !== null, '구경하는 사람도 결과');
+      assert.ok(!(await d.act('again')).ok);
+      for (const p of four.slice(0, 3)) await p.act('again');
+      await sleep(40);
+      assert.equal(game(a).round, 1);
+      await four[3].act('again');
+      await Promise.all(four.map(p => p.until(x => game(x).round === 2, '다음 판')));
+      const m = game(a).match;
+      assert.deepEqual([m.turn, m.shots, four[at(a)].state.game.me.side], [1, 0, 1], '다음 판은 흰 돌부터');
+
+      // 다른 게임으로
+      await a.call('game:end');
+      await Promise.all([...four, d].map(p => p.until(inLobby, '대기실')));
+      await another(a, d, 'image');
+      assert.equal(a.state.players.length, 5);
+    },
+
+    async '2:2: 나가기, 혼자 이어 하기, 2:1'() {
+      const make = async n => {
+        const all = ['가', '나', '다', '라'].slice(0, n).map(x => person(x));
+        const { code } = await all[0].create({ gameKey: 'alkkagi' });
+        for (const p of all.slice(1)) await p.join(code);
+        await all[0].call('lobby:settings', { settings: { mode: 'two' } });
+        return { all, code };
+      };
+      const up = p => p.state.roster[game(p).up].name;
+      const shoot = async (who, all) => {
+        const g = game(who);
+        const stone = g.match.stones.findIndex((s, i) => s[2] === 1 && (i < 5 ? 0 : 1) === g.me.side);
+        assert.ok((await who.act('shot', { n: g.match.shots, stone, dx: 1, dz: 0, power: 0.02 })).ok);
+        await Promise.all(all.map(p => p.until(x => game(x).match.shots === g.match.shots + 1, '다음 수')));
+      };
+
+      const two = await make(2);
+      assert.ok((await two.all[0].call('game:start')).error.includes('3명'));
+
+      // 2:1: 혼자인 쪽은 그쪽 차례마다
+      const three = await make(3);
+      const [x, y, z] = three.all;
+      assert.ok((await x.call('game:start')).ok);
+      await Promise.all(three.all.map(p => p.until(inMatch, '시작')));
+      const order = [];
+      for (let n = 0; n < 6; n++) {
+        order.push(up(x));
+        await shoot(three.all.find(p => p.name === up(x)), three.all);
+      }
+      assert.equal(order.join(''), '가나다나가나');
+      await y.act('quit'); // 혼자인 쪽이 비면 끝
+      await Promise.all(three.all.map(p => p.until(inLobby, '대기실')));
+      assert.equal(z.state.players.length, 3);
+
+      // 2:2에서 제 차례인 사람이 나가면 같은 편이 바로 이어서
+      const { all, code } = await make(4);
+      const [a, b, c, d] = all;
+      await a.call('game:start');
+      await Promise.all(all.map(p => p.until(inMatch, '시작')));
+      await shoot(a, all);
+      await shoot(b, all);
+      assert.equal(up(a), '다');
+      await c.act('quit');
+      await a.until(p => game(p).seats.length === 3, '셋');
+      assert.deepEqual([up(a), game(c).me, c.state.game.key], ['가', undefined, 'alkkagi'], '나간 사람은 방에 남아 구경');
+      assert.ok(!(await c.act('again')).ok);
+      await shoot(a, all);
+      assert.equal(up(a), '라');
+      // 방에서 아주 나가도 같은 길
+      await d.call('room:leave');
+      await a.until(p => game(p).seats.length === 2, '둘');
+      assert.equal(up(a), '나');
+      await shoot(b, [a, b]);
+      await shoot(a, [a, b]);
+      assert.equal(up(b), '나', '혼자 남으면 차례마다');
+      assert.ok(!(await a.act('skip', { id: b.state.me.id })).ok, '있는 사람은 못 뺀다');
+      b.socket.disconnect();
+      await a.until(p => away(p, 1) !== null, '자리 비움');
+      const back = person('나', { token: b.token });
+      assert.ok((await back.resume(code)).ok);
+      assert.equal(game(back).me.side, 1);
+      await a.call('room:leave');
+      await back.until(inLobby, '대기실');
+      assert.deepEqual(back.state.players.map(p => p.name), ['나', '다']);
+    },
+
+    async '오래 안 오는 사람 빼기'() {
+      // 60초를 기다릴 수 없어서 심판만 따로
+      const alk = require('../games/alkkagi');
+      while (alk.startError({ mode: 'one' }, 2)) await sleep(10);
+      const make = () => {
+        const players = ['a', 'b', 'c', 'd'].map(id => ({ id, connected: true, left: false }));
+        const ctx = { room: { players, game: null }, connected: () => players, end: () => { ctx.room.game = null; } };
+        const g = alk.create(ctx, alk.normalizeSettings({ mode: 'two' }));
+        ctx.room.game = g;
+        for (const p of players) alk.action(g, ctx, p.id, { type: 'here', on: true });
+        return { g, ctx, players };
+      };
+      const { g, ctx, players } = make();
+      const skip = id => (alk.action(g, ctx, 'b', { type: 'skip', id }) || { ok: true }).ok;
+      Object.assign(players[0], { connected: false, awayAt: Date.now() - 59000 });
+      assert.deepEqual(['a', 'c', 'x', null].map(skip), [false, false, false, false], '아직이거나 있는 사람');
+      assert.ok(!alk.action(g, ctx, 'z', { type: 'skip', id: 'a' }).ok, '구경하는 사람은 못 한다');
+      players[0].awayAt = Date.now() - 60000;
+      assert.ok(skip('a'));
+      assert.deepEqual([g.seats.map(s => s.id).join(''), g.next], ['bcd', ['c', 'b']]);
+      Object.assign(players[2], { connected: false, awayAt: Date.now() - 90000 });
+      assert.ok(!skip('c'), '한쪽을 비우지는 못한다');
+      // 끝난 판에서 기다리던 사람을 빼면 바로 다음 판
+      players[2].connected = true;
+      g.match = { ...g.match, winner: 0 };
+      for (const id of ['b', 'c']) alk.action(g, ctx, id, { type: 'again' });
+      assert.equal(g.round, 1);
+      g.seats.find(s => s.id === 'd').hiddenAt = Date.now() - 70000; // 전화를 끈 채
+      assert.ok(skip('d'));
+      assert.equal(g.round, 2);
+      // 한꺼번에 둘이 방에서 나가도
+      const both = make();
+      both.players[1].left = both.players[3].left = true;
+      alk.onPresence(both.g, both.ctx);
+      assert.equal(both.ctx.room.game, null);
     },
 
     async '이름'() {

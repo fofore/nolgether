@@ -8,30 +8,50 @@ const info = {
   title: '알까기',
   tagline: '돌을 튕겨 상대 돌을 모두 떨어뜨려요!',
   minPlayers: 2,
-  maxPlayers: 2,
-  recommended: '2명 전용',
+  maxPlayers: 4,
+  watch: true, // 자리보다 사람이 많으면 나머지는 구경한다
+  recommended: '1:1 또는 2:2',
   minutes: '5분',
   kinds: ['meet', 'online', 'vr'],
   page: '/alkkagi/',
 };
 
 const catalog = {};
-const defaultSettings = {};
-const normalizeSettings = () => ({});
+// mode: one = 1:1, two = 2:2 (셋이면 2:1). order: 방장이 바꾼 자리 순서(사람 id). 여기 없는 사람은 들어온 순서대로 뒤에.
+const defaultSettings = { mode: 'one', order: [] };
+const normalizeSettings = s => ({
+  mode: s.mode === 'two' ? 'two' : 'one',
+  order: [...new Set(Array.isArray(s.order) ? s.order.filter(id => typeof id === 'string') : [])].slice(0, 100),
+});
+/** 2:2에서 자리를 비운 지 이만큼이면 빼고 할 수 있다. 화면도 이때 묻는다 (alkkagi/src/numbers.ts의 TIME.away) */
+const SKIP_MS = 60000;
 
 // 규칙은 화면과 함께 쓰는 ES 모듈이라 import()로만 부를 수 있다. 못 불러와도 다른 게임은 돌아가야 한다.
 let sim = null;
 import('../alkkagi/src/sim/index.js').then(m => { sim = m; }, err => console.error('[알까기] 규칙을 불러오지 못함', err));
 
-const startError = () => (sim ? null : '지금은 할 수 없어요. 잠시 후 다시 해 주세요.');
+const startError = ({ mode }, count) => {
+  if (!sim) return '지금은 할 수 없어요. 잠시 후 다시 해 주세요.';
+  return mode === 'two' && count < 3 ? '2:2는 최소 3명이 필요해요.' : null;
+};
+
+/**
+ * 누가 어디에 앉는지. order의 앞에서부터 seats명이 두고, 나머지는 구경한다.
+ * 짝수째(0, 2)는 검은 돌, 홀수째(1, 3)는 흰 돌: 이 순서가 곧 치는 순서다. 대기실도 이것을 보여 준다.
+ */
+function seating(ctx, { mode, order }) {
+  const here = ctx.connected().filter(p => p.connected).map(p => p.id);
+  const all = [...order.filter(id => here.includes(id)), ...here.filter(id => !order.includes(id))];
+  return { order: all, seats: Math.min(all.length, mode === 'two' ? 4 : 2) };
+}
 
 // 자리: side = 어느 쪽 돌인지(0 검은 돌, 1 흰 돌). hiddenAt = 판을 안 보고 있으면 그때부터의 시각, 보고 있으면 null.
-// 먼저 들어온 사람이 검은 돌이다.
-function create(ctx) {
+function create(ctx, settings) {
   const now = Date.now();
-  const seats = ctx.connected().filter(p => p.connected).slice(0, info.maxPlayers)
-    .map((p, i) => ({ id: p.id, side: i % 2, again: false, came: false, hiddenAt: now }));
-  const game = { seats, started: now, round: 0, match: null, last: null };
+  const { order, seats: n } = seating(ctx, settings);
+  const seats = order.slice(0, n).map((id, i) => ({ id, side: i % 2, again: false, came: false, hiddenAt: now }));
+  // next = 그쪽 차례가 오면 칠 사람. 같은 편끼리 번갈아 치고, 다음 판에도 이어진다
+  const game = { seats, team: settings.mode === 'two', started: now, round: 0, next: [seats[0].id, seats[1].id], match: null, last: null };
   deal(game);
   return game;
 }
@@ -46,7 +66,34 @@ function deal(game) {
 
 const seatOf = (game, pid) => game.seats.find(s => s.id === pid);
 /** 지금 칠 사람 */
-const shooter = game => game.seats.find(s => s.side === game.match.turn);
+const shooter = game => seatOf(game, game.next[game.match.turn]);
+/** 같은 편에서 seat 다음에 칠 사람. 혼자면 자기 자신 */
+function after(game, seat) {
+  const side = game.seats.filter(s => s.side === seat.side);
+  return side[(side.indexOf(seat) + 1) % side.length];
+}
+
+/** 자리를 뺀다. 같은 편이 남아 있으면 혼자 이어서 치고, 한쪽이 비면 모두 대기실로 */
+function remove(game, ctx, seat) {
+  const mate = after(game, seat);
+  if (mate === seat) return ctx.end();
+  if (game.next[seat.side] === seat.id) game.next[seat.side] = mate.id;
+  game.seats = game.seats.filter(s => s !== seat);
+  rematch(game);
+}
+
+/** 앉아 있는 모두가 다시 하자고 했으면 다음 판 */
+function rematch(game) {
+  if (game.match.winner !== null && game.seats.every(s => s.again)) deal(game);
+}
+
+/** 자리를 비운 지 몇 ms인지, 있으면 null */
+function awayFor(ctx, seat) {
+  const now = Date.now();
+  const p = ctx.room.players.find(x => x.id === seat.id);
+  if (p && p.connected) return seat.hiddenAt === null ? null : now - seat.hiddenAt;
+  return now - ((p && p.awayAt) || now);
+}
 
 function action(game, ctx, pid, msg) {
   const seat = seatOf(game, pid);
@@ -65,26 +112,34 @@ function action(game, ctx, pid, msg) {
     case 'shot': {
       const { last } = game;
       // 답을 못 받아 다시 보낸 같은 수는 이미 된 것
-      if (last && last.by === seat.side && ['n', 'stone', 'dx', 'dz', 'power'].every(k => msg[k] === last[k])) return { ok: true };
+      if (last && last.id === seat.id && ['n', 'stone', 'dx', 'dz', 'power'].every(k => msg[k] === last[k])) return { ok: true };
       if (msg.n !== m.shots) return { ok: false, error: '지난 수예요.' };
       if (m.winner !== null || seat !== shooter(game)) return { ok: false, error: '내 차례가 아니에요.' };
       const r = sim.shoot(m, msg.stone, msg.dx, msg.dz, msg.power, seat.side);
       if (!r.ok) return { ok: false, error: '둘 수 없는 수예요.' };
-      game.last = { n: m.shots, by: seat.side, stone: msg.stone, dx: msg.dx, dz: msg.dz, power: msg.power };
+      game.last = { n: m.shots, id: seat.id, stone: msg.stone, dx: msg.dx, dz: msg.dz, power: msg.power };
       game.match = r.state;
+      game.next[seat.side] = after(game, seat).id;
       return undefined;
     }
 
     case 'again':
       if (m.winner === null) return { ok: false };
       seat.again = true;
-      if (game.seats.every(s => s.again)) deal(game);
+      rematch(game);
       return undefined;
 
-    // 둘이 하는 게임이라 한 사람이 나가면 끝난다: 모두 대기실로
     case 'quit':
-      ctx.end();
+      remove(game, ctx, seat);
       return undefined;
+
+    // 오래 안 오는 사람을 빼고 한다. 그 편에 남는 사람이 있을 때만
+    case 'skip': {
+      const gone = seatOf(game, msg.id);
+      if (!gone || after(game, gone) === gone || !(awayFor(ctx, gone) >= SKIP_MS)) return { ok: false };
+      remove(game, ctx, gone);
+      return undefined;
+    }
 
     default:
       return { ok: false };
@@ -106,22 +161,20 @@ function signal(game, pid, msg) {
   };
 }
 
-// 방에서 아주 나간 사람이 있으면 끝낸다. 잠깐 끊긴 것은 기다린다.
+// 방에서 아주 나간 사람의 자리를 뺀다. 잠깐 끊긴 것은 기다린다.
 function onPresence(game, ctx) {
-  if (game.seats.some(s => !ctx.room.players.some(p => p.id === s.id && !p.left))) ctx.end();
+  for (const seat of game.seats) {
+    if (ctx.room.game === game && !ctx.room.players.some(p => p.id === seat.id && !p.left)) remove(game, ctx, seat);
+  }
 }
 
 function view(game, ctx, pid) {
-  const now = Date.now();
   const m = game.match;
-  const awayFor = s => {
-    const p = ctx.room.players.find(x => x.id === s.id);
-    if (p && p.connected) return s.hiddenAt === null ? null : now - s.hiddenAt;
-    return now - ((p && p.awayAt) || now);
-  };
   const v = {
     // away = 자리를 비운 지 몇 ms인지, 있으면 null. came = 판에 한 번이라도 왔는지
-    seats: game.seats.map(s => ({ id: s.id, side: s.side, again: s.again, came: s.came, away: awayFor(s) })),
+    seats: game.seats.map(s => ({ id: s.id, side: s.side, again: s.again, came: s.came, away: awayFor(ctx, s) })),
+    team: game.team,
+    up: shooter(game).id,
     started: game.started,
     round: game.round,
     match: {
@@ -135,10 +188,10 @@ function view(game, ctx, pid) {
     last: game.last,
   };
   const mine = seatOf(game, pid);
-  if (mine) v.me = { side: mine.side };
+  if (mine) v.me = { id: mine.id, side: mine.side };
   return v;
 }
 
 function dispose() {}
 
-module.exports = { info, catalog, defaultSettings, normalizeSettings, startError, create, action, signal, onPresence, view, dispose };
+module.exports = { info, catalog, defaultSettings, normalizeSettings, startError, seating, create, action, signal, onPresence, view, dispose };

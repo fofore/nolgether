@@ -77,6 +77,7 @@
     slide: 0, // 홈페이지 맨 위 큰 그림: 몇 번째
     slideHeld: false, // 직접 넘겼으면 true: 더는 저절로 넘기지 않는다
     homeGame: null, // 홈페이지에서 고른 게임 (방을 만들면 그 게임이 골라져 있다)
+    seat: null, // 알까기 자리를 바꾸려고 먼저 누른 사람
     homeKind: null, // 그 게임을 누른 탭에 맞는 방의 종류
     roomInfo: null, // 초대 링크 화면: { code, status: 'loading'|'ok'|'missing'|'error', data }
     showQr: false, // 대기실: QR 크게 보기
@@ -349,6 +350,14 @@
         return request('lobby:select', { gameKey: data.game });
       case 'setting':
         return request('lobby:settings', { settings: { [data.key]: parseValue(data.value) } });
+      case 'seat': {
+        // 알까기의 자리: 두 사람을 차례로 누르면 맞바꾼다
+        const from = ui.seat;
+        ui.seat = from ? null : data.id;
+        if (!from || from === data.id) return render();
+        const swap = { [from]: data.id, [data.id]: from };
+        return request('lobby:settings', { settings: { order: state.seating.order.map(id => swap[id] || id) } });
+      }
       case 'penalty-text':
         if (document.activeElement) document.activeElement.blur(); // 엔터 = 다 썼어요 (키보드 닫기)
         return savePenaltyText();
@@ -562,9 +571,10 @@
   });
 
   socket.on('state', next => {
+    const before = state;
     state = next;
     clockOffset = next.now - Date.now();
-    goToBoard();
+    goToBoard(before);
     render();
   });
 
@@ -722,15 +732,18 @@
     // 홈페이지는 연결을 기다리지 않고 바로 보여준다 (들어가 있던 방이 있으면 그 방으로 돌아가는 중).
     if (connecting && (route.view !== 'home' || store.get(KEY.room))) return '<main class="page"><div class="waiting">연결 중...</div></main>';
     if (!state || !state.me) return route.view === 'join' ? joinPage() : homePage();
-    if (seatedAt(state.game)) return '<main class="page"><div class="waiting">판으로 가는 중...</div></main>';
+    if (going || seatedAt(state.game)) return '<main class="page"><div class="waiting">판으로 가는 중...</div></main>';
     return state.game ? gamePage() : lobbyPage();
   }
 
   // 알까기는 자기 화면(/alkkagi/r/코드)에서 둔다. 두는 사람은 그리로 가고, 끝나면 그 화면이 이리로 돌려보낸다.
   const seatedAt = g => Boolean(g && g.key === 'alkkagi' && g.me);
   let going = false;
-  function goToBoard() {
-    if (going || route.view === 'screen' || !seatedAt(state.game)) return;
+  function goToBoard(before) {
+    const g = state.game;
+    if (going || route.view === 'screen' || !g || g.key !== 'alkkagi') return;
+    // 자리가 없는 사람은 대기실에 있다가 시작할 때만 같이 가서 구경한다. 판에서 나왔거나 늦게 왔으면 여기 있는다.
+    if (!g.me && !(before && before.code === state.code && !before.game)) return;
     going = true;
     location.replace(`/alkkagi/r/${state.code}${location.search}`);
   }
@@ -773,7 +786,7 @@
   const HOME_GAMES = GAME_LIST.map(g => ({
     ...g,
     line: HOME_LINE[g.key] || g.tagline,
-    ...(g.page ? { devices: ['폰', 'PC', 'VR'], meta: ['1~2명', '컴퓨터와도'] } : { devices: ['폰', 'PC'], meta: [peopleText(g), g.minutes] }),
+    ...(g.page ? { devices: ['폰', 'PC', 'VR'], meta: ['1~4명', '컴퓨터와도'] } : { devices: ['폰', 'PC'], meta: [peopleText(g), g.minutes] }),
   })).sort((a, b) => Boolean(b.page) - Boolean(a.page));
   const homeGame = key => HOME_GAMES.find(g => g.key === key);
   const gamesOf = (list, kind) => list.filter(g => g.kinds.includes(kind));
@@ -958,7 +971,7 @@
             <ul>
               <li>내 책상 위에 뜨는 바둑판</li>
               <li>맨손으로 튕기기, 컨트롤러도</li>
-              <li>친구와 둘이, 컴퓨터와도</li>
+              <li>친구와 넷까지, 컴퓨터와도</li>
             </ul>
             ${gameOpen(g, 'hm-btn light', '게임하기', 'vr')}
           </div>
@@ -1077,6 +1090,7 @@
           <div class="label">방장이 고른 게임</div>
           ${gameAbout}
           ${penaltyNote}
+          ${seatingBlock(false)}
         </section>
         <section class="card">
           <div class="label">참가자 ${state.players.length}명</div>
@@ -1089,11 +1103,15 @@
 
     // 방장: ① 친구 부르기 → ② 게임 고르기 → ③ 시작. [게임 시작]은 화면 아래에 붙어 있다.
     const connected = state.players.filter(p => p.connected).length;
-    const tooFew = connected < selected.minPlayers;
-    const tooMany = Boolean(selected.maxPlayers) && connected > selected.maxPlayers;
+    // 2:2는 셋부터 (그러면 2:1)
+    const pairs = state.gameKey === 'alkkagi' && state.settings.mode === 'two';
+    const least = pairs ? 3 : selected.minPlayers;
+    const tooFew = connected < least;
+    const tooMany = Boolean(selected.maxPlayers) && !selected.watch && connected > selected.maxPlayers;
     const enough = !tooFew && !tooMany;
     let startLabel = '게임 시작';
-    if (tooFew) startLabel = `${selected.minPlayers - connected}명 더 필요해요`;
+    if (tooFew) startLabel = `${least - connected}명 더 필요해요`;
+    else if (pairs && connected === 3) startLabel = '2:1로 시작';
     else if (tooMany) startLabel = `${selected.maxPlayers}명까지 할 수 있어요`;
     let notice = '';
     if (state.gameKey === 'balance' && connected === 2) notice = '2명이면 텔레파시가 더 재밌어요!';
@@ -1147,6 +1165,7 @@
             </button>`).join('')}${state.kind === 'vr' ? '<div class="game-tile soon">준비 중</div>'.repeat(2) : ''}</div>
           <div class="picked">${gameAbout}</div>
           ${settingsBlock(state.gameKey, state.settings, true)}
+          ${seatingBlock(true)}
           ${notice ? `<p class="hint">${notice}</p>` : ''}
         </section>
 
@@ -1176,7 +1195,27 @@
       </form>` : '');
   }
 
+  // 알까기: 누가 어느 편인지. 둘이 1:1로 할 때는 정할 것이 없어서 안 보인다. 짝수째가 검은 돌, 홀수째가 흰 돌 (games/alkkagi.js의 seating)
+  function seatingBlock(enabled) {
+    if (!state.seating || state.seating.order.length < 3) return '';
+    const { order, seats } = state.seating;
+    const chip = id => (enabled
+      ? `<button type="button" class="chip ${ui.seat === id ? 'on' : ''}" data-act="seat" data-id="${id}" aria-pressed="${ui.seat === id}">${esc(person(id).name)}</button>`
+      : `<span class="chip">${esc(person(id).name)}</span>`);
+    const row = (label, ids) => (ids.length ? `<div class="ak-side"><b>${label}</b><div class="chips">${ids.map(chip).join('')}</div></div>` : '');
+    const playing = order.slice(0, seats);
+    return `
+      <div class="setting">
+        <div class="setting-label">자리</div>
+        ${row('<i class="ak-dot"></i>검은 돌', playing.filter((id, i) => i % 2 === 0))}
+        ${row('<i class="ak-dot white"></i>흰 돌', playing.filter((id, i) => i % 2 === 1))}
+        ${row('구경', order.slice(seats))}
+        ${enabled ? '<p class="hint">두 사람을 차례로 누르면 자리를 바꿔요.</p>' : ''}
+      </div>`;
+  }
+
   function settingsBlock(key, s, enabled) {
+    if (key === 'alkkagi') return chips('mode', '인원', [['one', '1:1'], ['two', '2:2']], s.mode, enabled);
     if (key === 'whoami') {
       return [
         chips('category', '주제', [['random', '랜덤 (사람마다 다른 주제)'], ...state.catalog.whoami.categories.map(c => [c, c])], s.category, enabled, '랜덤이면 내 단어의 주제만 힌트로 보여줘요.'),
@@ -1278,7 +1317,7 @@
         <section class="card screen-next">
           <div>
             <div class="label" style="font-size:20px">참가자 ${state.players.length}명 · 다음 게임: ${esc(selected.title)}</div>
-            ${state.players.length ? playersBlock(false) : '<p class="hint" style="font-size:20px">아직 아무도 없어요.</p>'}
+            ${state.players.length ? seatingBlock(false) || playersBlock(false) : '<p class="hint" style="font-size:20px">아직 아무도 없어요.</p>'}
           </div>
           ${smallCover(selected.key)}
         </section>
@@ -2579,19 +2618,21 @@
 
   // 큰 화면(TV)과, 두는 중에 들어와 기다리는 사람이 보는 화면. 두는 사람은 판(/alkkagi/r/코드)에 있다.
   function alkkagiPage(g) {
-    const { winner, turn } = g.match;
+    const { winner } = g.match;
     const all = g.match.stones.length / 2;
-    const of = side => esc(person(g.seats.find(s => s.side === side).id).name);
-    const title = winner === null ? `${of(turn)}님 차례` : winner === 'draw' ? '무승부!' : `${of(winner)}님이 이겼어요!`;
-    const row = s => `
+    const at = side => g.seats.filter(s => s.side === side);
+    const won = side => (g.team ? `${side ? '흰' : '검은'} 돌이` : `${esc(person(at(side)[0].id).name)}님이`);
+    const title = winner === null ? `${esc(person(g.up).name)}님 차례` : winner === 'draw' ? '무승부!' : `${won(winner)} 이겼어요!`;
+    const row = side => `
         <div class="line">
-          ${pchip(s.id, s.away === null ? '' : 'off')}
-          <span class="ak-stones ${s.side ? 'white' : ''}" role="img" aria-label="남은 돌 ${g.left[s.side]}개">${Array.from({ length: all }, (_, i) => `<i class="${i < g.left[s.side] ? '' : 'gone'}"></i>`).join('')}</span>
+          ${at(side).map(s => pchip(s.id, s.away === null ? '' : 'off')).join('')}
+          <span class="ak-stones ${side ? 'white' : ''}" role="img" aria-label="남은 돌 ${g.left[side]}개">${Array.from({ length: all }, (_, i) => `<i class="${i < g.left[side] ? '' : 'gone'}"></i>`).join('')}</span>
         </div>`;
     return `
       <div class="phase-head"><div class="step">${winner === null ? '두는 중이에요' : '한 판이 끝났어요'}</div><h2>${title}</h2></div>
-      <section class="card">${g.seats.map(row).join('')}</section>
-      ${state.me ? '<div class="waiting">끝나면 대기실에서 같이 골라요</div>' : ''}`;
+      <section class="card">${[0, 1].map(row).join('')}</section>
+      ${state.me ? `<a class="btn primary big" href="/alkkagi/r/${esc(state.code)}${esc(location.search)}">판 보기</a>
+      <div class="waiting">끝나면 대기실에서 같이 골라요</div>` : ''}`;
   }
 
   // ------------------------------------------------------------ telepathy

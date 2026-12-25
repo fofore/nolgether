@@ -23,7 +23,7 @@
         <button id="out" type="button" class="btn small">나가기</button>
       </div>
       <div id="score" class="score">
-        <b>나</b><span id="mine" class="dots"></span>
+        <b id="self">나</b><span id="mine" class="dots"></span>
         <i></i>
         <span id="yours" class="dots white"></span><b id="rival"></b>
       </div>
@@ -57,7 +57,7 @@
         <p id="why" role="status"></p>
       </section>
       <section class="card">
-        <h2>같이하기<small>친구와 둘이</small></h2>
+        <h2>같이하기<small>친구와 넷까지</small></h2>
         <a id="make" class="btn primary big" href="/#make/alkkagi">방 만들기</a>
         <form id="enter" class="row">
           <input id="code" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="방 코드" aria-label="방 코드" autocomplete="off" enterkeyhint="go" />
@@ -75,6 +75,7 @@
       <section class="card">
         <p id="state" class="big" role="status">연결하는 중</p>
         <p id="with" class="line"></p>
+        <p id="against" class="line"></p>
         <button id="into" type="button" class="btn primary big" hidden></button>
         <button id="flat" type="button" class="btn big" hidden></button>
         <p id="trip" class="say" role="alert"></p>

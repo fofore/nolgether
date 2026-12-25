@@ -5,7 +5,7 @@ import { CLASSIC, Thinker, createMatch, left, makeRng, shoot, type BoardMap, typ
 
 export type Phase = 'aim' | 'think' | 'show' | 'roll' | 'over';
 
-/** 내가 아닌 쪽 */
+/** 내가 아닌 모두: 컴퓨터, 또는 친구들(같은 편도) */
 export interface Rival {
   /** 차례가 왔다 */
   ask(m: Match): void;
@@ -15,6 +15,8 @@ export interface Rival {
   drop(): void;
   /** 겨누는 모습을 이미 보여 줬으면 참: 당기는 흉내 없이 바로 친다 */
   readonly shown?: boolean;
+  /** 내 쪽 차례인 m에서 칠 사람이 나인지. 없으면 언제나 나 (같은 편이 있을 때만 아닐 수 있다) */
+  mine?(m: Match): boolean;
   /** 내가 m에서 s를 쳤다 */
   played?(m: Match, s: Shot): void;
   /** 다 굴렀다. 심판이 정한 판을 돌려준다 (내 화면의 답은 m). 아직 모르면 null */
@@ -62,7 +64,7 @@ export interface FlowSink {
 export class Flow {
   match: Match;
   phase: Phase = 'aim';
-  /** 나 */
+  /** 내 쪽. 구경하는 사람은 -1 */
   me = 0;
   /** 화면에 보이는 남은 돌 (떨어지는 순간 줄어든다) */
   readonly left: number[] = [];
@@ -87,6 +89,11 @@ export class Flow {
   /** 새 판. 먼저 할 사람을 안 적으면 지난번과 바꾼다 */
   begin(first = (this.match.first + 1) % this.match.players): void {
     this.adopt(createMatch(this.map, first));
+  }
+
+  /** m에서 내가 칠 차례인지 */
+  up(m: Match): boolean {
+    return m.winner === null && m.turn === this.me && (this.rival.mine?.(m) ?? true);
   }
 
   /** 하던 것을 버리고 이 판에서 이어 한다 */
@@ -139,7 +146,7 @@ export class Flow {
 
   private pass(): void {
     if (this.match.winner !== null) this.phase = 'over';
-    else if (this.match.turn === this.me) this.phase = 'aim';
+    else if (this.up(this.match)) this.phase = 'aim';
     else {
       this.phase = 'think';
       this.rival.ask(this.match);
