@@ -175,6 +175,8 @@ export class AnimalsView {
   readonly herd: Herd;
   /** 낙엽을 덮은 동물의 몸이 놓인 자리를 알린다 (겨루기) */
   wear: ((c: Critter, body: THREE.Matrix4) => void) | null = null;
+  /** 동물이 아닌 것의 그늘: 자리, 너비 (단계 깨기의 상자) */
+  readonly blots: { x: number; z: number; w: number }[] = [];
 
   constructor(shared: Shared, herd: Herd = { most: 26, lean: -0.62, size: 0.95 }) {
     this.herd = herd;
@@ -245,7 +247,8 @@ export class AnimalsView {
     return n > near.most ? Math.min(most, this.far.subarray(0, n).sort()[near.most - 1]!) : most;
   }
 
-  draw(list: readonly Critter[]): void {
+  /** shade = 발밑의 그늘도 */
+  draw(list: readonly Critter[], shade = true): void {
     const cut = this.cut(list);
     const n = [0, 0, 0, 0, 0];
     const m = [0, 0, 0, 0, 0];
@@ -291,7 +294,15 @@ export class AnimalsView {
       o.updateMatrix();
       if (s < SHADES) this.shades.setMatrixAt(s++, o.matrix);
     }
-    this.shades.count = s;
+    for (const { x, z, w } of this.blots) {
+      if (s >= SHADES) break;
+      o.rotation.set(0, 0, 0);
+      o.position.set(x, BOARD.top + 0.0006, z);
+      o.scale.set(w, 1, w);
+      o.updateMatrix();
+      this.shades.setMatrixAt(s++, o.matrix);
+    }
+    this.shades.count = shade ? s : 0;
     this.shades.instanceMatrix.needsUpdate = true;
     const send = (sets: Set[], used: number[]): void =>
       sets.forEach(({ mesh, state }, k) => {

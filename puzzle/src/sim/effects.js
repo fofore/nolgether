@@ -1,5 +1,6 @@
 // 특수 동물이 하는 일. 터지는 순간 "어느 칸이 몇 박 뒤에 맞는지"를 모두 정해 둔다: 그 뒤는 판(board.js)의 시계가 센다.
-import { PACE } from '../numbers.js';
+import { PACE, STAGE } from '../numbers.js';
+import { aim, around, boxLeft } from './box.js';
 import { ANIMALS, H, N, SPECIALS, W, at, far2, isSpecial, xOf, yOf } from './kinds.js';
 import { matched } from './match.js';
 import { pick } from './rng.js';
@@ -31,12 +32,14 @@ export const TIGERS = 4;
 /**
  * 이 칸의 것이 t박 뒤에 맞는다. 이미 맞기로 되어 있으면 빠른 쪽을 따른다.
  * @param {Board} b @param {number} c @param {number} t @param {number} hold @param {Special} by @param {number} ch
+ * @param {number} key 터진 특수 동물의 번호
  * @param {{ loose?: boolean, turn?: import('./board.js').Hit['turn'] }} [more]
  */
-function doom(b, c, t, hold, by, ch, more = {}) {
+function doom(b, c, t, hold, by, ch, key, more = {}) {
+  if (b.box[c]) return aim(b, c, t, hold, ch, key);
   const p = b.cells[c];
   if (!p || p.st === 'gone' || (p.hit && p.hit.t <= t)) return;
-  p.hit = { t: Math.max(1, t), hold, by, ch, loose: !!more.loose, turn: more.turn ?? null };
+  p.hit = { t: Math.max(1, t), hold, by, ch, loose: !!more.loose, turn: more.turn ?? null, key };
 }
 
 /** 터진 특수 동물의 자리는 hold박 동안 비지 않는다 @param {Board} b @param {number} c @param {number} hold @param {number} ch @returns {Piece} */
@@ -102,7 +105,7 @@ function fly(b, c, ch, flights, pair) {
   const step = PACE.dragonStep;
   const end = lead + (Math.max(...flights.map((f) => (f.dir === 'h' ? W : H))) - 1) * step + PACE.dragonLinger;
   const p = spend(b, c, end, ch);
-  for (const f of flights) pathOf(f).forEach((row, i) => row.forEach((q) => doom(b, q, lead + i * step, end - lead - i * step, 'dragon', ch)));
+  for (const f of flights) pathOf(f).forEach((row, i) => row.forEach((q) => doom(b, q, lead + i * step, end - lead - i * step, 'dragon', ch, p.id)));
   b.ev.push({ e: 'fire', act: 'fly', id: p.id, at: c, k: pair ? pair[1] : 'dragon', ch, pair, flights, lead, step });
 }
 
@@ -112,7 +115,7 @@ function burst(b, c, ch, r2, lead, pair) {
   const when = (/** @type {number} */ d2) => lead + Math.round(Math.sqrt(d2) * spread);
   const end = when(r2) + PACE.phoenixLinger;
   const p = spend(b, c, end, ch);
-  for (let q = 0; q < N; q++) if (far2(q, c) <= r2) doom(b, q, when(far2(q, c)), end - when(far2(q, c)), 'phoenix', ch);
+  for (let q = 0; q < N; q++) if (far2(q, c) <= r2) doom(b, q, when(far2(q, c)), end - when(far2(q, c)), 'phoenix', ch, p.id);
   b.ev.push({ e: 'fire', act: 'burst', id: p.id, at: c, k: 'phoenix', ch, pair, r2, lead, spread });
 }
 
@@ -129,7 +132,7 @@ function leap(b, c, ch, n, carry, pair) {
     if (!goal) break;
     d = goal.d;
     const t = i * PACE.tigerGap + PACE.tigerLeap;
-    doom(b, goal.at, t, PACE.tigerLinger, 'tiger', ch, { loose: true, turn: carry ? { k: carry, d, t: 0 } : null });
+    doom(b, goal.at, t, PACE.tigerLinger, 'tiger', ch, 0, { loose: true, turn: carry ? { k: carry, d, t: 0 } : null });
     to.push({ id: /** @type {Piece} */ (b.cells[goal.at]).id, at: goal.at, start: i * PACE.tigerGap, t });
   }
   b.ev.push({ e: 'fire', act: 'leap', id: p.id, at: c, k: 'tiger', ch, pair, to, carry, d });
@@ -150,8 +153,8 @@ function spirit(b, c, ch, animal, turn, pair) {
   const p = spend(b, c, end, ch);
   const marks = goals.map((q, i) => {
     const t = first + i * PACE.foxGap;
-    if (turn) doom(b, q, t, 1, 'fox', ch, { loose: true, turn: { k: turn, d: pick(b, 2) ? 'h' : 'v', t: end - t + i * PACE.foxTurnGap } });
-    else doom(b, q, end, PACE.foxLinger, 'fox', ch, { loose: true });
+    if (turn) doom(b, q, t, 1, 'fox', ch, p.id, { loose: true, turn: { k: turn, d: pick(b, 2) ? 'h' : 'v', t: end - t + i * PACE.foxTurnGap } });
+    else doom(b, q, end, PACE.foxLinger, 'fox', ch, p.id, { loose: true });
     return { id: /** @type {Piece} */ (b.cells[q]).id, at: q, t };
   });
   b.ev.push({ e: 'fire', act: 'spirit', id: p.id, at: c, k: 'fox', ch, pair, animal, marks, start, flight: PACE.foxFlight, end, turn });
@@ -166,7 +169,7 @@ function wipe(b, c, pair) {
   for (let q = 0; q < N; q++) end = Math.max(end, when(q));
   end += PACE.foxPairLinger;
   const p = spend(b, c, end, 1);
-  for (let q = 0; q < N; q++) doom(b, q, when(q), end - when(q), 'fox', 1);
+  for (let q = 0; q < N; q++) doom(b, q, when(q), end - when(q), 'fox', 1, p.id);
   b.ev.push({ e: 'fire', act: 'wipe', id: p.id, at: c, k: 'fox', ch: 1, pair, lead, spread });
 }
 
@@ -179,8 +182,16 @@ export function usual(b) {
 /** 노릴 수 있는 동물 @param {Board} b */
 const preyOf = (b) => b.cells.flatMap((p, c) => (p && p.st === 'rest' && !p.hit && !isSpecial(p.k) ? [c] : []));
 
+/** 단계 깨기: 백호가 여기에 내려앉으면 남은 목표에 얼마나 도움이 되나 @param {Board} b @param {number} c */
+function help(b, c) {
+  const p = b.cells[c];
+  if (b.left < 0 || !p) return 0;
+  return (p.leaf ? STAGE.help.leaf : 0) + (b.want.includes(p.k) ? STAGE.help.animal : 0) + around(c).filter((q) => boxLeft(b, q) > 0).length * STAGE.help.box;
+}
+
 /**
  * 백호가 고르는 쓸모 있는 곳: 치우면 위의 것이 내려와 새로 맞는 곳. 많이 맞을수록 좋고, 같으면 아무 데나.
+ * 단계 깨기에서는 남은 목표에 도움이 되는 곳(낙엽, 상자의 옆, 모을 동물)이 먼저다.
  * @param {Board} b @param {number} from @returns {{ at: number, d: Dir } | null}
  */
 function useful(b, from) {
@@ -188,8 +199,13 @@ function useful(b, from) {
   if (!prey.length) return null;
   const tags = b.cells.map((p) => (p && p.st !== 'gone' && !p.hit && !isSpecial(p.k) ? /** @type {Animal} */ (p.k) : null));
   const drop = (/** @type {(Animal | null)[]} */ t, /** @type {number} */ c) => {
-    for (let y = yOf(c); y > 0; y--) t[at(xOf(c), y)] = t[at(xOf(c), y - 1)];
-    t[xOf(c)] = null;
+    let to = c;
+    for (let q = c - W; q >= 0; q -= W) {
+      if (b.box[q]) continue;
+      t[to] = t[q];
+      to = q;
+    }
+    t[to] = null;
   };
   let most = -1;
   /** @type {number[]} */
@@ -200,7 +216,7 @@ function useful(b, from) {
     const t = tags.slice();
     drop(t, c);
     if (xOf(from) !== xOf(c)) drop(t, from);
-    let n = 0;
+    let n = help(b, c);
     for (let y = 0; y <= yOf(c); y++) if (matched(t, at(xOf(c), y))) n++;
     if (n > most) [most, best] = [n, [c]];
     else if (n === most) best.push(c);
@@ -214,7 +230,11 @@ function bestSpot(b, from, carry) {
   let most = -1;
   /** @type {{ at: number, d: Dir }[]} */
   let best = [];
-  const worth = b.cells.map((p) => (!p || p.st === 'gone' || p.hit ? 0 : isSpecial(p.k) ? 3 : 1));
+  const worth = b.cells.map((p, c) => {
+    if (b.box[c]) return boxLeft(b, c) > 0 ? STAGE.help.box : 0;
+    if (!p || p.st === 'gone' || p.hit) return 0;
+    return isSpecial(p.k) ? 3 : 1 + (b.left < 0 ? 0 : p.leaf ? STAGE.help.leaf : b.want.includes(p.k) ? STAGE.help.animal : 0);
+  });
   for (const c of preyOf(b)) {
     for (const d of /** @type {Dir[]} */ (carry === 'dragon' ? ['h', 'v'] : ['h'])) {
       let n = 0;

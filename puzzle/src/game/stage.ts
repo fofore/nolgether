@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { makeRoom } from '../dragon/light.ts';
 import { BOARD, CELL, COLS, HALF_D, HALF_W, ROWS } from '../dragon/numbers.ts';
 import { TableShade } from '../dragon/table-shade.ts';
-import { layout, layoutDuel, type Layout, type Shape } from '../layout.ts';
+import { layout, layoutClimb, layoutDuel, layoutTour, type Layout, type Shape } from '../layout.ts';
 import { LONG, ROOM } from './rope.ts';
 import type { View } from './view.ts';
 
@@ -11,6 +11,8 @@ import type { View } from './view.ts';
 export const EYE = { pitch: 1.13, far: 1.6 } as const; // 임시값
 /** 손가락이 짚는 높이: 이 높이의 판을 짚은 것으로 친다 (동물 몸의 가운데) */
 const TOUCH = 0.02; // 임시값
+/** 판 곁의 글을 어떻게 놓나 */
+const LAY = { free: layout, duel: layoutDuel, climb: layoutClimb, tour: layoutTour } as const;
 /** 선명함의 단계 */
 const SHARP = [2, 1.6, 1.3, 1] as const;
 
@@ -84,9 +86,9 @@ export class Stage {
     return [p.x / deep, -(y * c - z * s) / deep];
   }
 
-  /** duel = 겨루기: 밧줄과 상대의 작은 판까지 놓는다 */
-  resize(w: number, h: number, safe: { top: number; bottom: number; left: number; right: number }, duel = false): Layout {
-    const spot = (this.spot = (duel ? layoutDuel : layout)(w, h, safe, this.shape));
+  /** duel = 겨루기: 밧줄과 상대의 작은 판까지, climb = 단계 깨기: 목표와 남은 횟수까지, tour = 튜토리얼: 할 말까지 놓는다 */
+  resize(w: number, h: number, safe: { top: number; bottom: number; left: number; right: number }, how: keyof typeof LAY = 'free'): Layout {
+    const spot = (this.spot = LAY[how](w, h, safe, this.shape));
     if (this.renderer.xr.isPresenting) return spot;
     this.renderer.setPixelRatio(Math.min(SHARP[this.grade]!, devicePixelRatio || 1));
     this.renderer.setSize(w, h, false);

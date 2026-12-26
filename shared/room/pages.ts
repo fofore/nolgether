@@ -1,4 +1,5 @@
 // 두 놀이가 같은 모양으로 쓰는 화면: 시작, 모이는 중, 3·2·1, 결과. 글과 단추의 모양과 자리는 알까기(alkkagi/index.html)를 따른다.
+import { Cover } from './cover.ts';
 import type { End, Key, RoomLink, Table } from './link.ts';
 
 const END: Record<End, string> = {
@@ -24,6 +25,18 @@ interface Press {
   label: string;
   on: () => void;
 }
+/** 차례로 깨는 단계들: 이 방식을 골랐을 때 큰 단추가 "7단계 하기"가 되고, 단계 고르기가 붙는다 */
+interface Stages {
+  /** 어느 방식(modes의 id)인가 */
+  mode: string;
+  count: number;
+  /** 몇 단계까지 깼나 */
+  done: () => number;
+  /** 튜토리얼의 이름. 있으면 혼자 하기 옆에 작은 단추가 붙고, 고르면 stage가 TOUR로 온다 */
+  tour?: string;
+}
+/** 단계 대신 튜토리얼 */
+export const TOUR = -1;
 interface Options {
   key: Key;
   title: string;
@@ -31,12 +44,14 @@ interface Options {
   line: string;
   /** 맨 아래, 어떻게 하는지 한 줄 */
   how: string;
+  /** 그 옆의 작은 단추 */
+  help?: Press;
   /** 같이하기 옆의 작은 글: '친구와 열까지' */
   many: string;
   /** note = 혼자 하기 옆의 작은 글 (최고 점수), levels는 levelsFor를 골랐을 때만 (없으면 언제나) */
-  solo: { note?: () => string; modes?: Choice[]; levels?: Choice[]; levelsFor?: string };
+  solo: { note?: () => string; modes?: Choice[]; levels?: Choice[]; levelsFor?: string; stages?: Stages };
   /** 돌려준 약속이 깨지면 "켜지 못했어요"가 보인다 */
-  onSolo: (o: { mode: string; level: string; xr: boolean }) => void | Promise<unknown>;
+  onSolo: (o: { mode: string; level: string; xr: boolean; stage: number }) => void | Promise<unknown>;
   onRoom: (o: { xr: boolean }) => void | Promise<unknown>;
 }
 interface Result {
@@ -45,6 +60,10 @@ interface Result {
   /** off = 눌렀고 다른 사람을 기다리는 중 */
   again: Press & { off?: boolean };
   out: Press;
+  /** 줄 대신 작은 그림들: 못 채운 목표 */
+  pics?: { src: string; text: string; name: string }[];
+  /** 제목을 흰 글씨로 (이긴 것이 아니다). 없으면 줄에서 내 자리를 보고 정한다 */
+  soft?: boolean;
   /** 넓은 화면에서는 오른쪽으로 비켜 준다 */
   side?: boolean;
 }
@@ -60,6 +79,10 @@ const HTML = `
     <div class="rp-pick" data-at="levels" hidden></div>
     <button type="button" class="rp-btn big light" data-at="soloXr" hidden></button>
     <button type="button" class="rp-btn big" data-at="solo">여기서 하기</button>
+    <div class="rp-row" data-at="climb" hidden>
+      <button type="button" class="rp-btn big" data-at="next"></button>
+      <button type="button" class="rp-btn big" data-at="choose">단계 고르기</button>
+    </div>
     <p class="rp-why" data-at="soloWhy" role="status"></p>
   </section>
   <section class="rp-card">
@@ -72,6 +95,10 @@ const HTML = `
     <p class="rp-say" data-at="wrong" role="alert"></p>
   </section>
   <p class="rp-how" data-at="how"></p>
+</main></div>
+<div class="rp-page" data-at="pick" hidden><main class="rp-in rp-steps">
+  <header class="rp-top"><h1>단계 고르기</h1><button type="button" class="rp-exit" data-at="back">닫기</button></header>
+  <ol class="rp-grid" data-at="grid"></ol>
 </main></div>
 <div class="rp-page" data-at="gather" hidden><main class="rp-in">
   <header class="rp-top"><h1 data-at="name"></h1><button type="button" class="rp-exit" data-at="exit">나가기</button></header>
@@ -87,6 +114,7 @@ const HTML = `
 <div class="rp-result" data-at="result" hidden><section class="rp-card" role="dialog" aria-labelledby="rp-won">
   <p class="rp-won" id="rp-won" data-at="won"></p>
   <ol class="rp-rows" data-at="rows"></ol>
+  <ul class="rp-pics" data-at="pics" hidden></ul>
   <div class="rp-end">
     <button type="button" class="rp-btn big primary" data-at="again"></button>
     <button type="button" class="rp-btn big plain" data-at="out"></button>
@@ -116,6 +144,11 @@ export class RoomPages {
   private flat = false;
   private busy = false;
   private asked = 0;
+  /** 시작할 단계 (0 = 아직 안 깬 첫 단계, TOUR = 튜토리얼), 단계를 고르는 중인지 */
+  private stage = 0;
+  private picking = false;
+  private readonly cover = new Cover(() => this.unpick());
+  private readonly tour: HTMLElement | null = null;
   private counted: number | null = null;
   private shown = '';
 
@@ -137,12 +170,28 @@ export class RoomPages {
     at.many!.textContent = o.many;
     // 같이하기는 놀게더의 대기실에서: 이 게임이 골라진 방을 만들러 간다. 주소 끝의 #이름은 홈에서 보던 탭 (만들 방의 종류)
     (at.make as HTMLAnchorElement).href = `/${location.search}#make/${o.key}${location.hash.replace('#', '/')}`;
+    if (o.help) {
+      const b = pill(o.help.label, o.help.on);
+      at.how!.append(' ', b);
+    }
+    if (o.solo.stages?.tour) {
+      this.tour = pill(o.solo.stages.tour, () => {
+        this.stage = this.stage === TOUR ? 0 : TOUR;
+        this.paint();
+        // 안경을 쓸 수 있는 기기에서는 어떻게 할지 고른다 (단계 고르기와 같다)
+        if (this.stage && !this.ok && !this.able) this.go('solo', false);
+      });
+      at.note!.after(this.tour);
+    }
     this.recall();
     this.choices('modes', o.solo.modes, 'mode');
     this.choices('levels', o.solo.levels, 'level');
 
     at.soloXr!.addEventListener('click', () => this.go('solo', true));
     at.solo!.addEventListener('click', () => this.go('solo', false));
+    at.next!.addEventListener('click', () => this.go('solo', false));
+    at.choose!.addEventListener('click', () => this.pick());
+    at.back!.addEventListener('click', () => void this.cover.close());
     at.roomXr!.addEventListener('click', () => this.go('room', true));
     at.room!.addEventListener('click', () => this.go('room', false));
     at.form!.addEventListener('submit', (e) => {
@@ -185,9 +234,14 @@ export class RoomPages {
 
   show(page: Page): void {
     if (page !== this.page && page !== 'none') this.failed = '';
-    if (page === 'start' && this.page !== 'start') this.at.note!.textContent = this.o.solo.note?.() ?? '';
+    if (page === 'start' && this.page !== 'start') {
+      this.at.note!.textContent = this.o.solo.note?.() ?? '';
+      this.stage = 0;
+    }
+    if (page !== 'start' && this.picking) void this.cover.close();
     this.page = page;
-    this.at.start!.hidden = page !== 'start';
+    this.at.start!.hidden = page !== 'start' || this.picking;
+    this.at.pick!.hidden = !this.picking;
     this.at.gather!.hidden = page !== 'gather';
     this.paint();
   }
@@ -220,8 +274,21 @@ export class RoomPages {
     if (text === this.shown) return;
     this.shown = text;
     card.classList.toggle('side', o.side === true);
+    card.classList.toggle('bare', !o.rows.length && !o.pics?.length);
     at.won!.textContent = o.title;
-    at.won!.classList.toggle('sad', o.rows.some((r) => r.me && r.place !== 1));
+    at.won!.classList.toggle('sad', o.soft ?? o.rows.some((r) => r.me && r.place !== 1));
+    at.rows!.hidden = !o.rows.length;
+    at.pics!.hidden = !o.pics?.length;
+    at.pics!.replaceChildren(
+      ...(o.pics ?? []).map((p) => {
+        const li = document.createElement('li');
+        const img = document.createElement('img');
+        img.src = p.src;
+        img.alt = p.name;
+        li.append(img, part('b', p.text));
+        return li;
+      }),
+    );
     at.rows!.replaceChildren(
       ...o.rows.map((r) => {
         const li = line(r.color, r.name, r.value);
@@ -278,6 +345,54 @@ export class RoomPages {
     return !!levels?.length && (!levelsFor || !modes || this.picked.mode === levelsFor);
   }
 
+  // ── 단계 ──────────────────────────────────────
+
+  /** 단계를 고르는 방식을 골랐으면 그 단계들 */
+  private get stages(): Stages | null {
+    const { stages } = this.o.solo;
+    return stages && this.picked.mode === stages.mode ? stages : null;
+  }
+  /** 아직 안 깬 첫 단계. 다 깼으면 0 */
+  private static next(s: Stages): number {
+    return s.done() < s.count ? s.done() + 1 : 0;
+  }
+  private unpick(): void {
+    this.picking = false;
+    this.at.start!.hidden = this.page !== 'start';
+    this.at.pick!.hidden = true;
+    this.at.choose!.focus({ preventScroll: true });
+  }
+  private pick(): void {
+    const s = this.stages;
+    if (!s) return;
+    this.cover.open();
+    this.picking = true;
+    this.at.start!.hidden = true;
+    this.at.pick!.hidden = false;
+    const next = RoomPages.next(s);
+    this.at.grid!.replaceChildren(
+      ...Array.from({ length: s.count }, (_, i) => {
+        const n = i + 1;
+        const li = document.createElement('li');
+        const b = part('button', String(n)) as HTMLButtonElement;
+        b.type = 'button';
+        b.className = n <= s.done() ? 'done' : n === next ? 'now' : 'shut';
+        b.disabled = n > s.done() && n !== next;
+        b.setAttribute('aria-label', `${n}단계${n <= s.done() ? ' 완료' : b.disabled ? ' 잠김' : ''}`);
+        b.addEventListener('click', () => {
+          this.stage = n;
+          void this.cover.close();
+          this.paint();
+          // 안경을 쓸 수 있는 기기에서는 어떻게 할지 시작 화면에서 고른다
+          if (!this.ok && !this.able) this.go('solo', false);
+        });
+        li.append(b);
+        return li;
+      }),
+    );
+    this.at.grid!.querySelector<HTMLElement>('.now')?.focus({ preventScroll: true });
+  }
+
   // ── 들어가기 ──────────────────────────────────────
 
   private go(where: 'solo' | 'room', xr: boolean): void {
@@ -294,7 +409,8 @@ export class RoomPages {
     // 혼합현실은 단추를 누른 그 자리에서만 켤 수 있다: 기다리지 않고 바로 부른다
     let out: void | Promise<unknown>;
     try {
-      out = where === 'solo' ? this.o.onSolo({ mode, level: this.leveled ? level : '', xr }) : this.o.onRoom({ xr });
+      const s = this.stages;
+      out = where === 'solo' ? this.o.onSolo({ mode, level: this.leveled ? level : '', xr, stage: s ? this.stage || RoomPages.next(s) || 1 : 0 }) : this.o.onRoom({ xr });
     } catch (e) {
       out = Promise.reject(e);
     }
@@ -341,8 +457,22 @@ export class RoomPages {
     at.modes!.hidden = !this.o.solo.modes?.length;
     at.levels!.hidden = !this.leveled;
     for (const [box, id] of [[at.modes!, picked.mode], [at.levels!, picked.level]] as const) for (const b of box.children) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.id === id));
+    const s = this.stages;
+    const no = s ? this.stage || RoomPages.next(s) : 0;
     const xr = this.xrButton(at.soloXr!, '혼합현실로 시작');
+    if (s && !no) at.soloXr!.hidden = true; // 다 깼다: 단계부터 고른다
     at.solo!.classList.toggle('light', !xr);
+    at.solo!.hidden = !!s;
+    at.climb!.hidden = !s;
+    if (this.o.solo.stages) at.note!.textContent = s && s.done() ? (s.done() < s.count ? `${s.done()} / ${s.count} 완료` : '모두 깼어요!') : '';
+    at.next!.hidden = !no;
+    at.next!.textContent = no === TOUR ? `${s!.tour} 하기` : `${no}단계 하기`;
+    if (this.tour) {
+      this.tour.hidden = !s;
+      this.tour.setAttribute('aria-pressed', String(no === TOUR));
+    }
+    at.next!.classList.toggle('light', !xr);
+    at.choose!.classList.toggle('light', !no);
     at.soloWhy!.textContent = this.failed || this.why;
   }
 
@@ -391,6 +521,13 @@ export class RoomPages {
   }
 }
 
+/** 글 곁의 작은 단추 */
+function pill(label: string, on: () => void): HTMLElement {
+  const b = part('button', label, 'rp-pill') as HTMLButtonElement;
+  b.type = 'button';
+  b.addEventListener('click', on);
+  return b;
+}
 function part(tag: string, text: string, cls = ''): HTMLElement {
   const e = document.createElement(tag);
   e.textContent = text;

@@ -1,0 +1,84 @@
+// 단계 깨기 한 판: 규칙(sim/stage.js)을 굴리고, 화면에 보이는 목표의 숫자를 센다. 숫자는 규칙이 센 것보다 조금 늦다: 빛이 그림에 닿아야 준다.
+import type { Board, Ev } from '../sim/board.js';
+import { createStage, step } from '../sim/stage.js';
+import { STAGES, type GoalKind } from '../stages.js';
+
+export const LAST = STAGES.length;
+/** 소리 내어 읽을 이름 */
+export const NAME: Record<GoalKind, string> = { frog: '개구리', penguin: '펭귄', chick: '병아리', rabbit: '토끼', owl: '부엉이', tiger: '백호', dragon: '용', phoenix: '불사조', fox: '구미호', leaf: '낙엽', box: '상자' };
+
+export interface Goal {
+  k: GoalKind;
+  /** 화면에 적힌 남은 수 */
+  left: number;
+  /** 줄어들 때마다 하나씩 */
+  beat: number;
+}
+
+export class Climb {
+  readonly no: number;
+  readonly tip: string;
+  readonly goals: Goal[];
+  private readonly stage: ReturnType<typeof createStage>;
+
+  constructor(no: number, seed = Math.floor(Math.random() * 2 ** 32)) {
+    this.no = no;
+    this.stage = createStage(no, seed, true);
+    this.tip = STAGES[no - 1]?.tip ?? '';
+    this.goals = this.stage.goals.map(({ k, need }) => ({ k, left: need, beat: 0 }));
+  }
+  get board(): Board {
+    return this.stage.board;
+  }
+  /** 남은 횟수 */
+  get left(): number {
+    return this.board.left;
+  }
+  set left(n: number) {
+    this.board.left = n;
+  }
+  get over(): 'won' | 'lost' | null {
+    return this.stage.over;
+  }
+  /** 손댈 수 있나 */
+  get open(): boolean {
+    return !this.over && this.left > 0;
+  }
+  beat(): Ev[] {
+    return step(this.stage);
+  }
+  need(k: GoalKind): number {
+    return this.goals.find((g) => g.k === k)?.left ?? 0;
+  }
+  private real(k: GoalKind): number {
+    const g = this.stage.goals.find((o) => o.k === k);
+    return g ? g.need - g.got : 0;
+  }
+  /** 빛 하나가 그림에 닿았다. 다 찼으면 'full' */
+  got(k: GoalKind): 'less' | 'full' | '' {
+    const g = this.goals.find((o) => o.k === k);
+    if (!g || g.left <= this.real(k)) return '';
+    g.beat++;
+    return --g.left ? 'less' : 'full';
+  }
+  /** 날아가는 빛이 없으면 규칙이 센 것과 같게. 이렇게 다 찬 것들을 돌려준다 */
+  even(flying: (k: GoalKind) => number): GoalKind[] {
+    const full: GoalKind[] = [];
+    for (const g of this.goals) {
+      const real = this.real(g.k);
+      if (g.left <= real || flying(g.k)) continue;
+      g.left = real;
+      g.beat++;
+      if (!real) full.push(g.k);
+    }
+    return full;
+  }
+  /** 화면의 숫자가 규칙을 따라잡았나 */
+  get shown(): boolean {
+    return this.goals.every((g) => g.left <= this.real(g.k));
+  }
+  /** 시험판: 바로 깬다 */
+  win(): void {
+    for (const g of this.stage.goals) g.got = g.need;
+  }
+}

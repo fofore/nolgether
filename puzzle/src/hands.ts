@@ -18,6 +18,13 @@ interface Press {
   done: boolean;
 }
 
+/** 튜토리얼에서 시킨 일인가: 칸이 하나면 그것을 누르기, 둘이면 그 둘을 바꾸기 (어느 쪽에서 밀든) */
+function asked(only: readonly number[], at: number, w: Wish, b: Board): boolean {
+  if (!w.to && !w.dx && !w.dy) return only.length === 1 && only[0] === at;
+  const to = w.to ? b.cells.findIndex((q) => q?.id === w.to) : at + w.dx + w.dy * W;
+  return only.length === 2 && at !== to && only.includes(at) && only.includes(to);
+}
+
 export class Hands {
   private wishes: Wish[] = [];
   private readonly presses = new Map<number, Press>();
@@ -32,6 +39,10 @@ export class Hands {
   onGo: (id: number, held: Hands['held']) => void = () => {};
   /** 낙엽을 덮어 못 옮기는 동물이다 (겨루기) */
   onStuck: (id: number) => void = () => {};
+  /** 지금 시킨 일이 아니다: 살짝 흔들리기만 (튜토리얼) */
+  onBar: (id: number, held: Hands['held']) => void = () => {};
+  /** 상자 쪽으로 밀었다: 상자는 꿈쩍 않는다 (단계 깨기) */
+  onBox: (at: number, id: number, held: Hands['held']) => void = () => {};
 
   reset(): void {
     this.wishes = [];
@@ -75,11 +86,13 @@ export class Hands {
     const at = b.cells.findIndex((q) => q?.id === p.id);
     if (at < 0) return;
     if (b.cells[at]!.leaf) return this.onStuck(p.id);
+    // 튜토리얼: 시킨 칸만 고르거나 누를 수 있다. 둘을 바꾸라고 했으면 신비한 동물도 고르기만 한다
+    if (b.only && !b.only.includes(at)) return b.only.length ? this.onBar(p.id, null) : undefined;
     const from = this.chosen ? b.cells.findIndex((q) => q?.id === this.chosen) : -1;
     if (from >= 0 && beside(from, at)) {
       this.want({ id: this.chosen, dx: 0, dy: 0, to: p.id });
       this.chosen = 0;
-    } else if (isSpecial(b.cells[at]!.k)) {
+    } else if (isSpecial(b.cells[at]!.k) && b.only?.length !== 2) {
       this.chosen = 0;
       this.want({ id: p.id, dx: 0, dy: 0, to: 0 });
     } else {
@@ -108,7 +121,13 @@ export class Hands {
       const at = b.cells.findIndex((p) => p?.id === w.id);
       const p = b.cells[at];
       let done = !p || p.st === 'gone' || !!p.hit;
-      if (!done) {
+      // 튜토리얼: 움직이는 동안에는 기다렸다가, 시킨 일이면 한다
+      if (!done && b.only?.length && !asked(b.only, at, w, b)) {
+        this.onBar(w.id, this.held);
+        this.held = null;
+        return false;
+      }
+      if (!done && b.only?.length !== 0) {
         if (!w.to && !w.dx && !w.dy) done = tap(b, at);
         else {
           const to = w.to ? b.cells.findIndex((q) => q?.id === w.to) : inside(xOf(at) + w.dx, yOf(at) + w.dy) ? at + w.dx + w.dy * W : -1;
@@ -116,6 +135,9 @@ export class Hands {
           if (to < 0 || !beside(at, to)) done = true;
           else if (under) {
             this.onStuck(under.id);
+            done = true;
+          } else if (b.box[to]) {
+            this.onBox(to, w.id, this.held);
             done = true;
           } else if (ready(p) && ready(b.cells[to])) {
             const held = this.held;

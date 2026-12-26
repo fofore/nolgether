@@ -10,11 +10,12 @@ export function keep(id: string, board: Board): void {
     // 저장이 막힌 브라우저: 합은 서버가 안다
   }
 }
-/** 이 판을 하던 것이 있으면 */
+/** 이 판을 하던 것이 있으면. 옛 버전이 적어 둔 판(상자와 남은 횟수가 없다)은 이어 할 수 없다: 버린다 */
 export function kept(id: string): Board | null {
   try {
     const s = JSON.parse(sessionStorage.getItem(KEY) ?? 'null') as { id: string; board: Board } | null;
-    return s?.id === id && s.board.cells.length === 56 ? s.board : null;
+    const b = s?.id === id ? s.board : null;
+    return b?.cells?.length === 56 && b.box?.length === 56 && typeof b.left === 'number' ? b : null;
   } catch {
     return null;
   }

@@ -1,6 +1,7 @@
 // 시험판: 주소 끝에 ?test 를 붙였을 때만 나온다. 특수 동물 하나 또는 둘을 판 가운데에 놓아 준다.
 import type { Game } from '../main.ts';
 import type { Layout } from '../layout.ts';
+import { LAST } from '../climb/climb.ts';
 import { ANIMALS, N, SPECIALS, at, xOf, yOf, type Dir, type Special } from '../sim/kinds.js';
 import { createBoard, place } from '../sim/board.js';
 
@@ -45,6 +46,21 @@ export function open(game: Game): void {
   });
   slow.setAttribute('aria-pressed', 'false');
   SPECIALS.forEach((a, i) => SPECIALS.slice(i).forEach((b) => add(1, `${NAME[a]}+${NAME[b]}`, () => put([a], [b]))));
+
+  // 단계 깨기: 바로 고르기, 한 번 남기기, 바로 깨기
+  const pick = document.createElement('select');
+  pick.append(new Option('단계', '', true, true), ...Array.from({ length: LAST }, (_, i) => new Option(`${i + 1}단계`, String(i + 1))));
+  pick.addEventListener('change', () => {
+    void game.begin({ mode: 'stage', level: '', xr: false, stage: Number(pick.value) });
+    pick.selectedIndex = 0;
+  });
+  rows[0]!.prepend(pick);
+  pick.after(
+    add(0, '한 번 남기기', () => {
+      if (game.climb?.open) game.climb.left = 1;
+    }),
+    add(0, '바로 깨기', () => game.climb?.win()),
+  );
 
   const fit = (s: Layout) => {
     box.className = s.test.side ? 'side' : s.info.y - s.test.y < 90 ? 'strip one' : 'strip';

@@ -3,4 +3,5 @@ import './room.css';
 
 export { RULES } from './rules.js';
 export { RoomLink, roomCode, type End, type Key, type Seat, type Table } from './link.ts';
-export { RoomPages, type Row } from './pages.ts';
+export { RoomPages, TOUR, type Row } from './pages.ts';
+export { Cover } from './cover.ts';

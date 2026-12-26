@@ -1,16 +1,25 @@
-// 혼합현실에서 판 곁에 서는 표지판. 뒤: 이름과 센 수. 오른쪽: 단추. 겨루기면 뒤에 두 이름과 시간, 왼쪽에 상대의 작은 판, 끝나면 뒤에 결과 쪽지. 글과 단추의 크기는 판을 따라가지 않고, 눈에 보이는 크기가 늘 비슷하다. (알까기의 표지판에서 옮겨 옴)
+// 혼합현실에서 판 곁에 서는 표지판. 뒤: 이름과 센 수. 오른쪽: 단추. 단계 깨기면 뒤에 단계와 목표와 남은 횟수, 겨루기면 뒤에 두 이름과 시간, 왼쪽에 상대의 작은 판. 끝나면 뒤에 결과 쪽지. 글과 단추의 크기는 판을 따라가지 않고, 눈에 보이는 크기가 늘 비슷하다. (알까기의 표지판에서 옮겨 옴)
 import * as THREE from 'three';
 import type { Table } from '../../../../shared/table/index.ts';
 import { BOARD } from '../../dragon/numbers.ts';
+import { NAME, type Climb, type Goal } from '../../climb/climb.ts';
+import type { Icons } from '../../climb/icons.ts';
+import type { Tour } from '../../climb/tour.ts';
 import { HURRY, clock } from '../../duel/hud.ts';
 import type { Match, Player } from '../../duel/match.ts';
 import type { Mini } from '../../duel/mini.ts';
+import { sceneIn, shapesIn } from '../../help/art.ts';
+import { DEEDS, SHAPES } from '../../help/deeds.ts';
+import { LESSONS } from '../../lessons.js';
+import { CLIMB } from '../../numbers.js';
+import { STAGES } from '../../stages.js';
 import { ROOM } from '../rope.ts';
 
-export type SignId = 'again' | 'sound' | 'quit';
+export type SignId = 'again' | 'help' | 'sound' | 'quit';
 export interface SignText {
   count: number;
   again: string;
+  help: string;
   sound: string;
   quit: string;
   /** 처음 하는 사람에게 하는 말 (없으면 '') */
@@ -18,12 +27,24 @@ export interface SignText {
   /** 겨루는 중이면 그 판과 상대의 작은 판 */
   match: Match | null;
   mini: Mini | null;
+  /** 단계를 깨는 중이면 그 판과 목표의 그림 */
+  climb: Climb | null;
+  /** 튜토리얼을 하는 중이면 그 진행 */
+  tour: Tour | null;
+  /** 신비한 동물 도움말을 세워 두었나 */
+  helped: boolean;
+  icons: Icons;
   card: Card | null;
 }
+/** 무엇을 하는 중인가에 따라 다르게 놓는다 */
+export type Way = '' | 'duel' | 'climb';
 /** 결과, 또는 끝났다는 말 */
 export interface Card {
   title: string;
   rows: { name: string; color: string; value: string; me: boolean }[];
+  /** 단계 깨기: 못 채운 목표. soft = 이긴 것이 아니다 */
+  goals?: Goal[];
+  soft?: boolean;
   yes: { label: string; off: boolean } | null;
   no: string;
 }
@@ -61,6 +82,11 @@ const MENU: Spot = { far: 0.75, least: 0.75, most: 2.4, lean: -0.72, up: 0.6, tu
 /** 겨루기: 상대의 작은 판은 왼쪽에. 단추와 마주 보게 */
 const MINI: Spot = { ...MENU, turn: 0.25, across: 0.5 };
 
+/** 도움말도 왼쪽에. 겨루기면 상대의 작은 판 위에 */
+const HELP: Spot = { ...MINI, across: 0.55 }; // 임시값
+/** 도움말의 한 줄: 동물 하나 */
+const ROW = 0.078;
+
 /** 네모난 단추 (표지판의 왼쪽 위에서, 방의 미터) */
 interface Plate {
   id: SignId;
@@ -69,10 +95,21 @@ interface Plate {
   w: number;
   h: number;
 }
+/** 단계 깨기의 목표 하나가 차지하는 너비와 그림의 크기 */
+const SLOT = { w: 0.106, pic: 0.05, y: 0.092 } as const;
 const WIDE = 0.13;
 const stack = (ids: readonly SignId[]): Plate[] => ids.map((id, i) => ({ id, x: 0.01, y: 0.01 + i * 0.054, w: WIDE, h: 0.044 }));
 type Word = (s: string, x: number, y: number, size: number, color: string, align?: CanvasTextAlign, weight?: number, most?: number) => number;
 type Box = (x: number, y: number, w: number, h: number, r: number, fill: string) => void;
+
+/** 종이에 미터로 그린다 */
+function drawn(g: CanvasRenderingContext2D, paint: () => void): void {
+  g.save();
+  g.scale(PX, PX);
+  g.imageSmoothingQuality = 'high';
+  paint();
+  g.restore();
+}
 
 class Panel {
   /** 지금 누를 수 있는 단추 */
@@ -137,17 +174,21 @@ export class Signs {
   /** 센 수가 적힌 자리 (방): 떠나는 빛이 이리로 간다 */
   readonly home = new THREE.Vector3();
   private readonly count = new Panel(0.27, 0.088);
-  private readonly menu = new Panel(WIDE + 0.02, 0.172, stack(['again', 'sound', 'quit']));
+  private readonly menu = new Panel(WIDE + 0.02, 0.226, stack(['again', 'help', 'sound', 'quit']));
   private readonly tip = new Panel(0.3, 0.042);
   // ── 겨루기
   private readonly versus = new Panel(0.36, 0.1);
-  private readonly less = new Panel(WIDE + 0.02, 0.118, stack(['sound', 'quit']));
+  private readonly less = new Panel(WIDE + 0.02, 0.172, stack(['help', 'sound', 'quit']));
   private readonly far = new Panel(0.146, 0.186);
   private readonly number = new Panel(0.17, 0.12);
   private readonly card = new Panel(0.34, 0.196);
-  private readonly all = [this.count, this.menu, this.tip, this.versus, this.less, this.far, this.number, this.card];
+  // ── 단계 깨기
+  private readonly climb = new Panel(0.36, 0.128);
+  private readonly help = new Panel(0.366, 0.02 + ROW * DEEDS.length);
+  private readonly all = [this.help, this.climb, this.count, this.menu, this.tip, this.versus, this.less, this.far, this.number, this.card];
   private laid = '';
   private duel = false;
+  private climbs = false;
   /** 낙엽이 오는 곳 (방): 상대의 작은 판 */
   readonly gate = new THREE.Vector3();
   private readonly v = new THREE.Vector3();
@@ -159,26 +200,28 @@ export class Signs {
     // 글꼴은 글자 묶음마다 따로 받아진다: 올 때마다 다시 그린다
     const redo = (): void => this.all.forEach((p) => p.forget());
     document.fonts?.addEventListener('loadingdone', redo);
-    void document.fonts?.load(`700 40px 'Pretendard Variable'`, '동물 퍼즐 깨기 치운 동물 처음부터 정말 다시? 소리 켬 끔 나가기 나갈까요? 동물을 꼬집어 옆으로 밀어요 방아쇠로 집어 이겼어요! 비겼어요! 졌지만 잘했어요! 한 판 더 같이 친구를 기다리는 중 다시 연결하는 중 게임이 끝났어요 대기실로 다른 창에서 하고 있어요 잠시 나갔어요 컴퓨터 시작! 나 0123456789:').then(redo, () => {});
+    void document.fonts?.load(`700 40px 'Pretendard Variable'`, '동물 퍼즐 깨기 치운 동물 처음부터 정말 다시? 소리 켬 끔 나가기 나갈까요? 동물을 꼬집어 옆으로 밀어요 방아쇠로 집어 이겼어요! 비겼어요! 졌지만 잘했어요! 한 판 더 같이 친구를 기다리는 중 다시 연결하는 중 게임이 끝났어요 대기실로 다른 창에서 하고 있어요 잠시 나갔어요 컴퓨터 시작! 나 단계 남은 번 완료! 다음 조금만 더! 모두 깼어요! 도움말 닫기 튜토리얼 건너뛰기 준비 끝! 하기 한 번 0123456789:/' + STAGES.map((s) => s.tip ?? '').join('') + DEEDS.map((d) => d.make + d.does + NAME[d.k]).join('') + LESSONS.flatMap((l) => l.acts.map((a) => a.say + a.then)).join('')).then(redo, () => {});
   }
 
   /** 판이 움직였을 때만 다시 놓는다: 고개를 움직여도 가만히 있다 */
-  lay(table: Table, head: THREE.Vector3, duel = false): void {
-    const key = `${table.version}${duel}`;
+  lay(table: Table, head: THREE.Vector3, way: Way = ''): void {
+    const key = `${table.version}${way}`;
     if (this.laid === key) return;
     this.laid = key;
-    this.duel = duel;
+    const duel = (this.duel = way === 'duel');
+    const climbs = (this.climbs = way === 'climb');
     const { side, scale } = table;
     const thick = BOARD.top * scale;
     // 뒤 끝의 너머. 맨 뒷줄 동물의 머리에 가리지 않게 살짝 위로
     // 겨루기면 그 앞에 밧줄이 있다: 밧줄의 동물 너머로
     const [deepest, over] = duel ? [side.deep + (ROOM.gap + ROOM.over) * scale, (ROOM.up + 0.03) * scale] : [side.deep, 0.03 * scale];
     const back = (p: Panel, half: number): void => this.put(p, COUNT, table, head, (m, v) => table.around(v, 0, thick + over + half * m, deepest + 0.06 * m));
-    const sign = duel ? this.versus : this.count;
-    back(sign, duel ? 0.053 : 0.045);
+    const sign = duel ? this.versus : climbs ? this.climb : this.count;
+    back(sign, duel ? 0.053 : climbs ? 0.067 : 0.045);
     const c = sign.mesh;
-    this.place(this.tip, this.v.setFromMatrixColumn(c.matrix, 1).multiplyScalar(duel ? 0.079 : 0.075).add(c.position), c.rotation.x, c.rotation.y, c.scale.x);
+    this.place(this.tip, this.v.setFromMatrixColumn(c.matrix, 1).multiplyScalar(duel ? 0.079 : climbs ? 0.095 : 0.075).add(c.position), c.rotation.x, c.rotation.y, c.scale.x);
     this.home.set(-0.02, -0.012, 0.004).applyMatrix4(c.matrix);
+    if (climbs) back(this.card, 0.1);
     if (duel) {
       back(this.card, 0.1);
       this.place(this.number, this.v.setFromMatrixColumn(c.matrix, 1).multiplyScalar(0.125).add(c.position), c.rotation.x, c.rotation.y, c.scale.x);
@@ -186,7 +229,8 @@ export class Signs {
     // 오른쪽. 판이 넓어지면 뒤쪽 모서리로 물러나며 올라온다: 고개를 크게 돌리지 않아도 보인다
     const wide = THREE.MathUtils.smoothstep(side.deep, 0.5, 0.95); // 임시값
     const deep = THREE.MathUtils.lerp(side.deep * 0.52, side.deep, wide);
-    for (const p of [this.menu, this.less]) this.put(p, MENU, table, head, (m, v) => table.around(v, side.right + 0.115 * m, 0.075 * m + (thick + 0.03 * m) * wide, deep));
+    for (const p of [this.menu, this.less]) this.put(p, MENU, table, head, (m, v) => table.around(v, side.right + 0.115 * m, (0.075 + (p.h - 0.172) * 0.4) * m + (thick + 0.03 * m) * wide, deep));
+    this.put(this.help, HELP, table, head, (m, v) => table.around(v, -side.left - 0.215 * m, (duel ? 0.36 : 0.15) * m + (thick + 0.03 * m) * wide, deep));
     if (duel) {
       this.put(this.far, MINI, table, head, (m, v) => table.around(v, -side.left - 0.11 * m, 0.09 * m + (thick + 0.03 * m) * wide, deep));
       this.gate.set(0, -0.012, 0.01).applyMatrix4(this.far.mesh.matrix);
@@ -214,23 +258,32 @@ export class Signs {
   }
 
   update(s: SignText, hot: SignId | ''): void {
-    const { match: m, card } = s;
+    const { match: m, climb: c, tour: t, card } = s;
     const duel = this.duel && m !== null;
-    this.count.mesh.visible = !duel;
-    this.menu.mesh.visible = !duel;
+    const climbs = !duel && this.climbs && (c !== null || t !== null);
+    const done = climbs && card !== null;
+    this.count.mesh.visible = !duel && !climbs;
+    this.climb.mesh.visible = climbs && !card;
+    this.menu.mesh.visible = !duel && !done;
     this.versus.mesh.visible = duel && !card;
     this.less.mesh.visible = duel && !card;
     this.far.mesh.visible = duel;
-    this.card.mesh.visible = duel && card !== null;
+    this.help.mesh.visible = s.helped && !card;
+    if (this.help.mesh.visible) this.drawHelp(s.icons);
+    this.card.mesh.visible = (duel && card !== null) || done;
     const count = duel && !card ? m.count : null;
     this.number.mesh.visible = count !== null;
     this.tip.mesh.visible = s.tip !== '' && count === null && !card;
     if (this.tip.mesh.visible) this.tip.draw(s.tip, (_, word) => word(s.tip, this.tip.w / 2, this.tip.h / 2, 0.0185, INK, 'center', 700, this.tip.w - 0.03));
     if (duel) {
-      if (card) this.drawCard(card, hot);
+      if (card) this.drawCard(card, hot, s.icons);
       else this.drawVersus(m);
       if (count !== null) this.number.draw(`${count}`, (_, word) => word(count ? String(count) : '시작!', this.number.w / 2, this.number.h / 2, count ? 0.1 : 0.056, count ? INK : MINT, 'center', 800));
       this.drawFar(m, s.mini);
+    } else if (climbs) {
+      if (card) this.drawCard(card, hot, s.icons);
+      else if (t) this.drawTour(t, s.icons);
+      else this.drawClimb(c!, s.icons);
     } else
       this.count.draw(`${s.count}`, (_, word) => {
         word('동물 퍼즐 깨기', 0.018, 0.026, 0.0165, SUB, 'left', 500);
@@ -239,13 +292,83 @@ export class Signs {
       });
     const menu = duel ? this.less : this.menu;
     if (menu.mesh.visible)
-      menu.draw(`${s.again}${s.sound}${s.quit}${hot}`, (box, word) => {
+      menu.draw(`${s.again}${s.help}${s.sound}${s.quit}${hot}`, (box, word) => {
         for (const p of menu.plates) this.button(box, word, p, s[p.id], hot === p.id, p.id === 'again' ? INK : SUB);
       });
   }
   private button(box: Box, word: Word, p: Plate, label: string, on: boolean, ink: string, fill = FIELD): void {
     box(p.x, p.y, p.w, p.h, 0.011, on ? MINT : fill);
     word(label, p.x + p.w / 2, p.y + p.h / 2, 0.019, on ? MINT_INK : ink, 'center', 700, p.w - 0.012);
+  }
+  /** 단계 깨기: i번째 목표의 그림이 놓인 자리 (방). 떠난 동물의 빛이 이리로 간다 */
+  goal(i: number, n: number, out: THREE.Vector3): THREE.Vector3 {
+    const { climb: p } = this;
+    return out.set((i - n / 2) * SLOT.w + 0.006 + SLOT.pic / 2, p.h / 2 - SLOT.y, 0.004).applyMatrix4(p.mesh.matrix);
+  }
+  /** 몇 단계, 남은 횟수, 그 아래에 목표들 */
+  private drawClimb(c: Climb, icons: Icons): void {
+    const { climb: p } = this;
+    p.draw(JSON.stringify([c.no, c.left, c.goals, icons.version]), (_, word, g) => {
+      word(`${c.no}단계`, 0.02, 0.036, 0.027, INK, 'left', 800);
+      const x = p.w - 0.026 - word('번', p.w - 0.02, 0.041, 0.0175, SUB, 'right', 500);
+      const w = word(String(c.left), x, 0.036, 0.042, c.left <= CLIMB.few ? RED : INK, 'right', 800);
+      word('남은', x - w - 0.007, 0.041, 0.0175, SUB, 'right', 500);
+      this.goals(word, g, icons, c.goals, p.w / 2, SLOT.y);
+    });
+  }
+  /** 몇째인지와 그 과의 그림, 그 아래에 할 말 */
+  private drawTour(t: Tour, icons: Icons): void {
+    const { climb: p } = this;
+    p.draw(JSON.stringify(['튜토리얼', t.no, t.say, t.done, icons.version]), (box, word, g) => {
+      word(`튜토리얼 ${t.no} / ${t.last}`, 0.02, 0.034, 0.0215, INK, 'left', 800);
+      const { shapes, kinds } = t.pics;
+      const pic = 0.042;
+      let x = p.w - 0.016;
+      for (const k of [...kinds].reverse()) g.drawImage(icons.get(k), (x -= pic) * PX, (0.033 - pic / 2) * PX, pic * PX, pic * PX);
+      if (shapes.length) drawn(g, () => shapesIn(g, icons, shapes, x - 0.086, 0.033 - 0.019, 0.08, 0.038, 0.017));
+      box(0.012, 0.062, p.w - 0.024, 0.054, 0.012, t.done ? '#1D332B' : FIELD);
+      word(t.say, p.w / 2, 0.089, 0.024, t.done ? MINT : INK, 'center', 800, p.w - 0.05);
+    });
+  }
+  /** 신비한 동물 넷: 부르는 모양, 동물, 하는 일 */
+  private drawHelp(icons: Icons): void {
+    const { help: p } = this;
+    p.draw(`${icons.version}`, (box, word, g) => {
+      DEEDS.forEach(({ k, make, does }, i) => {
+        const y = 0.01 + i * ROW;
+        if (i) box(0.014, y - 0.0005, p.w - 0.028, 0.001, 0, FIELD);
+        drawn(g, () => {
+          shapesIn(g, icons, SHAPES[k], 0.014, y + 0.005, 0.104, 0.046, 0.021);
+          g.drawImage(icons.get(k), 0.126, y + 0.003, 0.052, 0.052);
+          sceneIn(g, icons, k, undefined, 0.19, y + 0.006, ROW - 0.012);
+        });
+        word(make, 0.066, y + 0.063, 0.0142, INK, 'center', 600, 0.106);
+        word(NAME[k], 0.152, y + 0.063, 0.0165, INK, 'center', 800);
+        word(does, 0.256, y + ROW / 2, 0.0142, INK, 'left', 600, p.w - 0.264);
+      });
+    });
+  }
+  private goals(word: Word, g: CanvasRenderingContext2D, icons: Icons, list: readonly Goal[], x: number, y: number): void {
+    list.forEach(({ k, left }, i) => {
+      const at = x + (i - list.length / 2) * SLOT.w + 0.006;
+      g.globalAlpha = left ? 1 : 0.55;
+      g.drawImage(icons.get(k), at * PX, (y - SLOT.pic / 2) * PX, SLOT.pic * PX, SLOT.pic * PX);
+      g.globalAlpha = 1;
+      const n = at + SLOT.pic + 0.005;
+      if (left) return void word(String(left), n, y, 0.028, INK, 'left', 800, 0.042);
+      g.fillStyle = MINT;
+      g.beginPath();
+      g.arc((n + 0.013) * PX, y * PX, 0.013 * PX, 0, 7);
+      g.fill();
+      g.strokeStyle = MINT_INK;
+      g.lineWidth = 0.0035 * PX;
+      g.lineCap = g.lineJoin = 'round';
+      g.beginPath();
+      g.moveTo((n + 0.0075) * PX, (y + 0.0005) * PX);
+      g.lineTo((n + 0.0118) * PX, (y + 0.0048) * PX);
+      g.lineTo((n + 0.0188) * PX, (y - 0.0042) * PX);
+      g.stroke();
+    });
   }
   /** 두 이름과 당긴 힘, 가운데에 남은 시간. 밧줄의 양끝과 같은 쪽에 */
   private drawVersus(m: Match): void {
@@ -285,13 +408,15 @@ export class Signs {
       g.restore();
     });
   }
-  private drawCard(c: Card, hot: SignId | ''): void {
+  private drawCard(c: Card, hot: SignId | '', icons: Icons): void {
     const { card: p } = this;
     const [y, h, w] = [p.h - 0.056, 0.044, p.w - 0.024];
     const half = (w - 0.008) / 2;
     p.plates = c.yes ? [{ id: 'quit', x: 0.012, y, w: half, h }, ...(c.yes.off ? [] : [{ id: 'again' as const, x: 0.02 + half, y, w: half, h }])] : [{ id: 'quit', x: 0.012, y, w, h }];
-    p.draw(JSON.stringify([c, hot]), (box, word, g) => {
-      word(c.title, p.w / 2, c.rows.length ? 0.034 : 0.072, 0.031, c.yes ? MINT : INK, 'center', 800, w);
+    const some = c.rows.length > 0 || !!c.goals?.length;
+    p.draw(JSON.stringify([c, hot, icons.version]), (box, word, g) => {
+      word(c.title, p.w / 2, some ? 0.034 : 0.072, 0.031, c.yes && !c.soft ? MINT : INK, 'center', 800, w);
+      if (c.goals) this.goals(word, g, icons, c.goals, p.w / 2, 0.092);
       c.rows.forEach((r, i) => {
         const at = 0.07 + i * 0.033;
         if (r.me) box(0.012, at - 0.015, w, 0.03, 0.008, FIELD);

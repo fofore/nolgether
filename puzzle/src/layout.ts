@@ -9,6 +9,10 @@ export interface Layout {
   info: { x: number; y: number; w: number };
   /** 겨루기: 이름과 상대의 작은 판이 놓이는 곳. tall = 판 위에 한 줄로, 아니면 판 왼쪽에 세로로. cell = 작은 판의 한 칸, big = 글자를 키우는 만큼 */
   duel?: { tall: boolean; x: number; y: number; w: number; h: number; cell: number; big: number };
+  /** 단계 깨기: row = 판 위에 한 줄, rows = 두 줄, side = 판 왼쪽에 세로로. pic = 목표 그림의 크기, tip = 도움말의 높이 */
+  climb?: { form: 'row' | 'rows' | 'side'; x: number; y: number; w: number; h: number; pic: number; tip: number };
+  /** 튜토리얼: row = 판 위에 한 줄, rows = 두 줄(아랫줄이 할 말), side = 판 왼쪽에 세로로, 할 말은 판 아래에 */
+  tour?: { form: 'row' | 'rows' | 'side'; x: number; y: number; w: number; say: { x: number; y: number; w: number; h: number } };
   /** 시험판 자리 */
   test: { side: boolean; x: number; y: number; w: number; h: number };
 }
@@ -56,6 +60,51 @@ export function layout(w: number, h: number, safe: { top: number; bottom: number
     info: { x: x + pad, y: y - info, w: width - pad * 2 },
     test: side ? { side, x: x + width + 24, y, w: 120, h: sh * f } : { side, x: 0, y: top + 2, w, h: 88 },
   };
+}
+
+/** 단계 깨기: 판이 이만큼 넓으면 한 줄에 다 들어간다. 두 줄일 때의 높이 */
+const ROOMY = 460; // 임시값
+const TWO = 112; // 임시값
+/** 도움말의 키 */
+const TIP = 50;
+
+/** 판 위에 두 줄이 들어가게 판을 내리고, 모자라면 조금 줄인다 */
+function twoRows(free: Layout, h: number, safe: { top: number; bottom: number }, s: Shape): Layout {
+  const [sw, sh] = [s.right - s.left, s.bottom - s.top];
+  const [top, bottom] = [58 + safe.top, 10 + safe.bottom];
+  const f = Math.min(free.f, (h - top - bottom - TWO) / sh);
+  const y = top + TWO + (h - top - bottom - TWO - sh * f) * 0.5;
+  const x = free.cx + s.left * f;
+  const pad = Math.max(0, 8 - x);
+  return { ...free, f, cy: y - s.top * f, info: { x: x + pad, y: y - TWO, w: sw * f - pad * 2 } };
+}
+
+/** 단계 깨기: 판의 크기는 끝없이와 같게 두고, 글을 놓을 자리가 모자랄 때만 조금 줄인다 */
+export function layoutClimb(w: number, h: number, safe: { top: number; bottom: number; left: number; right: number }, s: Shape): Layout {
+  const free = layout(w, h, safe, s);
+  // 도움말은 판 바로 아래에. 자리가 없으면 맨 아랫줄에 걸친다: 배울 것(상자, 낙엽)을 가리지 않게
+  const tip = (at: Layout): number => Math.min(at.cy + s.bottom * at.f + 12, h - safe.bottom - TIP - 8) + TIP / 2;
+  if (free.wide) return { ...free, climb: { form: 'side', x: free.info.x, y: free.info.y, w: free.info.w, h: h - free.info.y - safe.bottom - 8, pic: 38, tip: tip(free) } };
+  if ((s.right - s.left) * free.f >= ROOMY) return { ...free, climb: { form: 'row', ...free.info, h: 52, pic: 44, tip: tip(free) } };
+  const at = twoRows(free, h, safe, s);
+  return { ...at, climb: { form: 'rows', ...at.info, h: TWO - 8, pic: 38, tip: tip(at) } };
+}
+
+/** 튜토리얼: 할 말까지 한 줄에 들어가는 너비, 가로로 든 전화에서 판 아래의 할 말 */
+const TOLD = { wide: 640, low: 48 } as const; // 임시값
+
+/** 튜토리얼: 전화를 세로로 들었을 때와 넓은 화면에서는 판이 단계 깨기와 똑같이 놓인다(끝나고 1단계로 넘어갈 때 안 움직인다). 그 사이와 가로로 든 전화에서만 할 말의 자리만큼 줄인다 */
+export function layoutTour(w: number, h: number, safe: { top: number; bottom: number; left: number; right: number }, s: Shape): Layout {
+  const free = layout(w, h, safe, s);
+  if (free.wide) {
+    const f = (h - safe.top - safe.bottom - 14 - TOLD.low) / (s.bottom - s.top);
+    const cy = safe.top + 5 - s.top * f;
+    return { ...free, f, cy, tour: { form: 'side', x: free.info.x, y: free.info.y, w: free.cx + s.left * f - free.info.x - 12, say: { x: free.cx - 170, y: cy + s.bottom * f + 4, w: 340, h: TOLD.low - 4 } } };
+  }
+  const one = free.info.w >= TOLD.wide;
+  const at = one ? free : twoRows(free, h, safe, s);
+  const { x, y, w: long } = at.info;
+  return { ...at, tour: { form: one ? 'row' : 'rows', x, y, w: long, say: one ? { x: x + 254, y, w: long - 350, h: 52 } : { x, y: y + 48, w: long, h: 56 } } };
 }
 
 /** 작은 판의 한 칸: 이 사이에서 자리가 되는 만큼 크게 */

@@ -8,7 +8,7 @@ import type { Shared } from '../dragon/skin.ts';
 
 const V = THREE.Vector3;
 /** 한 장면에 보이는 낙엽: 덮은 것과 날고 있는 것 */
-const MOST = 48;
+const MOST = 72;
 /** 동물의 빛깔과 뚜렷이 갈리는 단풍 빛깔 (개구리, 펭귄, 병아리, 토끼, 부엉이의 차례) */
 const HUES = [0xe2512a, 0xf08a22, 0xb93226, 0xe8a024, 0xf0ac2c].map((h) => new THREE.Color(h)).map((c) => new THREE.Color(Math.sqrt(c.r), Math.sqrt(c.g), Math.sqrt(c.b)));
 /** 이불이 놓이는 곳: 높이와 앞으로 나온 만큼 (한 칸 = 1). 입 바로 아래까지 */
@@ -57,7 +57,8 @@ function shape(): THREE.BufferGeometry {
 interface Flying {
   /** 이 동물에게 가는 중 (0 = 떠나는 중) */
   id: number;
-  how: 'in' | 'out' | 'off';
+  /** home = 목표의 그림으로 (단계 깨기) */
+  how: 'in' | 'out' | 'off' | 'home';
   from: THREE.Vector3;
   to: THREE.Vector3;
   at: THREE.Vector3;
@@ -125,6 +126,15 @@ export class Leaves {
       f.t = -0.07 * i;
     }
   }
+  /** 단계 깨기: 덮고 있던 것이 떠올랐다가 목표의 그림으로 날아간다. to는 움직이는 대로 따라간다 */
+  homeward(x: number, y: number, z: number, kind: number, to: THREE.Vector3): void {
+    const f = this.add('home', 0, this.v.set(x, y + 0.018, z), to, 0.78 + 0.14 * this.rnd(), kind, 1);
+    f.to = to;
+  }
+  get homing(): number {
+    return this.flying.reduce((n, f) => n + (f.how === 'home' ? 1 : 0), 0);
+  }
+  onHome: () => void = () => {};
   private away(f: Flying): void {
     f.how = 'off';
     f.id = 0;
@@ -162,12 +172,24 @@ export class Leaves {
     o.updateMatrix();
     this.put(this.m.multiplyMatrices(body, o.matrix), c.kind);
   };
+  /** 목표의 작은 그림을 찍을 때: 낙엽 한 장을 세운다 */
+  model(x: number, z: number, size: number): void {
+    const { o } = this;
+    this.begin();
+    o.position.set(x, BOARD.top + 0.02, z);
+    o.rotation.set(-0.9, 0, 0.22);
+    o.scale.setScalar(CELL * size);
+    o.updateMatrix();
+    this.put(o.matrix, 0);
+    this.end(0);
+  }
   end(dt: number): void {
     const { o } = this;
     let left = 0;
     for (const f of this.flying) {
       f.t += dt;
       const u = clamp(f.t / f.long);
+      if (u >= 1 && f.how === 'home') this.onHome();
       if (u >= 1 && f.how !== 'in') continue;
       this.flying[left++] = f;
       if (f.t < 0) continue;
@@ -181,6 +203,13 @@ export class Leaves {
         f.at.lerpVectors(f.from, f.to, e);
         f.at.x += Math.sin(u * 7 + s) * 0.012 * u;
         size *= 1 - smooth(0.55, 1, u);
+      } else if (f.how === 'home') {
+        // 털려 떠올랐다가, 바람에 실려 목표로
+        const [a, e] = [smooth(0, 0.3, u), clamp((u - 0.22) / 0.78) ** 2];
+        f.at.lerpVectors(f.from, f.to, e);
+        f.at.y += 0.045 * a * (1 - e);
+        f.at.x += Math.sin(u * 8 + s) * 0.016 * Math.sin(u * Math.PI);
+        size *= mix(1, 0.5, e);
       } else {
         // 바람을 타고: 크게 휘어 돌며 온다
         const e = f.how === 'in' ? 1 - (1 - u) ** 1.7 : u * u * (2 - u);

@@ -4,10 +4,13 @@ import { BOARD, clamp } from '../dragon/numbers.ts';
 import type { Board, Ev } from '../sim/board.js';
 import { TICKS } from '../numbers.js';
 import { worth } from '../sim/power.js';
-import { N, far2, xOf, yOf } from '../sim/kinds.js';
+import { AMBER } from '../dragon/shine.ts';
+import { N, far2, isSpecial, xOf, yOf } from '../sim/kinds.js';
+import { Crates } from './crate.ts';
 import { Flock } from './flock.ts';
 import { Fx, TINT } from './fx.ts';
 import { Ground, spotX, spotZ } from './ground.ts';
+import { Guide } from './guide.ts';
 import { Leaves } from './leaf.ts';
 import { Rope } from './rope.ts';
 import { DragonScene } from './scenes/dragon.ts';
@@ -24,10 +27,14 @@ export class View implements World {
   readonly fx = new Fx();
   readonly ground = new Ground(this.fx.shared);
   readonly zoo = new Zoo(this.fx.shared);
-  /** 겨루기에서만 보인다 */
+  /** 겨루기와 단계 깨기에서만 보인다 */
   readonly leaves = new Leaves(this.fx.shared);
+  /** 단계 깨기에서만 보인다 */
+  readonly crates = new Crates(this.fx.shared);
   readonly rope = new Rope(this.fx.shared);
-  readonly flock = new Flock(this.fx, this.ground, this.zoo, this.leaves, this.rope);
+  readonly flock = new Flock(this.fx, this.ground, this.zoo, this.leaves, this.rope, this.crates);
+  /** 튜토리얼에서만 보인다 */
+  readonly guide = new Guide();
   cue: Cue = () => {};
   /** 진동 */
   buzz: (name: 'born' | 'tiger' | 'dragon' | 'phoenix' | 'fox' | 'pair') => void = () => {};
@@ -35,18 +42,22 @@ export class View implements World {
   private lands = 0;
 
   constructor() {
-    this.group.add(this.ground.group, this.flock.animals.group, this.zoo.group, this.leaves.mesh, this.rope.mesh, this.fx.group);
+    this.group.add(this.ground.group, this.flock.animals.group, this.zoo.group, this.leaves.mesh, this.crates.mesh, this.crates.bands, this.rope.mesh, this.fx.group, this.guide.mesh);
+    this.flock.eager = (cell) => this.guide.eager(cell);
+    this.leaves.onHome = () => this.flock.goals?.got('leaf');
   }
-  reset(): void {
+  /** bye = 있던 것들은 폴짝 사라지고 새 판이 떨어져 들어온다 */
+  reset(bye = false): void {
     for (const s of this.scenes) s.end();
     this.scenes = [];
-    this.flock.reset();
+    this.flock.reset(bye);
+    this.crates.reset(bye);
     this.fx.reset();
     this.ground.reset();
     this.leaves.reset();
   }
   get busy(): boolean {
-    return this.scenes.length > 0 || this.flock.busy || this.fx.busy || this.leaves.busy || this.rope.busy;
+    return this.guide.on || this.scenes.length > 0 || this.flock.busy || this.fx.busy || this.leaves.busy || this.crates.busy || this.rope.busy;
   }
   /** 지금 나와 있는 장면의 수 */
   get acts(): number {
@@ -91,7 +102,9 @@ export class View implements World {
       this.cue('chime', spotX(xOf(e.at)), i);
     } else if (e.e === 'turn') {
       if (e.quiet) return;
+      const was = flock.find(e.id)?.k;
       flock.turn(e.id);
+      if (was && !isSpecial(was)) flock.bead(was, e.at, TINT[was], 0.05);
       const [x, z] = [spotX(xOf(e.at)), spotZ(yOf(e.at))];
       fx.ring(x, z, TINT[e.k], 0.9, 0.4, 0.35, 0.014);
       fx.spray(at.set(x, BOARD.top + 0.02, z), 12, TINT[e.k], 0.18, 0.5, 0.5);
@@ -101,8 +114,15 @@ export class View implements World {
       flock.land(e.id, e.v);
       if (this.lands++ < 2) this.cue('land', spotX(xOf(e.at)), clamp(e.v / 84));
     } else if (e.e === 'shuffle') this.cue('shuffle', 0);
-    else if (e.e === 'fire') {
+    else if (e.e === 'box') {
+      this.crates.hit(e.at, e.left);
+      this.cue(e.left ? 'boxLoose' : 'boxOpen', spotX(xOf(e.at)));
+      if (e.left) return;
+      flock.shove(xOf(e.at), yOf(e.at), 1.5, 1.7, 0.4);
+      flock.bead('box', e.at, AMBER, 0.2);
+    } else if (e.e === 'fire') {
       this.fire(b, e);
+      for (const k of e.pair ?? [e.k]) flock.bead(k, e.at, TINT[k], 0.12);
       if (this.rope.mesh.visible && !b.over) this.leaves.throw(spotX(xOf(e.at)), spotZ(yOf(e.at)), worth(e).leaves);
     } else if (e.e !== 'still') this.leaf(e);
   }
@@ -119,15 +139,17 @@ export class View implements World {
       this.cue('leafLand', spotX(xOf(e.at)));
     } else {
       const l = flock.find(e.id);
-      if (l) leaves.off(l.c.x, l.c.y, l.c.z, l.c.kind);
+      if (l && flock.wants('leaf')) leaves.homeward(l.c.x, l.c.y, l.c.z, l.c.kind, flock.goals!.at.get('leaf')!);
+      else if (l) leaves.off(l.c.x, l.c.y, l.c.z, l.c.kind);
       flock.shed(e.id);
       this.cue('leafOff', spotX(xOf(e.at)));
     }
   }
-  /** 겨루기가 끝났다: 매듭에서 물결이 퍼지고 모두 뛴다. glad = 이겼거나 비겼다 (낙엽 대신 깃털이 날린다) */
+  /** 끝났다: 매듭에서(단계 깨기는 판 가운데에서) 물결이 퍼지고 모두 뛴다. glad = 이겼거나 비겼다 (낙엽 대신 깃털이 날린다) */
   cheer(glad: boolean, first: boolean): void {
     const { fx, flock, rope } = this;
-    rope.knot(at);
+    if (rope.mesh.visible) rope.knot(at);
+    else at.set(0, BOARD.top + 0.02, 0);
     flock.ripple(at.x, at.z, 0.75, 0.8, glad ? 0.5 : 0.34);
     const { rnd } = fx;
     if (first) {
@@ -176,6 +198,8 @@ export class View implements World {
     }
     this.scenes.length = left;
     flock.scenes = this.scenes;
+    this.guide.step(fx, ground, flock.held !== null);
+    this.crates.update(b, fx, ground, flock.animals.blots, dt);
     flock.update(b, now, ahead, dt);
     zoo.draw(fx.clock, fx.face, fx.rise);
     ground.update(dt);
@@ -186,14 +210,18 @@ export class View implements World {
   differs(b: Board): string[] {
     const bad: string[] = [];
     const shown = this.flock.shown();
+    const crates = this.crates.shown();
     for (let c = 0; c < N; c++) {
       const p = b.cells[c];
+      const box = crates.find((q) => q.at === c)?.left ?? 0;
+      if (box !== b.box[c]) bad.push(`${c} 상자 ${box} != ${b.box[c]}`);
+      if (b.box[c]) continue;
       const l = p && shown.find((q) => q.id === p.id);
       if (!p || !l) bad.push(`${c} 없음`);
       else if (!!l.leaf !== !!p.leaf) bad.push(`${c} 낙엽 ${l.leaf} != ${p.leaf}`);
       else if (l.k !== p.k || Math.abs(l.x - xOf(c)) + Math.abs(l.y - yOf(c)) > 0.01) bad.push(`${c} ${l.k} ${l.x},${l.y} != ${p.k}`);
     }
-    if (shown.length !== N) bad.push(`모두 ${shown.length}`);
+    if (shown.length !== N - b.box.filter(Boolean).length) bad.push(`모두 ${shown.length}`);
     return bad;
   }
 }

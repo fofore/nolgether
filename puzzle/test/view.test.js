@@ -8,6 +8,10 @@ import { blow, createBoard, finish, moves, place, swap, tap, tick } from '../src
 // 모양과 그림 파일은 화면에서만 받는다
 registerHooks({ load: (url, ctx, next) => (/\.(glb|bin|webp)(\?|$)/.test(url) ? { format: 'module', source: 'export default ""', shortCircuit: true } : next(url, ctx)) });
 const { View } = await import('../src/game/view.ts');
+const { Crates } = await import('../src/game/crate.ts');
+const { Climb, LAST } = await import('../src/climb/climb.ts');
+const { Tour } = await import('../src/climb/tour.ts');
+const { Texture, Vector3 } = await import('three');
 
 const dt = 1 / 60;
 /** @param {number} seed */
@@ -89,6 +93,104 @@ test('한창일 때 처음부터를 눌러도 앞 판의 것이 남지 않는다
   }
 });
 
+/** 단계 하나를 화면과 함께 @param {InstanceType<typeof View>} view @param {number} no @param {number} seed */
+function lay(view, no, seed) {
+  const c = new Climb(no, seed);
+  /** 그림에 닿은 빛의 수 */
+  const lights = { n: 0 };
+  view.flock.goals = {
+    at: new Map(c.goals.map(({ k }, i) => [k, new Vector3(0.06 * i - 0.06, 0.05, -0.26)])),
+    need: (k) => c.need(k),
+    got: (k) => void (c.got(k) && lights.n++),
+  };
+  view.reset(true);
+  return { c, lights };
+}
+/** @param {InstanceType<typeof View>} view @param {InstanceType<typeof Climb>} c */
+function climb(view, c) {
+  const b = c.board;
+  view.hear(b, c.beat());
+  view.step(b, 0, dt);
+  c.even((k) => view.flock.flying(k));
+  const shown = view.flock.shown();
+  assert.equal(shown.length, b.cells.filter((p) => p && p.st !== 'gone').length, '판에 있는 동물은 모두, 한 번씩만 보인다');
+  assert.deepEqual(view.crates.shown().map((q) => [q.at, q.left]).sort((p, q) => (p[0] ?? 0) - (q[0] ?? 0)), b.box.flatMap((n, at) => (n ? [[at, n]] : [])), '상자는 맞은 그 박에 규칙과 같다');
+  for (const s of shown) {
+    assert.ok(Number.isFinite(s.x + s.y + s.up), '자리가 숫자다');
+    // 상자에 묻히거나 뚫고 지나가지 않는다: 걸친 동안은 언제나 그 위에
+    for (const q of view.crates.standing()) if (Math.max(Math.abs(q.x - s.x), Math.abs(q.y - s.y)) < 0.6) assert.ok(s.up > Crates.high - 0.004, `${c.no}단계 상자 ${q.at}에 ${s.k} ${s.x.toFixed(2)},${s.y.toFixed(2)} 높이 ${s.up.toFixed(4)}`);
+  }
+}
+/** @param {InstanceType<typeof View>} view @param {InstanceType<typeof Climb>} c */
+function calm(view, c) {
+  let n = 0;
+  while (!c.board.still || view.acts || view.flock.souls.length || view.leaves.busy) {
+    climb(view, c);
+    assert.ok(++n < 60 * 40, '언젠가는 멈춘다');
+  }
+  for (let i = 0; i < 3; i++) climb(view, c);
+  assert.deepEqual(view.differs(c.board), []);
+  assert.ok(c.shown, '빛이 다 닿으면 화면의 숫자가 규칙과 같다');
+}
+
+test('단계 깨기: 상자와 낙엽과 목표의 숫자까지, 보이는 판이 규칙의 판과 같다', () => {
+  const rnd = dice(17);
+  const view = new View();
+  const over = { won: 0, lost: 0 };
+  let [lights, opened, bared] = [0, 0, 0];
+  for (let no = 1; no <= LAST; no++) {
+    const { c, lights: l } = lay(view, no, no * 31);
+    const b = c.board;
+    assert.deepEqual(c.goals.map((g) => g.left > 0), c.goals.map(() => true));
+    const [boxes, leaves] = [b.box.filter(Boolean).length, b.cells.filter((p) => p?.leaf).length];
+    // 둘에 하나는 횟수를 넉넉히: 끝까지 깨 보게
+    if (no % 2) b.left = 60;
+    for (let i = Math.floor(rnd() * 90); i > 0; i--) climb(view, c);
+    let n = 0;
+    while (!c.over && n++ < 400) {
+      const { swaps, taps } = moves(b);
+      if (c.open && taps.length && rnd() < 0.5) tap(b, taps[Math.floor(rnd() * taps.length)] ?? 0);
+      else if (c.open && swaps.length) {
+        const [from, to] = swaps[Math.floor(rnd() * swaps.length)] ?? [0, 1];
+        swap(b, from, to);
+      }
+      if (rnd() < 0.4) calm(view, c);
+      else for (let i = Math.floor(rnd() * 40); i > 0; i--) climb(view, c);
+    }
+    assert.ok(c.over, `${no}단계가 끝났다`);
+    if (c.over === 'lost') view.flock.wonder();
+    calm(view, c);
+    over[c.over]++;
+    lights += l.n;
+    opened += boxes - b.box.filter(Boolean).length;
+    bared += leaves - b.cells.filter((p) => p?.leaf).length;
+    if (c.over === 'won') assert.ok(c.goals.every((g) => g.left === 0));
+  }
+  assert.ok(over.won >= 8 && over.lost >= 4, `이긴 판 ${over.won}, 진 판 ${over.lost}`);
+  assert.ok(lights > 400 && opened > 40 && bared > 80, `닿은 빛 ${lights}, 열린 상자 ${opened}, 날아간 낙엽 ${bared}`);
+});
+
+test('단계 깨기: 한창일 때 다음 단계로 넘어가도 앞 판의 상자와 빛이 남지 않는다', () => {
+  const view = new View();
+  const rnd = dice(41);
+  for (let i = 0; i < 24; i++) {
+    const { c } = lay(view, 21 + (i % 10), i);
+    assert.deepEqual([view.acts, view.flock.souls.length], [0, 0]);
+    for (let k = 0; k < 80; k++) climb(view, c);
+    const at = c.board.cells.findIndex((p, q) => p && !p.leaf && c.board.cells[q + 1] && !c.board.cells[q + 1]?.leaf && q % 7 < 6);
+    place(c.board, at, SPECIALS[i % 4] ?? 'fox');
+    place(c.board, at + 1, SPECIALS[(i >> 2) % 4] ?? 'fox');
+    swap(c.board, at, at + 1);
+    for (let k = Math.floor(rnd() * 110); k > 0; k--) climb(view, c);
+  }
+  // 끝없이로 돌아오면 상자도 목표도 없다
+  view.flock.goals = null;
+  view.reset();
+  const b = createBoard(4, true);
+  settle(view, b);
+  assert.equal(view.crates.any, false);
+});
+
 test('상대의 낙엽이 쏟아져도 보이는 판이 규칙의 판과 같다', () => {
   const rnd = dice(29);
   const view = new View();
@@ -118,4 +220,33 @@ test('상대의 낙엽이 쏟아져도 보이는 판이 규칙의 판과 같다'
   settle(view, b);
   assert.ok(b.cells.every((p) => p && !p.leaf));
   assert.ok(view.flock.shown().every((s) => !s.leaf));
+});
+
+test('튜토리얼: 과가 바뀌어도 보이는 판이 규칙의 판과 같고, 손가락은 시킨 칸 위에 있다', () => {
+  const view = new View();
+  view.guide.mesh.material.map = new Texture(); // 손 그림은 화면에서만 그린다
+  const t = new Tour();
+  view.reset();
+  let [n, asked, seen] = [0, 0, 0];
+  while (!t.over) {
+    assert.ok(++n < 60 * 90);
+    view.hear(t.board, t.beat());
+    if (t.update(dt)) view.reset(true);
+    const w = t.want;
+    if (!view.guide.at(w)) view.guide.point(w && { ...w, shape: t.shape() });
+    view.step(t.board, 0, dt);
+    assert.deepEqual(view.differs(t.board).length && t.board.still && !view.acts && !view.flock.souls.length ? view.differs(t.board) : [], []);
+    assert.equal(view.guide.on, !!w);
+    const { mesh } = view.guide;
+    if (mesh.visible) {
+      seen++;
+      assert.ok(w);
+      const at = [w.a, w.b < 0 ? w.a : w.b].map((c) => new Vector3(...view.guide.over(c)));
+      const near = Math.min(...at.map((v) => Math.hypot(v.x - mesh.position.x, v.z - mesh.position.z)));
+      assert.ok(near <= at[0].distanceTo(at[1]) / 2 + 0.006, `손가락이 ${near}만큼 벗어났다`);
+    }
+    if (!w) asked = 0;
+    else if (++asked === 200) w.b < 0 ? tap(t.board, w.a) : swap(t.board, w.a, w.b);
+  }
+  assert.ok(seen > 600);
 });

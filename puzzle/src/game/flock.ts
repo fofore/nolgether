@@ -4,9 +4,11 @@ import * as THREE from 'three';
 import { AnimalsView, type Critter } from '../dragon/animals.ts';
 import { BOARD, CELL, SOUL, clamp, mix, smooth } from '../dragon/numbers.ts';
 import type { Hue } from '../dragon/shine.ts';
-import { FEEL, PACE, TICKS, UNIT } from '../numbers.js';
+import { CLIMB, FEEL, PACE, TICKS, UNIT } from '../numbers.js';
 import type { Board, Piece } from '../sim/board.js';
+import type { GoalKind } from '../stages.js';
 import { ANIMALS, SPECIALS, isSpecial, xOf, yOf, type Dir, type Kind, type Special } from '../sim/kinds.js';
+import { Crates } from './crate.ts';
 import { TINT, type Fx } from './fx.ts';
 import { spotX, spotZ, type Ground } from './ground.ts';
 import type { Leaves } from './leaf.ts';
@@ -48,6 +50,9 @@ interface Look {
   float: number;
   floats: boolean;
   hopAt: number;
+  /** 상자를 넘느라 뜬 높이 (미터)와, 지금 넘고 있는 상자 */
+  over: number;
+  box: number;
   /** 덮은 낙엽이 들썩이는 세기 (못 옮긴다고 알릴 때) */
   stir: number;
   seen: number;
@@ -62,7 +67,10 @@ export interface Soul {
   z: number;
   /** 몇 번째인가: 저마다 조금 다르게 난다 */
   i: number;
-  how: 'pop' | 'merge' | 'ride';
+  /** bead = 몸 없이 빛만 목표로 난다 (단계 깨기) */
+  how: 'pop' | 'merge' | 'ride' | 'bead';
+  /** 단계 깨기: 어느 목표로 가나. ''이면 떠오르다 스러진다 */
+  goal: GoalKind | '';
   scene: Scene | null;
   /** merge: 모이는 곳 */
   tx: number;
@@ -77,6 +85,16 @@ export interface Soul {
 }
 
 const critter = (k: Kind, seed: number): Critter => ({ kind: Math.max(0, ANIMALS.indexOf(k as never)), x: 0, y: BOARD.top, z: 0, joy: 0, ax: 0, az: 1, lean: 0, spin: 0, sway: 0, squash: 0, size: 1, glow: 0, seed, blink: 0, look: 0 });
+
+/** 단계 깨기: 떠난 동물의 빛이 갈 곳 */
+export interface Goals {
+  /** 목표마다의 그림이 있는 곳 (판 기준) */
+  at: Map<GoalKind, THREE.Vector3>;
+  /** 아직 이만큼 모아야 한다 (화면의 숫자) */
+  need: (k: GoalKind) => number;
+  /** 빛 하나가 닿았다 */
+  got: (k: GoalKind) => void;
+}
 
 export class Flock {
   readonly animals: AnimalsView;
@@ -97,12 +115,20 @@ export class Flock {
   /** 혼합현실: 두 손이 고르고 있는 동물 */
   readonly points = [0, 0];
   hint: { cells: number[]; at: number } | null = null;
+  /** 튜토리얼에서 가리키는 칸들: 들떠 있다 */
+  eager: (cell: number) => number = () => 0;
   calm = false;
   /** 센 동물의 빛이 날아가는 곳 (판 기준) */
   readonly home = new V(-0.12, 0.05, -0.26);
   onHome: () => void = () => {};
+  /** 단계 깨기에서만 있다 */
+  goals: Goals | null = null;
+  readonly crates: Crates;
+  /** 새 판에 자리를 내주고 폴짝 사라지는 동물들 */
+  private byes: { c: Critter; k: Kind; born: number }[] = [];
 
-  constructor(fx: Fx, ground: Ground, zoo: Zoo, leaves: Leaves, rope: Rope) {
+  constructor(fx: Fx, ground: Ground, zoo: Zoo, leaves: Leaves, rope: Rope, crates: Crates) {
+    this.crates = crates;
     this.fx = fx;
     this.ground = ground;
     this.zoo = zoo;
@@ -116,15 +142,19 @@ export class Flock {
     };
   }
 
-  reset(): void {
+  /** bye = 있던 동물들은 폴짝 뛰어 사라진다 (단계 깨기: 다음 단계로, 다시) */
+  reset(bye = false): void {
+    this.byes = bye && !this.calm ? [...this.looks.values()].map((l) => ({ c: l.c, k: l.k, born: this.fx.clock + l.c.seed * 0.08 })) : [];
     this.looks.clear();
     this.souls.length = 0;
     this.scenes = [];
     this.ripples = [];
     this.hint = null;
+    this.asked = -9;
   }
   get busy(): boolean {
-    if (this.souls.length || this.held || this.hint) return true;
+    if (this.fx.clock - this.asked < 3.6) return true;
+    if (this.souls.length || this.byes.length || this.held || this.hint) return true;
     for (const l of this.looks.values()) if (l.h > 0 || l.vh !== 0 || Math.abs(l.sq) > 0.004 || Math.abs(l.ox) + Math.abs(l.oy) > 0.004 || l.c.joy > 0.02 || l.stir > 0.02 || (!l.c.leaf && (l.c.blink ?? 0) > 0.01) || (l.c.leaf ?? 1) < 0.98) return true;
     return false;
   }
@@ -133,7 +163,7 @@ export class Flock {
     let l = this.looks.get(p.id);
     if (!l) {
       const { rnd } = this.fx;
-      l = { id: p.id, k: p.k, d: p.d, c: critter(p.k, rnd()), x: 0, y: 0, h: 0, vh: 0, sq: 0, vsq: 0, ox: 0, oy: 0, vox: 0, voy: 0, born: -9, glad: -9, blink: 1 + rnd() * 7, glance: 1 + rnd() * 9, eye: 0, float: 0, floats: false, hopAt: 0, stir: 0, seen: 0 };
+      l = { id: p.id, k: p.k, d: p.d, c: critter(p.k, rnd()), x: 0, y: 0, h: 0, vh: 0, sq: 0, vsq: 0, ox: 0, oy: 0, vox: 0, voy: 0, born: -9, glad: -9, blink: 1 + rnd() * 7, glance: 1 + rnd() * 9, eye: 0, float: 0, floats: false, hopAt: 0, over: 0, box: -1, stir: 0, seen: 0 };
       if (p.leaf) l.c.leaf = 1; // 이어 하는 판: 처음부터 덮여 있다
       this.looks.set(p.id, l);
     }
@@ -143,12 +173,13 @@ export class Flock {
     return this.looks.get(id);
   }
   /** 시험: 지금 보이는 것들 */
-  shown(): { id: number; k: Kind; x: number; y: number; leaf: number }[] {
-    return [...this.looks.values()].map(({ id, k, x, y, c }) => ({ id, k, x, y, leaf: c.leaf ?? 0 }));
+  shown(): { id: number; k: Kind; x: number; y: number; up: number; leaf: number }[] {
+    return [...this.looks.values()].map(({ id, k, x, y, c }) => ({ id, k, x, y, up: c.y - BOARD.top, leaf: c.leaf ?? 0 }));
   }
   /** 이 자리에 보이는 동물 (칸 단위, 칸의 가운데가 정수) */
   /** stay = 바로 앞에 고르고 있던 동물: 조금 벗어나도 붙잡아 둔다 */
   pieceAt(x: number, y: number, stay = 0): number {
+    if (!stay && this.crates.under(x, y) >= 0) return 0;
     let best = 0;
     let near = 0.62;
     for (const l of this.looks.values()) {
@@ -185,6 +216,11 @@ export class Flock {
       l.glad = Math.max(l.glad, this.fx.clock + glad);
     }
   }
+  /** 단계를 못 깼을 때: 이쪽을 보며 갸웃갸웃, 그리고 손을 흔든다 */
+  wonder(): void {
+    this.asked = this.fx.clock;
+  }
+  private asked = -9;
   /** 퍼지는 물결이 지날 때마다 차례로 폴짝. speed = 초마다 몇 미터, high = 뛰는 빠르기 */
   ripple(x: number, z: number, speed: number, reach: number, high: number): void {
     if (!this.calm) this.ripples.push({ x, z, speed, reach, high, born: this.fx.clock });
@@ -213,6 +249,13 @@ export class Flock {
     l.stir = 1;
     l.vsq += 2.2;
   }
+  /** 지금은 이게 아니에요: 살짝 도리도리 (튜토리얼) */
+  shake(id: number): void {
+    const l = this.looks.get(id);
+    if (!l || this.calm) return;
+    l.vox += 2.6;
+    l.vsq += 1.2;
+  }
   /** 낙엽이 내려앉는다: 살짝 눌린다 */
   tuck(id: number): void {
     const l = this.looks.get(id);
@@ -234,9 +277,27 @@ export class Flock {
   }
   leave(id: number, k: Kind, at: number, i: number, how: Soul['how'], scene: Scene | null, seat = at): void {
     const { fx } = this;
+    const goal = this.wants(k) ? k : '';
     const c = this.forget(id)?.c ?? Object.assign(critter(k, fx.rnd()), { x: spotX(xOf(at)), z: spotZ(yOf(at)) });
     c.leaf = 0;
-    this.souls.push({ c, hue: TINT[k], born: fx.clock, x: c.x, z: c.z, i, how, scene, tx: spotX(xOf(seat)), tz: spotZ(yOf(seat)), freed: -1, ribbon: -1, owed: 0, popped: false, lift: Math.max(0, c.y - BOARD.top), at: new V(c.x, c.y, c.z) });
+    this.souls.push({ c, hue: TINT[k], born: fx.clock, x: c.x, z: c.z, i, how, goal, scene, tx: spotX(xOf(seat)), tz: spotZ(yOf(seat)), freed: -1, ribbon: -1, owed: 0, popped: false, lift: Math.max(0, c.y - BOARD.top), at: new V(c.x, c.y, c.z) });
+  }
+  /** 단계 깨기: 아직 모아야 하는 것인가 */
+  wants(k: GoalKind): boolean {
+    return !!this.goals && this.goals.at.has(k) && this.goals.need(k) > 0;
+  }
+  /** 이 칸에서 빛 하나가 목표로 난다 (몸은 이미 바뀌었거나 열렸다). wait = 떠나기까지 (초) */
+  bead(k: GoalKind, at: number, hue: Hue, wait: number): void {
+    if (!this.wants(k)) return;
+    const { fx } = this;
+    const [x, z] = [spotX(xOf(at)), spotZ(yOf(at))];
+    this.souls.push({ c: critter('frog', fx.rnd()), hue, born: fx.clock + wait, x, z, i: this.souls.length % 7, how: 'bead', goal: k, scene: null, tx: x, tz: z, freed: -1, ribbon: -1, owed: 0, popped: false, lift: CELL * 0.4, at: new V(x, BOARD.top + CELL * 0.4, z) });
+  }
+  /** 목표로 날아가는 중인 빛의 수 */
+  flying(k: GoalKind): number {
+    let n = k === 'leaf' ? this.leaves.homing : 0;
+    for (const o of this.souls) if (o.goal === k) n++;
+    return n;
   }
 
   // ── 장면마다
@@ -256,10 +317,12 @@ export class Flock {
       l.d = p.d;
       l.seen = this.frame;
       this.settle(b, p, l, c, ahead);
+      if (this.crates.any) this.vault(l, c, dt);
       this.pose(p, l, c, now, dt);
     });
     for (const [id, l] of this.looks) if (l.seen !== this.frame) this.looks.delete(id);
     this.fly(dt);
+    this.bye();
     this.rope.step(dt, this.fx.face, this.calm, this.list);
     this.leaves.begin();
     this.animals.herd.lean = LEAN * this.fx.lay;
@@ -313,6 +376,47 @@ export class Flock {
     l.c.y = BOARD.top + up;
   }
 
+  /** 상자 위를 지날 때는 폴짝 뛰어넘는다: 상자에 묻히거나 뚫고 지나가지 않게 */
+  private vault(l: Look, cell: number, dt: number): void {
+    const { near, far, from } = CLIMB.hop;
+    const fall = l.y < yOf(cell) - 0.001;
+    let [must, soon, box] = [0, 0, -1];
+    for (const s of this.crates.standing()) {
+      const d = Math.max(Math.abs(s.x - l.x), Math.abs(s.y - l.y));
+      if (d >= from) continue;
+      if (d < far) {
+        must = Math.max(must, 1 - smooth(near, far, d));
+        if (d < 0.5) box = s.at;
+      }
+      // 떨어지는 앞에 상자가 있으면 미리 뛰어오른다
+      if (fall && s.y > l.y && s.y < yOf(cell) && Math.abs(s.x - l.x) < 0.5) soon = Math.max(soon, 1 - smooth(near, from, d));
+    }
+    this.crates.yield(l.x, l.y);
+    l.over += (soon - l.over) * (1 - Math.exp(-dt * (soon > l.over ? 38 : 24)));
+    const up = Math.max(must, l.over);
+    if (box >= 0 && box !== l.box) this.crates.brush(box);
+    l.box = box;
+    if (up < 0.004) return;
+    l.c.y += up * Crates.high;
+    l.glad = Math.max(l.glad, this.fx.clock + 0.25);
+  }
+  /** 새 판에 자리를 내주는 동물들 */
+  private bye(): void {
+    this.byes = this.byes.filter(({ c, k, born }) => {
+      const u = (this.fx.clock - born) / 0.34;
+      if (u >= 1) return false;
+      const a = clamp(u);
+      c.y = BOARD.top + Math.sin(a * Math.PI * 0.62) * 0.034;
+      c.joy = Math.max(c.joy, a);
+      c.blink = 0;
+      c.size = 1 - smooth(0.25, 1, a);
+      c.glow = 0;
+      if (!isSpecial(k)) this.list.push(c);
+      else if (c.size > 0.02) this.zoo.minis.push({ k, x: c.x, y: c.y, z: c.z, size: c.size, roll: 0, pitch: 0, yaw: 0, squash: 0, way: undefined });
+      return true;
+    });
+  }
+
   private pose(p: Piece, l: Look, cell: number, now: number, dt: number): void {
     const { fx, ground } = this;
     const { c } = l;
@@ -360,6 +464,16 @@ export class Flock {
     }
     c.lean += (near * 0.8 - c.lean) * (1 - Math.exp(-dt * 12));
     c.sway = this.calm ? 0 : Math.sin(clock * 13 + c.seed * 20) * 0.08 * c.joy * (near > 0 ? 1 : 0.4);
+    const ask = clock - this.asked - 0.12 * c.seed - 0.05 * Math.abs(l.x - 3);
+    if (ask > 0 && ask < 3.2) {
+      const [way, on] = [c.seed < 0.5 ? -1 : 1, smooth(0, 0.18, ask) * (1 - smooth(2.9, 3.2, ask))];
+      // 한 번은 이쪽으로, 한 번은 저쪽으로 갸웃. 그다음 두 팔을 흔든다
+      const nod = smooth(0, 0.22, ask) - 2 * smooth(0.75, 1, ask) + smooth(1.45, 1.7, ask);
+      const wave = smooth(1.5, 1.8, ask);
+      c.sway += way * (0.24 * nod + (this.calm ? 0 : 0.09 * wave * Math.sin(ask * 11))) * on;
+      joy = Math.max(joy, (0.3 + 0.55 * wave) * on);
+      if (ask < 0.5) c.blink = 0;
+    }
     // ── 숨쉬기, 깜빡임, 눈길
     const idle = this.calm ? 0 : 1;
     l.blink -= dt;
@@ -422,6 +536,11 @@ export class Flock {
       size *= 1.05 + 0.02 * k;
       up += 0.006;
       joy = Math.max(joy, 0.7);
+    }
+    const eager = this.eager(cell);
+    if (eager) {
+      up += 0.005 * eager;
+      joy = Math.max(joy, 0.6 * eager);
     }
     if (this.points.includes(l.id)) {
       ground.edge(cell, TINT.mint, 0.6);
@@ -493,6 +612,24 @@ export class Flock {
     zoo.draw(this.fx.clock);
   }
 
+  /** 목표의 작은 그림을 찍을 때: 동물 다섯과 신비한 넷을 줄지어 세운다 */
+  model(spot: (i: number) => readonly [number, number]): void {
+    const { zoo, animals } = this;
+    ANIMALS.forEach((k, i) => (this.list[i] = Object.assign(critter(k, 0.5), { x: spot(i)[0], z: spot(i)[1] })));
+    this.list.length = ANIMALS.length;
+    SPECIALS.forEach((k, i) => {
+      const [x, z] = spot(ANIMALS.length + i);
+      zoo.minis.push({ k, x, y: BOARD.top + 0.0015, z, size: 1, roll: 0, pitch: 0, yaw: 0, squash: 0, way: undefined });
+    });
+    animals.herd.lean = LEAN;
+    animals.herd.face = 0;
+    animals.wear = null;
+    animals.blots.length = 0;
+    animals.draw(this.list, false);
+    animals.wear = this.leaves.wear;
+    zoo.draw(this.fx.clock);
+  }
+
   private crowd = 1;
   /** 빛이 되어 떠나는 동물들 */
   private fly(dt: number): void {
@@ -513,7 +650,12 @@ export class Flock {
     if (o.how === 'merge') {
       const T = PACE.merge / TICKS;
       const u = clamp(a / T);
-      if (a > T + 0.03) return false;
+      if (a > T + 0.03) {
+        if (!o.goal) return false;
+        // 단계 깨기: 모여 하나가 된 자리에서 빛만 목표로
+        Object.assign(o, { how: 'bead', born: fx.clock + 0.1 + o.i * 0.05, x: o.tx, z: o.tz, lift: CELL * 0.4, popped: false, ribbon: -1 });
+        return true;
+      }
       const k = u < 0.2 ? 0 : ((u - 0.2) / 0.8) ** 2;
       const turn = k * 2.4 * (o.i % 2 ? 1 : -1);
       const [dx, dz] = [(o.x - o.tx) * (1 - k), (o.z - o.tz) * (1 - k)];
@@ -533,6 +675,7 @@ export class Flock {
       this.list.push(c);
       return true;
     }
+    if (o.how === 'bead') return this.beam(o, a, dt);
     // ── 신나서 웅크렸다 폴짝, 속에서부터 빛나고, 제 빛깔의 빛이 되어 난다
     const ride = o.how === 'ride';
     const q = Math.max(0, a - (ride ? 0 : o.i * 0.012));
@@ -560,6 +703,11 @@ export class Flock {
       const up = smooth(0, 0.3, a);
       at.set(mix(o.x, to.x, join), mix(BOARD.top + o.lift, Math.max(to.y, 0.06), up) + Math.sin(Math.min(1, a / 0.46) * Math.PI) * 0.018, mix(o.z, to.z, join));
     } else if (ride) {
+      if (o.goal) {
+        // 단계 깨기: 놓여난 자리에서 목표로
+        Object.assign(o, { how: 'bead', born: fx.clock + (o.i % 8) * 0.025, x: at.x, z: at.z, lift: at.y - BOARD.top });
+        return true;
+      }
       // 다 함께 스러진다
       fade = 1 - (a - o.freed) / 0.35;
       if (fade <= 0) return false;
@@ -567,13 +715,21 @@ export class Flock {
     } else {
       const jump = Math.sin(Math.min(1, q / 0.24) * Math.PI * 0.62) * 0.032;
       const k = clamp((q - 0.2) / (0.42 + 0.02 * o.i));
-      if (k >= 1) {
-        this.onHome();
-        return false;
+      if (this.goals && !o.goal) {
+        // 단계 깨기: 목표가 아닌 동물은 그 자리에서 떠오르다 스러진다
+        if (k >= 1) return false;
+        at.set(o.x + 0.008 * Math.sin(a * 7 + o.i), BOARD.top + o.lift + jump + 0.07 * k * (2 - k) * fx.tall, o.z);
+        fade = 1 - smooth(0.35, 1, k);
+      } else {
+        if (k >= 1) {
+          this.reach(o);
+          return false;
+        }
+        const goal = o.goal ? this.goals!.at.get(o.goal)! : home;
+        const e = k * k * (3 - 2 * k) * 0.6 + k * k * 0.4;
+        const bow = Math.sin(e * Math.PI);
+        at.set(mix(o.x, goal.x, e) + bow * 0.03 * (o.i % 2 ? 1 : -1), mix(BOARD.top + o.lift + jump, goal.y, e) + bow * 0.05, mix(o.z, goal.z, e));
       }
-      const e = k * k * (3 - 2 * k) * 0.6 + k * k * 0.4;
-      const bow = Math.sin(e * Math.PI);
-      at.set(mix(o.x, home.x, e) + bow * 0.03 * (o.i % 2 ? 1 : -1), mix(BOARD.top + o.lift + jump, home.y, e) + bow * 0.05, mix(o.z, home.z, e));
     }
     c.x = at.x;
     c.y = at.y;
@@ -582,15 +738,53 @@ export class Flock {
     // 몸이 스러진 자리에는 작은 빛 하나가 남아 띠를 끈다
     const small = smooth(T1, T2, q);
     tmp.set(at.x, at.y + 0.02 * (1 - small), at.z);
+    this.spark(o, small, fade);
     if (q > 0.08) fx.lead(o.ribbon, tmp, (ride ? 0.017 : 0.0085) * smooth(0.08, 0.34, q) * fade, hue, dt, this.crowd);
-    if (small > 0) {
-      fx.halo(tmp, 0.016 * small * fade, hue, 0.8 * small * this.crowd);
-      fx.halo(tmp, 0.0065 * small * fade, WARM, 0.9 * small * this.crowd ** 2);
-    }
     o.owed += dt * (q < 0.1 ? 0 : q < T2 + 0.05 ? 90 : 26) * fx.much * fade;
     while (o.owed > 1) {
       o.owed--;
       fx.drip(tmp, c.size > 0.05 ? 0.016 * c.size : 0.004, hue);
+    }
+    return true;
+  }
+  /** 작은 빛 하나 (tmp에) */
+  private spark(o: Soul, small: number, fade: number): void {
+    if (small <= 0) return;
+    this.fx.halo(tmp, 0.016 * small * fade, o.hue, 0.8 * small * this.crowd);
+    this.fx.halo(tmp, 0.0065 * small * fade, WARM, 0.9 * small * this.crowd ** 2);
+  }
+  /** 닿았다 */
+  private reach(o: Soul): void {
+    if (o.goal) {
+      this.fx.halt(o.ribbon); // 그림을 지나치지 않는다
+      this.goals?.got(o.goal);
+    } else this.onHome();
+  }
+  /** 단계 깨기: 몸 없이 빛만 목표로 난다 */
+  private beam(o: Soul, a: number, dt: number): boolean {
+    const { fx } = this;
+    if (a < 0) return true;
+    const goal = o.goal && this.goals?.at.get(o.goal);
+    if (!goal) return false;
+    const k = clamp(a / 0.46);
+    if (k >= 1) {
+      this.reach(o);
+      return false;
+    }
+    if (!o.popped) {
+      o.popped = true;
+      if (o.ribbon < 0) o.ribbon = fx.ribbon();
+    }
+    const e = k * k * (3 - 2 * k) * 0.6 + k * k * 0.4;
+    const bow = Math.sin(e * Math.PI);
+    o.at.set(mix(o.x, goal.x, e) + bow * 0.03 * (o.i % 2 ? 1 : -1), mix(BOARD.top + o.lift, goal.y, e) + bow * 0.05 * fx.tall, mix(o.z, goal.z, e));
+    tmp.copy(o.at);
+    this.spark(o, smooth(0, 0.12, k), 1);
+    fx.lead(o.ribbon, tmp, 0.0085 * smooth(0, 0.2, k), o.hue, dt, this.crowd);
+    o.owed += dt * 26 * fx.much;
+    while (o.owed > 1) {
+      o.owed--;
+      fx.drip(tmp, 0.004, o.hue);
     }
     return true;
   }

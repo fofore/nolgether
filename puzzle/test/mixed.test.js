@@ -80,6 +80,45 @@ test('꼬집은 손가락이 오므라드는 동안 흐른 만큼은 밀지 않�
   assert.deepEqual(drag.at(b), [from.x, from.y]);
 });
 
+test('상자는 어느 크기와 기울기에서도 그 칸이 짚이고, 그쪽으로 밀어도 아무것도 안 움직이고, 횟수도 안 준다', () => {
+  for (const pose of TABLES) {
+    const t = table(...pose);
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const b = createBoard(5);
+      const at = 3 * W + 3;
+      b.box[at] = 1;
+      b.cells[at] = null;
+      b.left = 9;
+      // 상자의 옆면이나 뚜껑의 높이를 꼬집어도 그 칸
+      for (const up of [0.01, 0.03]) {
+        const on = under(t, hand(spot(t, 3, 3, up)));
+        assert.ok(on && Math.round(on.x) === 3 && Math.round(on.y) === 3, `${pose} 높이 ${up}`);
+      }
+      const from = under(t, hand(spot(t, 3 - dx, 3 - dy)));
+      const to = under(t, hand(spot(t, 3 - dx * 0.2, 3 - dy * 0.2)));
+      assert.ok(from && to);
+      const hands = new Hands();
+      /** @type {number[]} */
+      const box = [];
+      let gone = 0;
+      hands.onBox = (c) => box.push(c);
+      hands.onGo = () => gone++;
+      const before = JSON.stringify([b.cells, b.box, b.left]);
+      hands.down(100, b.cells[(3 - dy) * W + 3 - dx]?.id ?? 0, from.x, from.y);
+      hands.move(100, to.x, to.y);
+      hands.up(b, 100);
+      hands.tick(b, 1 / 60);
+      assert.deepEqual([box, gone, hands.held], [[at], 0, null], `${pose} ${dx},${dy}`);
+      // 상자를 잡고 밀어도 (잡히는 동물이 없다)
+      hands.down(100, 0, 3, 3);
+      hands.move(100, 3 + dx, 3 + dy);
+      hands.up(b, 100);
+      hands.tick(b, 1 / 60);
+      assert.equal(JSON.stringify([b.cells, b.box, b.left]), before);
+    }
+  }
+});
+
 test('낙엽을 덮은 동물은 짚이지만 밀리지 않고, 알려 준다. 곁의 동물은 덮인 쪽으로만 못 간다', () => {
   for (const pose of TABLES) {
     const t = table(...pose);

@@ -1,18 +1,29 @@
-// 화면의 문: 시작 화면에서 고른 대로 판을 차리고(혼자 놀기, 컴퓨터, 친구), 시계에 맞춰 굴리고, 손놀림을 전하고, 그린다.
-import { RoomLink, RoomPages, roomCode, type Row } from '../../shared/room/index.ts';
+// 화면의 문: 시작 화면에서 고른 대로 판을 차리고(단계 깨기, 컴퓨터, 끝없이, 친구), 시계에 맞춰 굴리고, 손놀림을 전하고, 그린다.
+import { Vector3 } from 'three';
+import { RoomLink, RoomPages, TOUR as LESSONS, roomCode, type Row } from '../../shared/room/index.ts';
+import { Climb, LAST, NAME } from './climb/climb.ts';
+import { ClimbHud } from './climb/hud.ts';
+import { Icons } from './climb/icons.ts';
+import { done, finish, taught, teach } from './climb/saved.ts';
+import { TourHud } from './climb/tour-hud.ts';
+import { Tour } from './climb/tour.ts';
 import { Hud } from './duel/hud.ts';
 import { VsComputer, VsFriend, type Count, type Match } from './duel/match.ts';
 import { Mini, Sheet } from './duel/mini.ts';
+import { TINT } from './game/fx.ts';
 import { Stage } from './game/stage.ts';
 import { Sounds } from './game/sound.ts';
 import { View } from './game/view.ts';
 import { Hands } from './hands.ts';
 import type { Layout } from './layout.ts';
-import { BUZZ, FEEL, LEVELS, TICKS } from './numbers.js';
+import type { Goals } from './game/flock.ts';
+import { Help } from './help/page.ts';
+import { BUZZ, CLIMB, FEEL, LEVELS, TICKS, TOUR } from './numbers.js';
 import type { Card } from './game/xr/signs.ts';
 import type { Mixed } from './game/xr/mixed.ts';
 import { createBoard, moves, tick, type Board } from './sim/board.js';
 import type { Level } from './sim/rival.js';
+import type { GoalKind } from './stages.js';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>('view');
@@ -34,6 +45,10 @@ export interface Game {
   readonly mixed: Mixed | null;
   /** 겨루는 중이면 그 판 */
   readonly match: Match | null;
+  /** 단계를 깨는 중이면 그 판 */
+  readonly climb: Climb | null;
+  /** 튜토리얼을 하는 중이면 그 진행 */
+  readonly tour: Tour | null;
   /** 시작 화면의 단추처럼 */
   begin(o: Choice): void | Promise<void>;
 }
@@ -41,6 +56,8 @@ interface Choice {
   mode: string;
   level: string;
   xr: boolean;
+  /** 단계 깨기: 몇 단계 (0 = 아직 안 깬 첫 단계, LESSONS = 튜토리얼) */
+  stage?: number;
 }
 /** 안경에서 한 장면이 이보다 길면 늦은 것 (1초에 72장) */
 const XR_LATE = 1 / 58; // 임시값
@@ -51,6 +68,7 @@ const PHONE = /Android.*Mobile/.test(navigator.userAgent) && !/Quest|Oculus|VR|X
 const FINALE = { card: 1.5, gap: 0.75, times: 5 } as const; // 임시값
 /** 방에서 나가기를 한 번 더 누르기까지 (초) */
 const SURE = 2.5; // 임시값
+const READY = '준비 끝!';
 const TITLE = { me: '이겼어요!', even: '비겼어요!', foe: '졌지만 잘했어요!' } as const; // (제안)
 
 /** 소리를 껐는지 기억한다. 저장이 막힌 브라우저에서는 기억만 못 한다 */
@@ -81,11 +99,17 @@ async function run(): Promise<void> {
   still.addEventListener('change', calm);
   calm();
 
-  /** 혼자 놀기의 판 */
+  /** 끝없이의 판 */
   let solo = createBoard(Math.floor(Math.random() * 2 ** 32), true);
   /** 겨루는 중이면 그 판 */
   let match: Match | null = null;
-  const now = (): Board => match?.board ?? solo;
+  /** 단계를 깨는 중이면 그 판 */
+  let climb: Climb | null = null;
+  /** 튜토리얼을 하는 중이면 그 진행 */
+  let tour: Tour | null = null;
+  const now = (): Board => match?.board ?? tour?.board ?? climb?.board ?? solo;
+  /** 지금 손댈 수 있나 */
+  const open = (): boolean => (match ? match.open : tour ? !tour.over : climb ? climb.open : true);
   /** 시작 화면이나 모이는 화면이 아니라 판이 보인다 */
   let playing = false;
   const into = $<HTMLButtonElement>('mr');
@@ -111,6 +135,15 @@ async function run(): Promise<void> {
     view.flock.stuck(id);
     view.cue('stuck', 0);
   };
+  hands.onBox = (at, id, held) => {
+    view.flock.letGo(id, held);
+    knock(at);
+  };
+  hands.onBar = (id, held) => {
+    view.flock.letGo(id, held);
+    view.flock.shake(id);
+    view.cue('back', 0);
+  };
   hands.onGo = (id, held) => {
     view.flock.letGo(id, held);
     mixed?.learned();
@@ -120,13 +153,20 @@ async function run(): Promise<void> {
 
   const sheet = new Sheet();
   const hud = new Hud(sheet);
+  const icons = new Icons();
+  const climbHud = new ClimbHud(icons);
+  const tourHud = new TourHud(icons);
+  climbHud.calm = tourHud.calm = () => still.matches;
   /** 안경 안의 표지에 붙는 상대의 판 */
   const mini = new Mini(sheet, 44);
   function place(): void {
     const css = getComputedStyle(document.documentElement);
     const inset = (side: string): number => parseFloat(css.getPropertyValue(`--safe-${side}`)) || 0;
-    const { info, wide } = stage.resize(innerWidth, innerHeight, { top: inset('top'), bottom: inset('bottom'), left: inset('left'), right: inset('right') }, !!match);
+    const { info, wide } = stage.resize(innerWidth, innerHeight, { top: inset('top'), bottom: inset('bottom'), left: inset('left'), right: inset('right') }, match ? 'duel' : tour ? 'tour' : climb ? 'climb' : 'free');
     hud.place(stage.spot);
+    climbHud.place(stage.spot);
+    tourHud.place(stage.spot);
+    if (climb && !mixed?.on) for (const [k, at] of goals.at) stage.over(...(climbHud.spot(k) ?? [innerWidth / 2, 0]), at);
     if (match && !mixed?.on) stage.over(...hud.gate, view.leaves.gate);
     const s = document.documentElement.style;
     s.setProperty('--x', `${info.x}px`);
@@ -149,10 +189,11 @@ async function run(): Promise<void> {
     remember(sounds.on ? 'on' : 'off');
     tell();
   }
-  function start(b: Board): void {
-    if (!match) solo = b;
+  /** bye = 있던 동물들이 폴짝 사라진다 (단계 깨기) */
+  function start(b: Board, bye = false): void {
+    if (!match && !climb && !tour) solo = b;
     hands.reset();
-    view.reset();
+    view.reset(bye);
     hintAt = FEEL.hintAfter;
     shown = -1;
   }
@@ -189,7 +230,10 @@ async function run(): Promise<void> {
   /** 장면마다: 밧줄, 큰 숫자, 이름과 시간, 끝 */
   function duel(m: Match, dt: number): void {
     clock += dt;
-    if (m.round !== laid) lay(m);
+    if (m.round !== laid) {
+      lay(m);
+      void help.close(); // 새 판이 시작된다
+    }
     const { rope } = view;
     const [mine, theirs] = [m.me.sum - was.me, m.foe.sum - was.foe];
     rope.pull(pull(m));
@@ -228,13 +272,177 @@ async function run(): Promise<void> {
   function card(): Card | null {
     if (link?.ended === 'replaced') return { title: '다른 창에서 하고 있어요', rows: [], yes: null, no: '나가기' };
     if (link?.ended) return { title: '게임이 끝났어요', rows: [], yes: null, no: '대기실로' };
+    if (tour?.over) return clock - trip.end > TOUR.card ? { title: READY, rows: [], yes: { label: onward().label, off: false }, no: '나가기' } : null;
+    if (climb && ended()) {
+      const { title, again, soft } = ending(climb);
+      return { title, rows: [], goals: soft ? climb.goals.filter((g) => g.left) : [], soft, yes: { label: again.label, off: false }, no: '나가기' };
+    }
     return match && carded() ? { title: TITLE[match.winner!], rows: rows(match), yes: match.again, no: '나가기' } : null;
   }
+
+  // ---------- 단계 깨기
+  /** 떠난 동물의 빛이 날아갈 그림들 */
+  const goals: Goals = {
+    at: new Map(),
+    need: (k) => climb?.need(k) ?? 0,
+    got: (k) => {
+      const how = climb?.got(k);
+      if (how === 'less') view.cue('goal', 0);
+      if (how === 'full') filled(k);
+    },
+  };
+  function filled(k: GoalKind): void {
+    view.cue('full', 0);
+    const at = goals.at.get(k);
+    if (at && !mixed?.on) view.fx.spray(at, 16, TINT.mint, 0.12, 0.2, 0.5, 0.0011, TINT.chick);
+  }
+  /** 시작한 때, 끝난 때 (화면의 시계. -1 = 아직), 지금까지의 물결, 지난 장면의 남은 횟수, 한 번이라도 옮겼나 */
+  const trip = { from: 0, end: -1, waves: 0, left: 0, moved: false };
+
+  /** 이 단계를 새로 시작한다. null이면 접는다 */
+  function setClimb(c: Climb | null, bye = climb !== null): void {
+    const had = climb;
+    climb = c;
+    view.flock.goals = c ? goals : null;
+    goals.at.clear();
+    document.body.classList.toggle('climbing', !!c);
+    climbHud.show(!!c && !mixed?.on);
+    if (!c) return void (had && start(solo));
+    Object.assign(trip, { from: clock, end: -1, waves: 0, left: c.left, moved: false });
+    for (const g of c.goals) goals.at.set(g.k, new Vector3());
+    pages.result(null);
+    start(c.board, bye);
+    climbHud.update(c, true);
+    place();
+  }
+  function climbTo(no: number): void {
+    sounds.cut();
+    view.cue('shuffle', 0);
+    setClimb(new Climb(no));
+  }
+  /** 장면마다: 목표의 숫자, 남은 횟수, 끝 */
+  function climbing(c: Climb, dt: number): void {
+    clock += dt;
+    snap();
+    for (const k of c.even((k) => view.flock.flying(k))) filled(k);
+    if (c.left < trip.left) {
+      trip.moved = true;
+      if (c.left === CLIMB.few) view.cue('few', 0);
+    }
+    trip.left = c.left;
+    const inside = mixed?.on ?? false;
+    climbHud.show(!inside);
+    if (!inside) climbHud.update(c, tipped(c));
+    if (!c.over) return;
+    if (c.over === 'won') finish(c.no);
+    // 날아가던 빛이 다 닿은 다음에 기뻐한다
+    if (trip.end < 0) {
+      if (!c.shown) return;
+      trip.end = clock;
+      view.cue(c.over === 'won' ? 'clear' : 'almost', 0);
+      if (c.over === 'lost') view.flock.wonder();
+    }
+    if (c.over === 'won' && trip.waves < CLIMB.wave.times && clock - trip.end > trip.waves * CLIMB.wave.gap) view.cheer(true, trip.waves++ === 0);
+    pages.result(!inside && ended() ? { ...ending(c), out: { label: '나가기', on: quit }, side: true } : null);
+  }
+  const tipped = (c: Climb): boolean => c.tip !== '' && !c.over && clock - trip.from < (trip.moved ? CLIMB.tip.least : CLIMB.tip.long);
+  const ended = (): boolean => !!climb?.over && trip.end >= 0 && clock - trip.end > CLIMB.card[climb.over];
+  function ending(c: Climb): { title: string; rows: Row[]; pics: { src: string; text: string; name: string }[]; soft: boolean; again: { label: string; on: () => void } } {
+    const [won, last] = [c.over === 'won', c.no >= LAST];
+    return {
+      title: !won ? '조금만 더!' : last ? '모두 깼어요!' : `${c.no}단계 완료!`,
+      rows: [],
+      pics: won ? [] : c.goals.filter((g) => g.left).map((g) => ({ src: icons.url(g.k), text: String(g.left), name: NAME[g.k] })),
+      soft: !won,
+      again: won && !last ? { label: '다음 단계', on: () => climbTo(c.no + 1) } : { label: '다시 하기', on: () => climbTo(c.no) },
+    };
+  }
+  /** 상자를 밀거나 눌렀다: 살짝 흔들리기만 */
+  function knock(at: number): void {
+    view.crates.nudge(at);
+    view.cue('boxShake', 0);
+  }
+
+  // ---------- 튜토리얼
+  /** 모을 것이 없다: 떠나는 동물은 그 자리에서 떠오르며 사라진다 (할 말을 가리지 않게) */
+  const free: Goals = { at: new Map(), need: () => 0, got: () => {} };
+  /** 여섯 과를 처음부터. null이면 접는다 */
+  function setTour(t: Tour | null): void {
+    if (!t && !tour) return;
+    tour = t;
+    view.guide.point(null);
+    view.flock.goals = t ? free : null;
+    document.body.classList.toggle('touring', !!t);
+    tourHud.show(!!t && !mixed?.on);
+    pages.result(null);
+    if (!t) return;
+    Object.assign(trip, { from: clock, end: -1, waves: 0 });
+    t.update(0);
+    start(t.board);
+    place();
+  }
+  /** 장면마다: 할 말, 가리킬 곳, 한 과가 끝날 때마다 기뻐하고 다음 과로 */
+  function touring(t: Tour, dt: number): void {
+    clock += dt;
+    snap();
+    if (t.update(dt)) {
+      trip.waves = 0;
+      view.cue('shuffle', 0);
+      start(t.board, true);
+    }
+    const w = t.want;
+    if (!view.guide.at(w)) view.guide.point(w && { ...w, shape: t.shape() });
+    const inside = mixed?.on ?? false;
+    tourHud.show(!inside);
+    if (!inside) tourHud.update(t);
+    if (t.passed && !t.over && !trip.waves) {
+      trip.waves++;
+      view.cue('full', 0);
+      view.cheer(true, false);
+    }
+    if (!t.over) return;
+    if (trip.end < 0) {
+      trip.end = clock;
+      trip.waves = 0;
+      teach();
+      view.cue('clear', 0);
+    }
+    if (trip.waves < CLIMB.wave.times && clock - trip.end > trip.waves * CLIMB.wave.gap) view.cheer(true, trip.waves++ === 0);
+    pages.result(!inside && clock - trip.end > TOUR.card ? { title: READY, rows: [], soft: false, again: onward(), out: { label: '나가기', on: quit }, side: true } : null);
+  }
+  /** 튜토리얼 다음에 할 단계. 다 깬 사람은 한 번 더 */
+  function onward(): { label: string; on: () => void } {
+    const no = done() + 1;
+    return no > LAST ? { label: '한 번 더', on: () => setTour(new Tour()) } : { label: `${no}단계 하기`, on: () => afterTour(no) };
+  }
+  function afterTour(no: number): void {
+    sounds.cut();
+    view.cue('shuffle', 0);
+    setTour(null);
+    setClimb(new Climb(no), true);
+  }
+  /** 건너뛰기: 통째로 */
+  function pass(): void {
+    teach();
+    if (done() < LAST) afterTour(done() + 1);
+    else quit();
+  }
+
+  // ---------- 도움말: 덮는 동안 친구와의 대결만 계속 간다
+  const resting = (): boolean => help.on && playing && !link;
+  const help = new Help(icons, () => {
+    hands.reset();
+    if (!mixed?.on) sounds.sleep(document.hidden || resting());
+  });
+  $('help').addEventListener('click', () => help.open());
 
   /** 판을 접고 시작 화면으로 */
   function toStart(): void {
     playing = false;
+    setTour(null);
+    setClimb(null);
     setMatch(null);
+    pages.result(null);
     sounds.cut();
     into.hidden = true;
     pages.show('start');
@@ -247,11 +455,21 @@ async function run(): Promise<void> {
     } else if (link) link.leave();
     else toStart();
   }
-  function begin({ mode, level, xr }: Choice): void | Promise<void> {
+  function begin({ mode, level, xr, stage: no = 0 }: Choice): void | Promise<void> {
     sounds.wake();
     const go = (): void => {
       playing = true;
-      if (mode === 'free') {
+      setTour(null);
+      if (mode !== 'stage') setClimb(null);
+      if (mode === 'stage') {
+        setMatch(null);
+        const to = Math.max(1, Math.min(LAST, no || done() + 1));
+        // 처음 하는 사람은 튜토리얼부터
+        if (no === LESSONS || (to === 1 && !taught())) {
+          setClimb(null);
+          setTour(new Tour());
+        } else setClimb(new Climb(to));
+      } else if (mode === 'free') {
         setMatch(null);
         start(createBoard(Math.floor(Math.random() * 2 ** 32), true));
       } else setMatch(new VsComputer(level as Level));
@@ -282,12 +500,15 @@ async function run(): Promise<void> {
     title: '동물 퍼즐 깨기',
     line: '셋씩 모아 신비한 동물을 불러요',
     how: '동물을 밀어 자리를 바꿔요',
+    help: { label: '도움말', on: () => help.open() },
     many: '친구와 1:1',
     solo: {
       modes: [
-        { id: 'cpu', label: '컴퓨터와 대결' },
-        { id: 'free', label: '혼자 놀기' },
+        { id: 'stage', label: '단계 깨기' },
+        { id: 'cpu', label: '컴퓨터와' },
+        { id: 'free', label: '끝없이' },
       ],
+      stages: { mode: 'stage', count: LAST, done, tour: '튜토리얼' },
       levels: Object.entries(LEVELS).map(([id, { name }]) => ({ id, label: name })),
       levelsFor: 'cpu',
     },
@@ -315,6 +536,7 @@ async function run(): Promise<void> {
     const inside = mixed?.on ?? false;
     // 안경 안에서는 쪽지로 알리고, 나온 다음에 대기실로
     if (link.ended && !inside) {
+      if (help.on) return void help.close().then(changed);
       if (link.ended !== 'replaced') return link.toLobby();
       playing = false;
       setMatch(null);
@@ -327,6 +549,7 @@ async function run(): Promise<void> {
     const on = joined && (inside || (!!t && t.phase !== 'gather' && !link.leaving && link.mine?.ready === true));
     if (on === playing) return;
     playing = on;
+    if (!on) void help.close();
     setMatch(on ? friend : null);
     pages.show(on ? 'none' : 'gather');
   }
@@ -335,14 +558,14 @@ async function run(): Promise<void> {
   let opened = true;
   function beat(): void {
     const board = now();
-    const open = !match || match.open;
-    if (open) hands.tick(board, 1 / TICKS);
+    const on = open();
+    if (on) hands.tick(board, 1 / TICKS);
     else if (opened) hands.reset();
-    opened = open;
-    view.hear(board, match ? match.beat() : tick(board));
+    opened = on;
+    view.hear(board, match ? match.beat() : tour ? tour.beat() : climb ? climb.beat() : tick(board));
     // 가만히 있으면 바꿀 수 있는 곳을 살짝
     const { flock } = view;
-    if (hands.idle < FEEL.hintAfter) {
+    if (tour || hands.idle < FEEL.hintAfter) {
       hintAt = FEEL.hintAfter;
       flock.hint = null;
     } else if (hands.idle >= hintAt) {
@@ -355,6 +578,8 @@ async function run(): Promise<void> {
 
   function draw(dt: number, ahead: number): void {
     if (match) duel(match, dt);
+    else if (tour) touring(tour, dt);
+    else if (climb) climbing(climb, dt);
     const board = now();
     view.flock.held = hands.held;
     if (hands.chosen && !board.cells.some((p) => p?.id === hands.chosen)) hands.chosen = 0;
@@ -388,7 +613,7 @@ async function run(): Promise<void> {
       mixed!.update(Math.min(real, 0.1), xr!);
       if (speed === 0 || mixed!.paused || !mixed!.placed) return stage.draw(0);
     }
-    if (speed === 0 || (!playing && !inside)) return;
+    if (speed === 0 || (!playing && !inside) || (!inside && resting())) return;
     if (!skip && real < 0.2 && stage.pace(real, inside ? XR_LATE : undefined)) place();
     owed += dt * TICKS;
     while (owed >= 1) {
@@ -403,9 +628,21 @@ async function run(): Promise<void> {
       idleDt = 0;
     }
   }
+  /** 작은 그림들을 미리 찍어 둔다 */
+  function shoot(): void {
+    sheet.shoot(stage);
+    icons.shoot(stage);
+    help.paint();
+  }
+  /** 다 못 찍은 것이 있으면 마저 */
+  function snap(): void {
+    if (!icons.wants(view.zoo)) return;
+    icons.shoot(stage);
+    help.paint();
+  }
   const ready = view.zoo.load().then(async () => {
     await stage.warm(view.zoo.stock());
-    sheet.shoot(stage);
+    shoot();
     if (playing) draw(0, 0);
   });
   let warm = (): void => {};
@@ -417,7 +654,7 @@ async function run(): Promise<void> {
   }
   place();
   await stage.warm();
-  sheet.shoot(stage);
+  shoot();
   warm();
   stage.renderer.setAnimationLoop((ms) => {
     last = ms;
@@ -426,8 +663,10 @@ async function run(): Promise<void> {
 
   // ---------- 손
   canvas.addEventListener('pointerdown', (e) => {
-    if (e.button || !playing || (match && !match.open)) return;
+    if (e.button || !playing || !open()) return;
     const [x, y] = stage.cellAt(e.clientX, e.clientY);
+    const box = view.crates.under(x, y);
+    if (box >= 0) knock(box);
     const id = view.flock.pieceAt(x, y);
     hands.down(e.pointerId, id, x, y);
     if (id) canvas.setPointerCapture(e.pointerId);
@@ -442,6 +681,8 @@ async function run(): Promise<void> {
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   document.addEventListener('touchmove', (e) => (e.target === canvas ? e.preventDefault() : undefined), { passive: false });
   $('again').addEventListener('click', again);
+  $('redo').addEventListener('click', () => climb && climbTo(climb.no));
+  $('pass').addEventListener('click', pass);
   // 나가기: 친구와 하는 중이면 한 번 더 눌러야 (나가면 둘 다 끝난다)
   const out = $('quit');
   let sure = 0;
@@ -467,8 +708,18 @@ async function run(): Promise<void> {
     get match() {
       return match;
     },
+    get climb() {
+      return climb;
+    },
+    get tour() {
+      return tour;
+    },
     begin,
-    start,
+    start: (b) => {
+      setTour(null);
+      setClimb(null);
+      start(b);
+    },
     get speed() {
       return speed;
     },
@@ -493,7 +744,7 @@ async function run(): Promise<void> {
   };
   // 화면이 가려지면 소리와 시계가 함께 쉰다
   document.addEventListener('visibilitychange', () => {
-    if (!mixed?.on) sounds.sleep(document.hidden);
+    if (!mixed?.on) sounds.sleep(document.hidden || resting());
   });
 
   // ---------- 혼합현실: 되는 안경에서만 단추가 보이고, 그때만 받는다
@@ -507,10 +758,22 @@ async function run(): Promise<void> {
         stage,
         hands,
         get open() {
-          return !match || match.open;
+          return open();
         },
+        get climb() {
+          return climb;
+        },
+        get tour() {
+          return tour;
+        },
+        get tip() {
+          return climb && tipped(climb) ? climb.tip : '';
+        },
+        goals,
+        icons,
+        knock,
         get count() {
-          return solo.cleared;
+          return tour ? 0 : (climb?.board ?? solo).cleared;
         },
         get match() {
           return match;
@@ -530,6 +793,8 @@ async function run(): Promise<void> {
           if (id === 'sound') hush();
           else if (id === 'quit') quit();
           else if (match) match.rematch();
+          else if (tour) tour.over ? onward().on() : pass();
+          else if (climb) climb.over ? ending(climb).again.on() : climbTo(climb.no);
           else again();
         },
         sound: (name) => view.cue(name, 0),
@@ -540,7 +805,7 @@ async function run(): Promise<void> {
             link.session = null;
             joined = false;
             changed();
-          } else if (match) toStart();
+          } else if (match || tour?.over || climb?.over) toStart();
           place();
         },
       });

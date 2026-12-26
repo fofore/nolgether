@@ -11,6 +11,7 @@ import { pictureOf, readPicture } from '../src/sim/picture.js';
 import { worth } from '../src/sim/power.js';
 import { createRival, plans, play } from '../src/sim/rival.js';
 import { pick } from '../src/sim/rng.js';
+import { keep, kept } from '../src/duel/saved.ts';
 
 /** @typedef {import('../src/sim/board.js').Board} Board */
 /** @typedef {import('../src/sim/board.js').Ev} Ev */
@@ -160,6 +161,26 @@ test('중간에 글자로 옮겨 적었다가 이어도 같다 (새로 고침)',
     assert.equal(JSON.stringify(run(b, 900)), JSON.stringify(run(c, 900)));
     assert.equal(JSON.stringify(b), JSON.stringify(c));
   }
+});
+
+test('적어 둔 판: 그대로 돌려주고, 다른 판이나 옛 버전이 적어 둔 판은 버린다', () => {
+  /** @type {Map<string, string>} */
+  const box = new Map();
+  Object.defineProperty(globalThis, 'sessionStorage', {
+    configurable: true,
+    value: { getItem: (/** @type {string} */ k) => box.get(k) ?? null, setItem: (/** @type {string} */ k, /** @type {string} */ v) => box.set(k, v) },
+  });
+  const b = createBoard(5, true);
+  run(b, 40);
+  keep('ABCD.1.1', b);
+  assert.deepEqual(kept('ABCD.1.1'), JSON.parse(JSON.stringify(b)));
+  assert.equal(kept('ABCD.1.2'), null);
+  for (const gone of /** @type {const} */ (['box', 'left', 'cells'])) {
+    keep('ABCD.1.1', { ...b, [gone]: undefined });
+    assert.equal(kept('ABCD.1.1'), null, `${gone}이(가) 없는 판`);
+  }
+  box.clear();
+  assert.equal(kept('ABCD.1.1'), null);
 });
 
 test('낙엽을 마구 맞으며 오래 둬도 판이 잠기지 않는다', () => {

@@ -802,7 +802,7 @@
   const adviceText = g => (g.maxPlayers || g.recommended === `${g.minPlayers}명 이상` ? '' : `추천 ${g.recommended}`);
 
   // 홈페이지의 게임 모두. 추천 게임(FEATURED)이 그 순서대로 먼저 오고, 그다음이 혼자서도 할 수 있는 게임(info.page, 방 만들기가 아니라 자기 시작 화면으로 간다)이다.
-  const ALONE = { alkkagi: '컴퓨터와도', puzzle: '컴퓨터와도', nap: '혼자서도' };
+  const ALONE = { alkkagi: '컴퓨터와도', puzzle: '혼자서도', nap: '혼자서도' };
   const homeRank = g => {
     const i = FEATURED.findIndex(f => f.key === g.key);
     return i >= 0 ? i : FEATURED.length + (g.page ? 0 : 1);

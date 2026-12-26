@@ -4,5 +4,7 @@ export { pick, rand } from './rng.js';
 export { findGroups, findSwaps, matched, swapMakes } from './match.js';
 export { BURST, BURST_PAIR, TIGERS, pathOf, usual } from './effects.js';
 export { blow, canMove, createBoard, finish, moves, place, ready, swap, tagsOf, tap, tick } from './board.js';
+export { createStage, step } from './stage.js';
+export { LESSONS, createLesson, stepLesson } from './lesson.js';
 export { worth } from './power.js';
 export { pictureOf, readPicture } from './picture.js';
