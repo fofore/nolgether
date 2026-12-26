@@ -571,18 +571,18 @@ export class Flock {
       this.list.push(c);
       return;
     }
-    // ── 신비한 동물: 제 빛깔의 자리에 앉은 작은 모습
-    const hue = TINT[l.k];
+    // ── 신비한 동물: 제 빛깔의 자리에 앉은 작은 모습. 아이템으로 끼운 것은 민트빛 자리에: 부를 때 횟수가 안 준다
+    const hue = p.item ? TINT.mint : TINT[l.k];
     const beat = 0.5 + 0.5 * Math.sin(clock * 3 + c.seed * 9);
     const on = size * (1 - glow);
     if (p.off === 0 && p.st === 'rest') {
-      ground.edge(cell, hue, (0.42 + 0.22 * beat) * on);
+      ground.edge(cell, hue, ((p.item ? 0.75 : 0.42) + 0.22 * beat) * on); // 임시값
     }
     fx.field.light(c.x, c.z, 0.026, hue[0] * 0.55 * on, hue[1] * 0.55 * on, hue[2] * 0.55 * on);
     fx.field.shade(c.x, c.z + 0.004, 0.02 * size, up, 0.7);
     if (this.zoo.has(l.k)) {
       this.zoo.minis.push({ k: l.k as Special, x: c.x, y: c.y + 0.0015 * Math.sin(clock * 2.6 + c.seed * 9) * idle + 0.0015, z: c.z, size: size * (1 + 0.1 * c.joy), roll: c.sway * 0.6, pitch: 0, yaw: Math.sin(clock * 1.1 + c.seed * 30) * 0.12 * idle, squash: sq, way: p.off === 0 && p.st === 'rest' ? l.d : undefined });
-      if (glow > 0.02) fx.halo(tmp.set(c.x, c.y + 0.02, c.z), 0.06, hue, glow * 0.9);
+      if (glow > 0.02) fx.halo(tmp.set(c.x, c.y + 0.02, c.z), 0.06, TINT[l.k], glow * 0.9);
     } else {
       // 아직 안 왔다: 제 빛깔의 빛 덩이
       fx.halo(tmp.set(c.x, c.y + 0.02, c.z), 0.03 * size, hue, 0.8 + 0.3 * beat);

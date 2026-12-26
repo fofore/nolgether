@@ -9,6 +9,7 @@ import { blow, createBoard, finish, moves, place, swap, tap, tick } from '../src
 registerHooks({ load: (url, ctx, next) => (/\.(glb|bin|webp)(\?|$)/.test(url) ? { format: 'module', source: 'export default ""', shortCircuit: true } : next(url, ctx)) });
 const { View } = await import('../src/game/view.ts');
 const { Crates } = await import('../src/game/crate.ts');
+const { TINT } = await import('../src/game/fx.ts');
 const { Climb, LAST } = await import('../src/climb/climb.ts');
 const { Tour } = await import('../src/climb/tour.ts');
 const { Texture, Vector3 } = await import('three');
@@ -168,6 +169,58 @@ test('단계 깨기: 상자와 낙엽과 목표의 숫자까지, 보이는 판�
   }
   assert.ok(over.won >= 8 && over.lost >= 4, `이긴 판 ${over.won}, 진 판 ${over.lost}`);
   assert.ok(lights > 400 && opened > 40 && bared > 80, `닿은 빛 ${lights}, 열린 상자 ${opened}, 날아간 낙엽 ${bared}`);
+});
+
+test('아이템을 끼우면 보이던 판은 그대로이고 그 칸만 바뀌어, 규칙의 판과 같다', () => {
+  const view = new View();
+  // 다 내려앉은 다음에 누르기도, 떨어지는 도중에 누르기도 한다
+  for (let no = 6; no <= LAST; no++)
+    for (const [i, wait] of [0, 7, 40, 600].entries()) {
+      const { c } = lay(view, no, no * 31 + wait);
+      for (let i = 0; i < wait; i++) climb(view, c);
+      const used = SPECIALS.filter((_, i) => i !== no % 4);
+      const d = c.join(used);
+      assert.equal(d.board.tick, c.board.tick);
+      const put = new Map(d.guests.map((g) => [g.at, g.k]));
+      assert.deepEqual(new Set(put.values()), new Set(used), `${no}단계 ${wait}박`);
+      d.board.cells.forEach((p, at) => {
+        const q = c.board.cells[at];
+        assert.equal(p?.id, q?.id);
+        assert.equal(p?.k, put.get(at) ?? q?.k, `${no}단계 ${at}번 칸`);
+      });
+      assert.deepEqual([d.board.box, d.left, d.goals], [c.board.box, c.left, c.goals]);
+      if (i !== no % 4) continue; // 끝까지 놀아 보는 것은 단계마다 하나씩
+      view.hear(d.board, d.guests.map(({ k, id, at }) => ({ e: 'born', id, at, k, d: d.board.cells[at]?.d ?? 'h', ch: 1 })));
+      for (let i = 0; i < 30; i++) climb(view, d);
+      calm(view, d);
+      // 끼운 것을 톡-톡으로 써 본다
+      const at = d.guests[0]?.at ?? -1;
+      if (d.board.cells[at] && tap(d.board, at)) calm(view, d);
+    }
+});
+
+test('아이템으로 끼운 동물의 자리만 민트빛이고, 부르면 사라지고, 횟수는 안 준다', () => {
+  const view = new View();
+  /** 테두리가 민트빛인 칸들 */
+  const mint = () => {
+    const lip = /** @type {any} */ (view.ground).lip;
+    return Array.from({ length: 56 }, (_, c) => c).filter((c) => lip[c * 4 + 3] > 0.1 && TINT.mint.every((v, i) => Math.abs(v - lip[c * 4 + i]) < 1e-4));
+  };
+  const { c } = lay(view, 1, 77);
+  calm(view, c);
+  const d = c.join(['tiger', 'dragon', 'fox']);
+  // 놀이 중에 생긴 것은 제 빛깔의 자리에
+  const own = d.board.cells.findIndex((p) => p && !isSpecial(p.k));
+  place(d.board, own, 'phoenix');
+  view.step(d.board, 0, dt);
+  assert.deepEqual(mint(), d.guests.map((g) => g.at).sort((a, b) => a - b));
+  const [left, at] = [d.left, d.guests.find((g) => g.k === 'tiger')?.at ?? -1];
+  const { id } = d.board.cells[at] ?? {};
+  assert.ok(tap(d.board, at));
+  assert.equal(d.left, left);
+  calm(view, d);
+  assert.ok(!d.board.cells.some((p) => p?.id === id));
+  assert.deepEqual(mint(), d.board.cells.flatMap((p, i) => (p?.item ? [i] : [])));
 });
 
 test('단계 깨기: 한창일 때 다음 단계로 넘어가도 앞 판의 상자와 빛이 남지 않는다', () => {

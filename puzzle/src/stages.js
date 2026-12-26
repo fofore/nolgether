@@ -10,23 +10,16 @@
 
 /** @type {StagePlan[]} */
 export const STAGES = [
-  // ── 동물 모으기, 신비한 동물 부르기 (1~10)
+  // ── 동물 모으기, 신비한 동물 부르기 (1~5). 아이템이 없다
   { moves: 12, goals: { rabbit: 12 }, tip: '셋씩 이어요' },
   { moves: 16, goals: { frog: 15, chick: 15 } },
   { moves: 19, goals: { tiger: 2 }, tip: '네모면 백호, 눌러 봐요' },
   { moves: 18, goals: { penguin: 21, tiger: 1 } },
   { moves: 18, goals: { dragon: 2 }, tip: '네 줄이면 용!' },
-  { moves: 18, goals: { owl: 24, dragon: 2 } },
-  { moves: 26, goals: { phoenix: 1, owl: 30, rabbit: 30 }, tip: 'ㄱ이나 ㅜ면 불사조!' },
-  // 8 숨 돌리기
-  { moves: 21, goals: { frog: 25, penguin: 25, chick: 25 } },
-  // 9 구미호는 목표로 삼지 않는다: 뜻대로 만들기 어렵다. 나오면 한 종류를 모두 데려가 이 목표에 크게 돕는다
-  { moves: 28, goals: { chick: 40, rabbit: 40 }, tip: '다섯 줄이면 구미호!' },
-  { moves: 19, goals: { tiger: 2, dragon: 3, phoenix: 1 } },
-  // ── 낙엽 (11~20)
-  // 11 웃는 얼굴
+  // ── 낙엽 (6~12)
+  // 6 웃는 얼굴
   {
-    moves: 14,
+    moves: 15,
     goals: { leaf: 19 },
     tip: '옆에서 맞춰 낙엽을 털어요',
     map: [
@@ -40,7 +33,7 @@ export const STAGES = [
       '.......',
     ],
   },
-  // 12 마름모
+  // 7 마름모
   {
     moves: 12,
     goals: { leaf: 25 },
@@ -55,7 +48,9 @@ export const STAGES = [
       '.......',
     ],
   },
-  // 13 네 귀퉁이
+  // 8 불사조를 배운다
+  { moves: 27, goals: { phoenix: 1, owl: 30, rabbit: 30 }, tip: 'ㄱ이나 ㅜ면 불사조!' },
+  // 9 네 귀퉁이
   {
     moves: 16,
     goals: { leaf: 24 },
@@ -70,7 +65,7 @@ export const STAGES = [
       'lll.lll',
     ],
   },
-  // 14 하트
+  // 10 하트
   {
     moves: 16,
     goals: { leaf: 27, rabbit: 25 },
@@ -85,22 +80,9 @@ export const STAGES = [
       '.......',
     ],
   },
-  // 15 부엉이의 나무. 숨 돌리기
-  {
-    moves: 15,
-    goals: { leaf: 26, owl: 20 },
-    map: [
-      '...l...',
-      '..lll..',
-      '.lllll.',
-      '..lll..',
-      '.lllll.',
-      'lllllll',
-      '...l...',
-      '...l...',
-    ],
-  },
-  // 16 나비
+  // 11 숨 돌리기. 구미호는 목표로 삼지 않는다: 뜻대로 만들기 어렵다. 나오면 한 종류를 모두 데려가 이 목표에 크게 돕는다
+  { moves: 28, goals: { chick: 40, rabbit: 40 }, tip: '다섯 줄이면 구미호!' },
+  // 12 나비
   {
     moves: 18,
     goals: { leaf: 27, chick: 30 },
@@ -115,70 +97,10 @@ export const STAGES = [
       '.......',
     ],
   },
-  // 17 창틀
+  // ── 나무 상자 (13~20), 띠를 두른 상자는 17부터
+  // 13 산
   {
-    moves: 17,
-    goals: { leaf: 26, tiger: 2 },
-    map: [
-      'lllllll',
-      'l.....l',
-      'l.....l',
-      'l.....l',
-      'l.....l',
-      'l.....l',
-      'l.....l',
-      'lllllll',
-    ],
-  },
-  // 18 펭귄의 바다
-  {
-    moves: 19,
-    goals: { leaf: 29, penguin: 30 },
-    map: [
-      '.......',
-      'l.....l',
-      'll...ll',
-      '.ll.ll.',
-      '..lll..',
-      'l..l..l',
-      'lll.lll',
-      'lllllll',
-    ],
-  },
-  // 19 여우 얼굴
-  {
-    moves: 18,
-    goals: { leaf: 34, dragon: 3 },
-    map: [
-      'l.....l',
-      'll...ll',
-      'lllllll',
-      'l.lll.l',
-      'lllllll',
-      '.lllll.',
-      '..lll..',
-      '...l...',
-    ],
-  },
-  // 20 둥근 창 둘
-  {
-    moves: 18,
-    goals: { leaf: 38, frog: 30, penguin: 30 },
-    map: [
-      'lllllll',
-      'll...ll',
-      'l.....l',
-      'lll.lll',
-      'lll.lll',
-      'l.....l',
-      'll...ll',
-      'lllllll',
-    ],
-  },
-  // ── 나무 상자 (21~30), 띠를 두른 상자는 25부터
-  // 21 산
-  {
-    moves: 12,
+    moves: 13,
     goals: { box: 7 },
     tip: '옆에서 맞춰 상자를 열어요',
     map: [
@@ -192,7 +114,7 @@ export const STAGES = [
       '.......',
     ],
   },
-  // 22 네 더미
+  // 14 네 더미
   {
     moves: 13,
     goals: { box: 16 },
@@ -207,7 +129,7 @@ export const STAGES = [
       '.......',
     ],
   },
-  // 23 개구리의 연못
+  // 15 개구리의 연못
   {
     moves: 16,
     goals: { box: 12, frog: 25 },
@@ -222,24 +144,24 @@ export const STAGES = [
       '.......',
     ],
   },
-  // 24 담
+  // 16 부엉이의 나무. 숨 돌리기
   {
-    moves: 19,
-    goals: { box: 14 },
+    moves: 15,
+    goals: { leaf: 26, owl: 20 },
     map: [
-      '.......',
-      '.......',
-      '.......',
-      '.......',
-      '.......',
-      '.......',
-      'bbbbbbb',
-      'bbbbbbb',
+      '...l...',
+      '..lll..',
+      '.lllll.',
+      '..lll..',
+      '.lllll.',
+      'lllllll',
+      '...l...',
+      '...l...',
     ],
   },
-  // 25 주사위의 다섯
+  // 17 주사위의 다섯
   {
-    moves: 14,
+    moves: 15,
     goals: { box: 5, rabbit: 22 },
     tip: '띠 두른 상자는 두 번!',
     map: [
@@ -253,22 +175,7 @@ export const STAGES = [
       '.......',
     ],
   },
-  // 26 리본을 묶은 선물
-  {
-    moves: 18,
-    goals: { box: 20, leaf: 5 },
-    map: [
-      '.......',
-      '.ll.ll.',
-      '...l...',
-      '.bbBbb.',
-      '.bbBbb.',
-      '.bbBbb.',
-      '.bbBbb.',
-      '.......',
-    ],
-  },
-  // 27 세 기둥. 숨 돌리기
+  // 18 세 기둥
   {
     moves: 15,
     goals: { box: 12, dragon: 2 },
@@ -283,7 +190,68 @@ export const STAGES = [
       'b..b..b',
     ],
   },
-  // 28 꽃 한 송이
+  // 19 펭귄의 바다
+  {
+    moves: 19,
+    goals: { leaf: 29, penguin: 30 },
+    map: [
+      '.......',
+      'l.....l',
+      'll...ll',
+      '.ll.ll.',
+      '..lll..',
+      'l..l..l',
+      'lll.lll',
+      'lllllll',
+    ],
+  },
+  // 20 리본을 묶은 선물
+  {
+    moves: 16,
+    goals: { box: 20, leaf: 5 },
+    map: [
+      '.......',
+      '.ll.ll.',
+      '...l...',
+      '.bbBbb.',
+      '.bbBbb.',
+      '.bbBbb.',
+      '.bbBbb.',
+      '.......',
+    ],
+  },
+  // ── 낙엽과 상자를 섞어서 (21~30)
+  // 21 담. 숨 돌리기
+  {
+    moves: 19,
+    goals: { box: 14 },
+    map: [
+      '.......',
+      '.......',
+      '.......',
+      '.......',
+      '.......',
+      '.......',
+      'bbbbbbb',
+      'bbbbbbb',
+    ],
+  },
+  // 22 창틀
+  {
+    moves: 14,
+    goals: { leaf: 26, tiger: 2 },
+    map: [
+      'lllllll',
+      'l.....l',
+      'l.....l',
+      'l.....l',
+      'l.....l',
+      'l.....l',
+      'l.....l',
+      'lllllll',
+    ],
+  },
+  // 23 꽃 한 송이
   {
     moves: 14,
     goals: { box: 12, leaf: 7, owl: 20 },
@@ -298,9 +266,24 @@ export const STAGES = [
       '..lll..',
     ],
   },
-  // 29 담과 낙엽
+  // 24 여우 얼굴. 숨 돌리기
   {
-    moves: 20,
+    moves: 17,
+    goals: { leaf: 34, dragon: 3 },
+    map: [
+      'l.....l',
+      'll...ll',
+      'lllllll',
+      'l.lll.l',
+      'lllllll',
+      '.lllll.',
+      '..lll..',
+      '...l...',
+    ],
+  },
+  // 25 담과 낙엽
+  {
+    moves: 19,
     goals: { box: 14, leaf: 13 },
     map: [
       '.......',
@@ -311,6 +294,66 @@ export const STAGES = [
       'bbbbbbb',
       'bBbBbBb',
       'l.....l',
+    ],
+  },
+  // 26 비 오는 날의 우산
+  {
+    moves: 14,
+    goals: { box: 8, leaf: 15, frog: 25 },
+    map: [
+      '...b...',
+      '..lll..',
+      '.lllll.',
+      'lllllll',
+      'b..b..b',
+      '...B...',
+      '.b.B...',
+      '..b....',
+    ],
+  },
+  // 27 둥근 창 둘. 숨 돌리기
+  {
+    moves: 20,
+    goals: { leaf: 38, frog: 30, penguin: 30 },
+    map: [
+      'lllllll',
+      'll...ll',
+      'l.....l',
+      'lll.lll',
+      'lll.lll',
+      'l.....l',
+      'll...ll',
+      'lllllll',
+    ],
+  },
+  // 28 무지개
+  {
+    moves: 14,
+    goals: { box: 11, leaf: 14, chick: 25 },
+    map: [
+      '.......',
+      '.lllll.',
+      'lbbbbbl',
+      'lb...bl',
+      'lb.l.bl',
+      'lb...bl',
+      '.......',
+      '.......',
+    ],
+  },
+  // 29 버섯
+  {
+    moves: 16,
+    goals: { box: 13, leaf: 18, phoenix: 1 },
+    map: [
+      '..lll..',
+      '.lblbl.',
+      'lllllll',
+      'lblllbl',
+      '.......',
+      '..bbb..',
+      '..bBb..',
+      '..bBb..',
     ],
   },
   // 30 숲속의 성

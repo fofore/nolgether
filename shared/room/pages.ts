@@ -66,6 +66,8 @@ interface Result {
   label?: string;
   /** 그림들 아래의 한 줄: 이름과 값 */
   line?: { label: string; value: string };
+  /** 그 아래에 놀이가 스스로 그리는 것 하나 (고르는 아이템, 여는 상자) */
+  extra?: HTMLElement;
   /** 제목을 흰 글씨로 (이긴 것이 아니다). 없으면 줄에서 내 자리를 보고 정한다 */
   soft?: boolean;
   /** 넓은 화면에서는 오른쪽으로 비켜 준다 */
@@ -123,6 +125,7 @@ const HTML = `
     <ul class="rp-pics" data-at="pics"></ul>
     <p class="rp-line" data-at="told" hidden><span></span><b></b></p>
   </div>
+  <div class="rp-extra" data-at="extra" hidden></div>
   <div class="rp-end">
     <button type="button" class="rp-btn big primary" data-at="again"></button>
     <button type="button" class="rp-btn big plain" data-at="out"></button>
@@ -278,11 +281,15 @@ export class RoomPages {
     }
     (at.again as HTMLButtonElement).onclick = () => o.again.on();
     (at.out as HTMLButtonElement).onclick = () => o.out.on();
-    const text = JSON.stringify(o);
+    const { extra = null } = o;
+    if (at.extra!.firstChild !== extra) at.extra!.replaceChildren(...(extra ? [extra] : []));
+    const text = JSON.stringify({ ...o, extra: !!extra });
     if (text === this.shown) return;
     this.shown = text;
     card.classList.toggle('side', o.side === true);
-    card.classList.toggle('bare', !o.rows.length && !o.pics?.length);
+    card.classList.toggle('bare', !o.rows.length && !o.pics?.length && !extra);
+    card.classList.toggle('more', !!extra);
+    at.extra!.hidden = !extra;
     at.won!.textContent = o.title;
     at.won!.classList.toggle('sad', o.soft ?? o.rows.some((r) => r.me && r.place !== 1));
     at.rows!.hidden = !o.rows.length;

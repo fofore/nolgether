@@ -38,7 +38,7 @@ function put(rows, { goals = { frog: 999 }, moves: n = 9, base = plain, seed = 7
     /** @type {import('../src/sim/board.js').Piece} */ (board.cells[c]).leaf = leaf;
   }
   board.still = true;
-  return { no: 0, board, goals: Object.entries(goals).map(([k, need]) => ({ k: /** @type {any} */ (k), need: need ?? 0, got: 0 })), over: null };
+  return { no: 0, board, goals: Object.entries(goals).map(([k, need]) => ({ k: /** @type {any} */ (k), need: need ?? 0, got: 0 })), over: null, items: [] };
 }
 /** 다 멎을 때까지 @param {import('../src/sim/stage.js').Stage} s @returns {(Ev & { tick: number })[]} */
 function run(s, most = 5000) {
@@ -93,6 +93,8 @@ test('서른 단계: 지도의 크기, 목표의 수, 안내의 길이가 약속
   assert.equal(STAGES.length, 30);
   const shapes = new Set();
   const seen = new Set();
+  /** 처음 나오는 단계 @type {Map<string, number>} */
+  const first = new Map();
   STAGES.forEach((s, i) => {
     const no = i + 1;
     const text = (s.map ?? []).join('');
@@ -109,9 +111,10 @@ test('서른 단계: 지도의 크기, 목표의 수, 안내의 길이가 약속
     assert.equal(s.goals.box ?? 0, count(/b/i), `${no}단계 상자`);
     assert.ok(Number.isInteger(s.moves) && s.moves > 0 && s.moves < 100);
     if (s.tip) assert.ok(s.tip.length <= 14 && !s.tip.includes('\n'), s.tip);
-    if (no <= 10) assert.equal(count(/[lbB]/), 0);
-    else if (no <= 20) assert.ok(count(/l/) && !count(/b/i));
-    else assert.ok(count(/b/i));
+    if (no < 6) assert.equal(count(/[lb]/i), 0, '1~5단계는 동물만');
+    else if (no < 13) assert.equal(count(/b/i), 0, '상자는 13단계부터');
+    else assert.ok(count(/[lb]/i), `${no}단계에 낙엽도 상자도 없다`);
+    for (const [k, r] of /** @type {[string, RegExp][]} */ ([['leaf', /l/], ['box', /b/i], ['band', /B/]])) if (count(r) && !first.has(k)) first.set(k, no);
     // 새것이 처음 나오는 단계에는 안내가 있다
     for (const k of [...goals.map(([g]) => g), ...(count(/B/) ? ['band'] : [])]) {
       const what = ANIMALS.includes(/** @type {any} */ (k)) ? 'animal' : k;
@@ -119,6 +122,9 @@ test('서른 단계: 지도의 크기, 목표의 수, 안내의 길이가 약속
       seen.add(what);
     }
   });
+  assert.deepEqual([first.get('leaf'), first.get('box')], [6, 13]);
+  const band = first.get('band') ?? 99;
+  assert.ok(band > 13 && band < 20, `띠를 두른 상자 ${band}단계`);
 });
 
 test('처음 판: 맞은 곳은 없고 바꿀 곳은 있고, 낙엽과 상자는 씨앗이 달라도 같은 자리', () => {
@@ -246,7 +252,7 @@ test('동물, 낙엽, 상자는 판에서 정말로 사라진 수와 같다', ()
   const all = Object.fromEntries([...ANIMALS, 'leaf', 'box'].map((k) => [k, 1e6]));
   let gone = 0;
   for (let n = 1; n <= 40; n++) {
-    const s = createStage(11 + (n % 20), n * 101);
+    const s = createStage(6 + (n % 25), n * 101);
     s.goals = Object.entries(all).map(([k, need]) => ({ k: /** @type {any} */ (k), need, got: 0 }));
     s.board.left = 25;
     if (n % 2) for (const c of [at(3, 1), at(4, 1), at(1, 4)]) if (!s.board.box[c]) place(s.board, c, SPECIALS[pick(s.board, 4)] ?? 'fox');
@@ -738,7 +744,7 @@ test('서른 단계 모두: 아무렇게나 둬도, 떨어지는 중에 마구 �
 });
 
 test('처음 판의 바꿀 곳은 낙엽과 상자에 막히지 않은 것으로 센다', () => {
-  for (let no = 11; no <= 30; no++) {
+  for (let no = 6; no <= 30; no++) {
     for (let n = 0; n < 40; n++) {
       const { board: b } = createStage(no, n * 13);
       const open = findSwaps(tagsOf(b)).filter(([x, y]) => !b.cells[x]?.leaf && !b.cells[y]?.leaf);

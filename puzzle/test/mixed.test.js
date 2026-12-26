@@ -167,3 +167,69 @@ test('낙엽을 덮은 동물은 짚이지만 밀리지 않고, 알려 준다. �
     assert.deepEqual([hands.chosen, n], [0, 1]);
   }
 });
+
+/** 글과 그림이 어떻게 보이는지는 안 본다: 무엇이든 받아 주는 종이 */
+const paper = () => new Proxy({ measureText: (/** @type {string} */ s) => ({ width: s.length * 20 }), createRadialGradient: () => ({ addColorStop() {} }) }, { get: (o, k) => /** @type {any} */ (o)[k] ?? (() => {}), set: () => true });
+/** @returns {any} */
+const icons = { version: 1, get: () => ({}), part: () => ({}) };
+const TIGHT = 0.004;
+
+test('안경 안의 쪽지: 보이는 아이템과 상자를 광선으로도 손끝으로도 바로 고르고, 못 고르는 것은 안 짚인다', async () => {
+  Object.assign(globalThis, { document: { createElement: () => ({ getContext: paper }) } });
+  const { Signs } = await import('../src/game/xr/signs.ts');
+  const { Prize } = await import('../src/climb/pack.ts');
+  const signs = new Signs();
+  /** @type {import('../src/climb/pack.ts').Chip[]} */
+  const chips = [{ k: 'tiger', n: 12, on: true, off: false }, { k: 'dragon', n: 1, on: true, off: false }, { k: 'phoenix', n: 3, on: false, off: true }, { k: 'fox', n: 2, on: true, off: false }];
+  const yes = { label: '시작', off: false };
+  /** @type {any} */
+  const goals = [{ k: 'box', left: 23, beat: 0 }, { k: 'leaf', left: 9, beat: 0 }, { k: 'dragon', left: 2, beat: 0 }];
+  const prize = new Prize();
+  prize.show({ no: 9, in: ['tiger', 'dragon', 'tiger'] });
+  const opened = new Prize();
+  Object.assign(opened, { gift: prize.gift, picked: 1, k: 'dragon', t: 0.3 });
+  /** @type {[string, any, string[], string[]][]} */
+  const cards = [
+    ['시작', { title: '30단계', rows: [], goals, moves: 16, soft: true, pack: { say: '아이템을 쓸까요?', chips, use: true }, yes, no: '나가기' }, ['use-tiger', 'use-dragon', 'use-fox', 'again', 'quit'], ['use-phoenix']],
+    ['받은 것', { title: '아이템을 받았어요!', rows: [], pack: { say: '깬 단계만큼 드려요', chips, use: false }, yes, no: '나가기' }, ['again', 'quit'], ['use-tiger', 'use-phoenix']],
+    ['상자', { title: '9단계 완료!', rows: [], prize, yes, no: '나가기' }, ['box-0', 'box-1', 'box-2', 'again', 'quit'], []],
+    ['연 상자', { title: '9단계 완료!', rows: [], prize: opened, yes, no: '나가기' }, ['again', 'quit'], ['box-0', 'box-1', 'box-2']],
+    ['아이템이 없으면', { title: '3단계', rows: [], goals, moves: 16, soft: true, yes, no: '나가기' }, ['again', 'quit'], ['use-tiger', 'box-0']],
+  ];
+  const climb = /** @type {any} */ ({ no: 9 });
+  for (const pose of TABLES) {
+    const t = table(...pose);
+    t.version = (t.version ?? 0) + Math.random();
+    signs.lay(t, EYE, 'climb');
+    for (const [name, card, can, not] of cards) {
+      signs.update({ count: 0, again: '', help: '', sound: '', quit: '', tip: '', match: null, mini: null, climb, tour: null, helped: false, icons, card }, '');
+      const seen = new Map();
+      for (const id of /** @type {any[]} */ (can)) {
+        const at = signs.centre(id, new Vector3(9, 9, 9));
+        assert.ok(at.x < 9, `${name} ${id}`);
+        assert.equal(signs.ray(EYE, at.clone().sub(EYE).normalize(), TIGHT), id, `${name} ${pose} 광선`);
+        assert.equal(signs.touch(at, 0.02), id, `${name} ${pose} 손끝`);
+        for (const [other, p] of seen) assert.ok(p.distanceTo(at) > 0.045, `${name}: ${id}와 ${other}가 너무 가깝다`);
+        seen.set(id, at);
+      }
+      for (const id of /** @type {any[]} */ (not)) assert.equal(signs.centre(id, new Vector3(9, 9, 9)).x, 9, `${name} ${id}`);
+    }
+  }
+});
+
+test('안경 안에서 아이템과 상자는 한 번에 골라지고, 다시와 나가기만 한 번 더 묻는다', async () => {
+  const { Mixed } = await import('../src/game/xr/mixed.ts');
+  /** @type {string[]} */
+  const did = [];
+  const host = { card: null, match: null, count: 5, press: (/** @type {string} */ id) => did.push(id), use: (/** @type {string} */ k) => did.push(`쓴다 ${k}`), unbox: (/** @type {number} */ i) => did.push(`연다 ${i}`) };
+  const m = /** @type {any} */ ({ host, sure: { id: '', until: 0 }, time: 1 });
+  const press = (/** @type {any} */ id) => Mixed.prototype.press.call(m, id);
+  press('use-fox');
+  press('use-tiger');
+  press('box-2');
+  assert.deepEqual(did, ['쓴다 fox', '쓴다 tiger', '연다 2']);
+  press('again');
+  assert.equal(did.length, 3);
+  press('again');
+  assert.equal(did[3], 'again');
+});

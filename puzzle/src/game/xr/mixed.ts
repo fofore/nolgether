@@ -14,10 +14,11 @@ import type { Match } from '../../duel/match.ts';
 import type { Mini } from '../../duel/mini.ts';
 import type { Hands } from '../../hands.ts';
 import type { Goals } from '../flock.ts';
+import type { Special } from '../../sim/kinds.js';
 import { EYE, type Stage } from '../stage.ts';
 import { Drag, pointed, under, type At } from './aim.ts';
 import { ROOM } from '../rope.ts';
-import { Signs, type Card, type SignId, type Way } from './signs.ts';
+import { Signs, picks, type Card, type SignId, type Way } from './signs.ts';
 
 /** 처음 놓이는 자리: 눈에서 앞으로, 아래로. 센 동물이 사람 쪽으로 솟으므로 알까기보다 조금 멀리 */
 const PLACE = { ahead: 0.6, below: 0.46, lowest: 0.25 } as const; // 임시값
@@ -68,6 +69,9 @@ export interface Host {
   /** 꼬집은 손을 폈다: 규칙의 판이 필요하다 */
   up(pointer: number): void;
   press(id: SignId): void;
+  /** 쪽지에서 아이템을 고르거나 풀었다, 상자를 골랐다 */
+  use(k: Special): void;
+  unbox(i: number): void;
   sound(name: string): void;
   /** 안경을 잠깐 벗었거나 메뉴가 떴다 */
   sleep(on: boolean): void;
@@ -423,7 +427,7 @@ export class Mixed implements PinchSink {
     if (at.what === 'rim') this.grip.hold(p, t);
     else if (at.what === 'sign') {
       p.pulse(PULSE.button);
-      this.host.sound('pick');
+      if (!picks(at.id)) this.host.sound('pick');
       this.press(at.id);
     } else if (at.what === 'animal') {
       this.grip.hands.freeze(); // 판이 제자리로 돌아가던 중이면 바로 닿게
@@ -465,6 +469,7 @@ export class Mixed implements PinchSink {
     const { host } = this;
     if (id === 'help') return void (this.helped = !this.helped);
     if (id === 'sound') return host.press(id);
+    if (picks(id)) return id.startsWith('use-') ? host.use(id.slice(4) as Special) : host.unbox(Number(id.slice(4)));
     const sure = this.sure.id === id && this.time < this.sure.until;
     this.sure = { id: '', until: 0 };
     // 한창 하는 중이면 한 번 더 눌러야 (알까기와 같다)

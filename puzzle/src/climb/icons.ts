@@ -5,6 +5,7 @@ import { TINT } from '../game/fx.ts';
 import { EYE, type Stage } from '../game/stage.ts';
 import { ANIMALS, SPECIALS, isSpecial } from '../sim/kinds.js';
 import type { GoalKind } from '../stages.js';
+import { PARTS, model, type Part } from './gift.ts';
 
 const KINDS: readonly GoalKind[] = [...ANIMALS, ...SPECIALS, 'leaf', 'box'];
 const [COLS, ROWS] = [4, 3];
@@ -15,6 +16,8 @@ const TILE = 168;
 const [W, H] = [COLS * RAW[0], ROWS * RAW[1]];
 /** 그림 둘레에 두는 빈 자리 (비율) */
 const PAD = 0.03;
+/** 아이템 상자: 비스듬히 위에서. 담기는 크기 (상자의 단위), 찍는 크기와 남기는 크기 (픽셀) */
+const BOX = { pitch: 0.42, yaw: -0.42, span: 1.3, raw: 480, tile: 220 } as const; // 임시값
 
 const css = (k: GoalKind, a: number): string => {
   const hue = k === 'leaf' ? TINT.phoenix : k === 'box' ? TINT.chick : TINT[k];
@@ -24,6 +27,7 @@ const css = (k: GoalKind, a: number): string => {
 export class Icons {
   private readonly at = new Map<GoalKind, HTMLCanvasElement>();
   private readonly urls = new Map<GoalKind, string>();
+  private readonly parts = new Map<Part, HTMLCanvasElement>();
   private full = false;
   /** 찍을 때마다 하나씩 */
   version = 0;
@@ -46,6 +50,10 @@ export class Icons {
     if (!u) this.urls.set(k, (u = this.get(k).toDataURL()));
     return u;
   }
+  /** 아이템 상자의 그림. 셋이 같은 자리에 찍혀 있어 겹치면 맞는다 */
+  part(p: Part): HTMLCanvasElement {
+    return this.parts.get(p) ?? document.createElement('canvas');
+  }
 
   /** 찍을 것이 남았나 */
   wants(zoo: Stage['view']['zoo']): boolean {
@@ -53,7 +61,7 @@ export class Icons {
   }
   /** 찍는다. 신비한 동물의 모양을 다 받은 뒤에 한 번 더 */
   shoot(stage: Stage): void {
-    const { renderer: r, view, scene, root } = stage;
+    const { view } = stage;
     if (this.full || stage.lost || view.leaves.busy) return;
     this.full = SPECIALS.every((k) => view.zoo.has(k));
     const [s, c] = [Math.sin(EYE.pitch), Math.cos(EYE.pitch)];
@@ -61,6 +69,18 @@ export class Icons {
     cam.position.set(0, BOARD.top + 0.014 + s * 2, c * 2);
     cam.lookAt(0, BOARD.top + 0.014, 0);
     const mine = new Set<THREE.Object3D>([view.flock.animals.group, view.zoo.group, view.leaves.mesh, view.crates.mesh]);
+    const spot = (i: number): readonly [number, number] => [((i % COLS) - (COLS - 1) / 2) * SPAN[0], ((Math.floor(i / COLS) - (ROWS - 1) / 2) * SPAN[1]) / s];
+    view.flock.model(spot);
+    view.leaves.model(...spot(9), 1.3);
+    view.crates.model(...spot(10), 1);
+    const px = this.print(stage, cam, W, H, mine);
+    KINDS.forEach((k, i) => (!isSpecial(k as never) || view.zoo.has(k as never)) && this.cut(px, k, i));
+    if (!this.parts.size) this.box(stage);
+    this.urls.clear();
+    this.version++;
+  }
+  /** mine만 남기고 따로 둔 종이에 찍어 읽는다. 아래 줄부터 */
+  private print({ renderer: r, view, scene, root }: Stage, cam: THREE.Camera, w: number, h: number, mine: ReadonlySet<THREE.Object3D>): Uint8Array {
     // 판도, 안경 안의 표지와 책상도 치우고 빛만 남긴다
     const others = scene.children.filter((o) => o !== root && !(o as THREE.Light).isLight);
     const hidden = [...others, ...root.children, ...view.group.children].filter((o) => o !== view.group && !mine.has(o) && o.visible);
@@ -71,11 +91,7 @@ export class Icons {
     root.quaternion.identity();
     root.scale.setScalar(1);
     root.visible = true;
-    const spot = (i: number): readonly [number, number] => [((i % COLS) - (COLS - 1) / 2) * SPAN[0], ((Math.floor(i / COLS) - (ROWS - 1) / 2) * SPAN[1]) / s];
-    view.flock.model(spot);
-    view.leaves.model(...spot(9), 1.3);
-    view.crates.model(...spot(10), 1);
-    const paper = new THREE.WebGLRenderTarget(W, H, { colorSpace: THREE.SRGBColorSpace, internalFormat: 'RGBA8', generateMipmaps: false });
+    const paper = new THREE.WebGLRenderTarget(w, h, { colorSpace: THREE.SRGBColorSpace, internalFormat: 'RGBA8', generateMipmaps: false });
     // 화면에 그릴 때와 같은 빛깔로 (three는 안경의 화면에만 그렇게 해 준다)
     (paper as unknown as { isXRRenderTarget: boolean }).isXRRenderTarget = true;
     const [was, xr, light, power] = [r.getRenderTarget(), r.xr.enabled, scene.environment, scene.environmentIntensity];
@@ -86,8 +102,8 @@ export class Icons {
     scene.environmentIntensity = Math.max(power, 0.8);
     r.clear();
     r.render(scene, cam);
-    const px = new Uint8Array(W * H * 4);
-    r.readRenderTargetPixels(paper, 0, 0, W, H, px);
+    const px = new Uint8Array(w * h * 4);
+    r.readRenderTargetPixels(paper, 0, 0, w, h, px);
     r.setRenderTarget(was);
     r.setClearColor(clear, alpha);
     r.xr.enabled = xr;
@@ -99,9 +115,42 @@ export class Icons {
     root.scale.copy(scale);
     root.visible = seen;
     for (const o of hidden) o.visible = true;
-    KINDS.forEach((k, i) => (!isSpecial(k as never) || view.zoo.has(k as never)) && this.cut(px, k, i));
-    this.urls.clear();
-    this.version++;
+    return px;
+  }
+  /** 아이템 상자를 짓고 찍고 치운다 */
+  private box(stage: Stage): void {
+    const { pitch, yaw, span, raw, tile } = BOX;
+    const n = PARTS.length;
+    const set = new THREE.Group();
+    PARTS.forEach((p, i) => {
+      const m = model(stage.view.fx.shared, p);
+      m.rotation.y = yaw;
+      m.position.x = (i - (n - 1) / 2) * span;
+      set.add(m);
+    });
+    stage.view.group.add(set);
+    const cam = new THREE.OrthographicCamera((-span * n) / 2, (span * n) / 2, span / 2, -span / 2, 0.1, 9);
+    cam.position.set(0, Math.sin(pitch) * 4, Math.cos(pitch) * 4);
+    cam.lookAt(0, 0, 0);
+    const w = raw * n;
+    const px = this.print(stage, cam, w, raw, new Set([set]));
+    stage.view.group.remove(set);
+    set.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+    PARTS.forEach((p, i) => {
+      const from = document.createElement('canvas');
+      from.width = from.height = raw;
+      const g = from.getContext('2d')!;
+      const img = g.createImageData(raw, raw);
+      for (let y = 0; y < raw; y++) img.data.set(px.subarray(((raw - 1 - y) * w + i * raw) * 4, ((raw - 1 - y) * w + (i + 1) * raw) * 4), y * raw * 4);
+      for (let q = 3; q < img.data.length; q += 4) img.data[q] = img.data[q]! < 200 ? 0 : 255;
+      g.putImageData(img, 0, 0);
+      const c = document.createElement('canvas');
+      c.width = c.height = tile;
+      const to = c.getContext('2d')!;
+      to.imageSmoothingQuality = 'high';
+      to.drawImage(from, 0, 0, tile, tile);
+      this.parts.set(p, c);
+    });
   }
   /** 한 장을 오려, 보이는 만큼만 가운데에 꽉 차게 */
   private cut(px: Uint8Array, k: GoalKind, i: number): void {

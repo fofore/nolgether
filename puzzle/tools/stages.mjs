@@ -1,5 +1,6 @@
-// 단계 깨기의 어려움 재기: 사람 흉내가 화면 없이 여러 판을 둔다. node tools/stages.mjs [판 수] [단계]
-// 단계를 적으면 그 단계만 재고, 횟수를 바꾸면 깨는 비율이 어떻게 되는지도 보여 준다.
+// 단계 깨기의 어려움 재기: 사람 흉내가 화면 없이 여러 판을 둔다. node tools/stages.mjs [판 수] [단계] [아이템 …]
+// 단계를 적으면 그 단계만 재고(0 = 모두), 횟수를 바꾸면 깨는 비율이 어떻게 되는지도 보여 준다.
+// 아이템을 적으면 안 썼을 때와 견준다. 함께 쓰는 것은 쉼표로, 견줄 것은 띄어서: node tools/stages.mjs 200 0 tiger tiger,dragon,phoenix
 //
 // 이 놀이는 시간이 없으니 사람의 차이는 둘뿐이다: 몇 곳을 살펴보고 고르나(look), 남은 목표를 얼마나 생각하나(mind).
 // 살펴본 것마다 "바로 일어날 일"만 셈해 가장 나은 것을 둔다. 위에서 새로 떨어질 것이나 몇 수 뒤는 내다보지 않는다.
@@ -17,6 +18,8 @@ export const WHO = {
   꼼꼼: { look: 16, mind: 1.6, slip: 0 },
 };
 const MAKES = { tiger: 3, dragon: 5, phoenix: 7, fox: 12 };
+/** 횟수가 안 주는 일은 이만큼 낫다 */
+const FREE = 20;
 const NEAR = Array.from({ length: N }, (_, c) => [c - W, c + W, c - 1, c + 1].filter((q) => beside(c, q)));
 
 /** 할 수 있는 일을 모두: 두 칸 바꾸기, 누르기(b가 -1) @param {import('../src/sim/board.js').Board} b */
@@ -132,6 +135,8 @@ function value(s, goals, who, x, y) {
   aim += bare.size * 3 + boxes.size * 4;
   // 백호는 남은 것 하나를 찾아간다
   if (hop) aim += hop * (need('box') || need('leaf') ? 4 : 1.5);
+  // 아이템은 횟수가 안 준다: 보이는 대로 쓴다. 어디에 쓸지만 고른다
+  if (p.item || q?.item) return good + aim * who.mind + FREE;
   // 쓸데없이 터뜨리지는 않는다: 모아 두면 합칠 수 있다
   if (out.length && !out.some((k) => need(k))) good -= out.length === 1 ? 3 : 0;
   return good + aim * who.mind;
@@ -155,9 +160,9 @@ export function think(s, who, h) {
 /** 고른 것을 둔다 @param {import('../src/sim/board.js').Board} b @param {[number, number]} m */
 export const act = (b, [x, y]) => (y < 0 ? tap(b, x) : swap(b, x, y));
 
-/** 한 판. 몇 번 만에 깼나(못 깨면 0), 정해진 횟수를 다 썼을 때 모자란 것 @param {number} no @param {number} seed @param {keyof typeof WHO} name @param {number} more 정해진 횟수보다 몇 번 더 둬 보나 */
-function game(no, seed, name, more) {
-  const s = createStage(no, seed);
+/** 한 판. 몇 번 만에 깼나(못 깨면 Infinity. 아이템만으로 깨면 0), 정해진 횟수를 다 썼을 때 모자란 것 @param {number} no @param {number} seed @param {keyof typeof WHO} name @param {number} more 정해진 횟수보다 몇 번 더 둬 보나 @param {import('../src/sim/kinds.js').Special[]} items 끼워 넣은 아이템 */
+function game(no, seed, name, more, items) {
+  const s = createStage(no, seed, false, items);
   const h = { rng: (seed * 31 + 7) >>> 0 };
   const limit = STAGES[no - 1].moves;
   s.board.left = limit + more;
@@ -178,16 +183,16 @@ function game(no, seed, name, more) {
   }
   const used = limit + more - s.board.left;
   if (s.over === 'lost') short ??= s.goals.filter((g) => g.got < g.need).map((g) => [g.k, g.need - g.got]);
-  return { used: s.over === 'won' ? used : 0, short: s.over === 'won' && used <= limit ? null : short, shuffles, fired, sec: s.board.tick / 60 };
+  return { used: s.over === 'won' ? used : Infinity, short: s.over === 'won' && used <= limit ? null : short, shuffles, fired, sec: s.board.tick / 60 };
 }
 
 const LABEL = { frog: '개구리', penguin: '펭귄', chick: '병아리', rabbit: '토끼', owl: '부엉이', tiger: '백호', dragon: '용', phoenix: '불사조', fox: '구미호', leaf: '낙엽', box: '상자' };
 const mid = (list, k = 0.5) => (list.length ? list.sort((x, y) => x - y)[Math.min(list.length - 1, Math.floor(list.length * k))] : NaN);
 
 if (!isMainThread && workerData?.stages) {
-  parentPort.on('message', ({ i, no, name, from, to, more }) => {
+  parentPort.on('message', ({ i, no, name, from, to, more, items }) => {
     const list = [];
-    for (let g = from; g < to; g++) list.push(game(no, g * 7919 + 13, name, more));
+    for (let g = from; g < to; g++) list.push(game(no, g * 7919 + 13, name, more, items));
     parentPort.postMessage({ i, list });
   });
 } else if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
@@ -195,12 +200,14 @@ if (!isMainThread && workerData?.stages) {
 async function main() {
   const games = +(process.argv[2] ?? 200);
   const only = +(process.argv[3] ?? 0);
-  const more = only ? 12 : 0;
+  const sets = [[], ...process.argv.slice(4).map((o) => o.split(','))];
+  const versus = sets.length > 1;
+  const more = only && !versus ? 12 : 0;
   const jobs = [];
   const chunk = Math.max(5, Math.ceil(games / 6));
   for (let no = 1; no <= STAGES.length; no++) {
     if (only && no !== only) continue;
-    for (const name of Object.keys(WHO)) for (let from = 0; from < games; from += chunk) jobs.push({ i: jobs.length, no, name, from, to: Math.min(games, from + chunk), more });
+    for (const items of sets) for (const name of Object.keys(WHO)) for (let from = 0; from < games; from += chunk) jobs.push({ i: jobs.length, no, name, from, to: Math.min(games, from + chunk), more, items });
   }
   const done = [];
   let next = 0;
@@ -216,14 +223,23 @@ async function main() {
       give();
     })),
   );
-  const of = (no, name) => jobs.flatMap((j) => (j.no === no && j.name === name ? done[j.i] : []));
+  const of = (no, name, items = sets[0]) => jobs.flatMap((j) => (j.no === no && j.name === name && j.items === items ? done[j.i] : []));
+  if (versus) {
+    console.log(`${games}판씩. 깨는 비율: ${sets.map((o) => o.map((k) => LABEL[k]).join('+') || '아이템 없이').join(' / ')}`);
+    for (let no = 1; no <= STAGES.length; no++) {
+      if (only && no !== only) continue;
+      const rate = (name, items) => `${Math.round((100 * of(no, name, items).filter((x) => x.used <= STAGES[no - 1].moves).length) / games)}%`.padStart(4);
+      console.log(`${String(no).padStart(2)}단계 | ${Object.keys(WHO).map((name) => `${name} ${sets.map((o) => rate(name, o)).join(' ')}`).join(' | ')}`);
+    }
+    return;
+  }
   console.log(`${games}판씩. 깨는 비율 | 깼을 때 남은 횟수 (적은 쪽 10%·가운데·많은 쪽 10%) | 느긋한 사람이 못 깼을 때 모자란 것의 평균`);
   for (let no = 1; no <= STAGES.length; no++) {
     if (only && no !== only) continue;
     const plan = STAGES[no - 1];
     const cols = Object.keys(WHO).map((name) => {
       const g = of(no, name);
-      const won = g.filter((x) => x.used && x.used <= plan.moves);
+      const won = g.filter((x) => x.used <= plan.moves);
       const left = won.map((x) => plan.moves - x.used);
       return { name, g, rate: `${Math.round((100 * won.length) / g.length)}%`.padStart(4), left: `${mid(left, 0.1)}·${mid(left)}·${mid(left, 0.9)}` };
     });
@@ -239,7 +255,7 @@ async function main() {
       `| 섞기 ${(cols.reduce((n, c) => n + c.g.reduce((m, x) => m + x.shuffles, 0), 0) / games / 3).toFixed(2)}, 움직인 시간 ${mid(cols[1].g.map((x) => x.sec)).toFixed(0)}초`,
     );
     if (only) {
-      for (let m = Math.max(3, plan.moves - 12); m <= plan.moves + more; m++) console.log(`   ${m === plan.moves ? '→' : ' '} ${m}번이면`, cols.map((c) => `${c.name} ${`${Math.round((100 * c.g.filter((x) => x.used && x.used <= m).length) / c.g.length)}%`.padStart(4)}`).join('  '));
+      for (let m = Math.max(3, plan.moves - 12); m <= plan.moves + more; m++) console.log(`   ${m === plan.moves ? '→' : ' '} ${m}번이면`, cols.map((c) => `${c.name} ${`${Math.round((100 * c.g.filter((x) => x.used <= m).length) / c.g.length)}%`.padStart(4)}`).join('  '));
       for (const c of cols) console.log(`   ${c.name}: 한 판에 나온 백호 ${avg(c.g, 'tiger')}, 용 ${avg(c.g, 'dragon')}, 불사조 ${avg(c.g, 'phoenix')}, 구미호 ${avg(c.g, 'fox')}`);
     }
   }

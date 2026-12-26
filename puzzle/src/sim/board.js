@@ -41,6 +41,7 @@ import { pick } from './rng.js';
  * @property {Hit | null} hit
  * @property {{ k: Special, d: Dir } | null} into 사라진 자리에 생길 특수 동물
  * @property {number} leaf 낙엽을 덮고 있을 박 (0 = 없음). 덮은 동물은 못 옮기지만 떨어지고 맞는 것은 그대로다 (겨루기)
+ * @property {true} [item] 단계 깨기: 아이템으로 끼워 넣은 신비한 동물. 부를 때 횟수가 안 준다
  */
 /** @typedef {{ a: number, b: number, t: number, how: 'swap' | 'back' | 'join' }} Swap */
 /**
@@ -181,7 +182,7 @@ export function swap(b, from, to) {
   b.swaps.push({ a: from, b: to, t, how });
   b.ev.push({ e: 'swap', a: from, b: to, how });
   b.still = false;
-  if (b.left > 0 && how !== 'back') b.left--;
+  if (b.left > 0 && how !== 'back' && !p.item && !q.item) b.left--;
   return true;
 }
 
@@ -190,7 +191,7 @@ export function tap(b, c) {
   const p = b.cells[c];
   if (!ready(p) || !isSpecial(p.k) || spent(b) || barred(b, c)) return false;
   b.still = false;
-  if (b.left > 0) b.left--;
+  if (b.left > 0 && !p.item) b.left--;
   fire(b, c, 1);
   return true;
 }

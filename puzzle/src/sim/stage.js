@@ -1,24 +1,57 @@
 // 단계 깨기 한 판: 정해진 횟수 안에 목표를 채운다. 판(board.js)이 알리는 일을 듣고 목표를 센다. 화면은 모른다.
+import { ITEMS, MOST } from '../gifts.js';
 import { STAGES } from '../stages.js';
-import { createBoard, tick } from './board.js';
-import { isSpecial } from './kinds.js';
+import { createBoard, tagsOf, tick } from './board.js';
+import { beside, isSpecial } from './kinds.js';
+import { findSwaps } from './match.js';
+import { pick } from './rng.js';
 
 /** @typedef {import('./kinds.js').Animal} Animal */
 /** @typedef {import('./kinds.js').Special} Special */
 /** @typedef {import('./board.js').Board} Board */
 /** @typedef {import('./board.js').Ev} Ev */
 /** k = 무엇을, need = 얼마나, got = 지금까지 (need를 넘지 않는다) @typedef {{ k: Animal | Special | 'leaf' | 'box', need: number, got: number }} Goal */
-/** @typedef {{ no: number, board: Board, goals: Goal[], over: 'won' | 'lost' | null }} Stage */
+/** 끼워 넣은 신비한 동물: 무엇이, 어느 조각으로 @typedef {{ k: Special, id: number }} Item */
+/** @typedef {{ no: number, board: Board, goals: Goal[], over: 'won' | 'lost' | null, items: Item[] }} Stage */
 
-/** @param {number} no 1부터 @param {number} seed 다시 할 때마다 다른 씨앗: 낙엽과 상자는 그대로, 동물은 새로 @param {boolean} [drop] 위에서 떨어져 들어온다 @returns {Stage} */
-export function createStage(no, seed, drop = false) {
+/**
+ * @param {number} no 1부터 @param {number} seed 다시 할 때마다 다른 씨앗: 낙엽과 상자는 그대로, 동물은 새로 @param {boolean} [drop] 위에서 떨어져 들어온다
+ * @param {readonly Special[]} [items] 처음 판에 끼워 넣을 신비한 동물. 씨앗이 같으면 끼운 칸 말고는 안 끼운 판과 똑같다 @returns {Stage}
+ */
+export function createStage(no, seed, drop = false, items = []) {
   const plan = STAGES[no - 1];
   if (!plan) throw new RangeError(`없는 단계: ${no}`);
   const goals = Object.entries(plan.goals).map(([k, need]) => ({ k: /** @type {Goal['k']} */ (k), need, got: 0 }));
   /** @type {Stage} */
-  const s = { no, board: createBoard(seed, drop, plan), goals, over: null };
+  const s = { no, board: createBoard(seed, drop, plan), goals, over: null, items: [] };
+  tuck(s, items, seed);
   wish(s);
   return s;
+}
+
+/** 아무 데나 앉아 있던 동물이 신비한 동물로 바뀐다: 낙엽을 덮은 칸과 상자는 빼고, 서로 바로 옆이 아니게, 되도록 보통으로 바꿀 곳도 남게. 새로 떨어질 동물의 차례는 그대로다 @param {Stage} s @param {readonly Special[]} items @param {number} seed */
+function tuck(s, items, seed) {
+  if (items.length > MOST || new Set(items).size < items.length || items.some((k) => !ITEMS.includes(k))) throw new RangeError(`못 쓰는 아이템: ${items}`);
+  const cells = s.board.cells;
+  const dice = { rng: (seed ^ 0x51ed270b) >>> 0 };
+  /** @type {number[]} */
+  const taken = [];
+  /** c의 동물이 빠져도 바꿀 곳이 남나 @param {number} c */
+  const spare = (c) => findSwaps(tagsOf(s.board).fill(null, c, c + 1)).some(([x, y]) => !cells[x]?.leaf && !cells[y]?.leaf);
+  // 고른 차례가 달라도 같은 판
+  for (const k of ITEMS.filter((o) => items.includes(o))) {
+    const free = cells.flatMap((p, c) => (p && !p.leaf && !taken.some((o) => o === c || beside(o, c)) ? [c] : []));
+    let c = -1;
+    do [c = -1] = free.splice(pick(dice, free.length), 1);
+    while (free.length && !spare(c));
+    const p = cells[c];
+    if (!p) continue;
+    p.k = k;
+    p.item = true;
+    if (k === 'dragon') p.d = pick(dice, 2) ? 'v' : 'h';
+    taken.push(c);
+    s.items.push({ k, id: p.id });
+  }
 }
 
 /** 1박. 끝난 뒤에 불러도 된다: 떨어지던 것이 마저 떨어진다 @param {Stage} s @returns {Ev[]} */

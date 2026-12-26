@@ -2,12 +2,12 @@
 import { Synth, note } from '../dragon/synth.ts';
 
 /** 같은 소리가 한꺼번에 겹치지 않게 두는 틈 (초) */
-const GAP: Record<string, number> = { chime: 0.035, land: 0.05, foxTouch: 0.03, turn: 0.05, match: 0.05, swap: 0.03, tigerLand: 0.06, tigerUp: 0.12, tigerRoar: 0.16, tigerJump: 0.05, dragonUp: 0.1, dragonBurst: 0.1, dragonSweep: 0.12, dragonRoar: 0.18, phoenixUp: 0.1, phoenixBurst: 0.1, leafIn: 0.09, leafLand: 0.05, leafOff: 0.05, stuck: 0.15, tug: 0.25, boxShake: 0.15, boxLoose: 0.05, boxOpen: 0.045, goal: 0.04, full: 0.1 };
+const GAP: Record<string, number> = { chime: 0.035, land: 0.05, foxTouch: 0.03, turn: 0.05, match: 0.05, swap: 0.03, tigerLand: 0.06, tigerUp: 0.12, tigerRoar: 0.16, tigerJump: 0.05, dragonUp: 0.1, dragonBurst: 0.1, dragonSweep: 0.12, dragonRoar: 0.18, phoenixUp: 0.1, phoenixBurst: 0.1, leafIn: 0.09, leafLand: 0.05, leafOff: 0.05, stuck: 0.15, tug: 0.25, boxShake: 0.15, boxLoose: 0.05, boxOpen: 0.045, goal: 0.04, full: 0.1, choose: 0.05, gift: 0.3 };
 /** 한꺼번에 울리는 음과 바람은 여기까지. 넘으면 작은 소리부터 쉰다 */
 const MOST = 64; // 임시값
 const SMALL = new Set(['land', 'chime', 'foxTouch', 'turn', 'pick', 'leafLand', 'leafOff', 'tug', 'goal']);
 
-type Name = 'pick' | 'swap' | 'back' | 'match' | 'merge' | 'born' | 'chime' | 'turn' | 'land' | 'shuffle' | 'dragonUp' | 'dragonBurst' | 'dragonSweep' | 'dragonRoar' | 'tigerUp' | 'tigerJump' | 'tigerLand' | 'tigerRoar' | 'phoenixUp' | 'phoenixBurst' | 'foxUp' | 'foxLights' | 'foxTouch' | 'foxAway' | 'foxWave' | 'leafIn' | 'leafLand' | 'leafOff' | 'stuck' | 'tug' | 'count' | 'go' | 'win' | 'lose' | 'boxShake' | 'boxLoose' | 'boxOpen' | 'goal' | 'full' | 'few' | 'clear' | 'almost';
+type Name = 'pick' | 'swap' | 'back' | 'match' | 'merge' | 'born' | 'chime' | 'turn' | 'land' | 'shuffle' | 'dragonUp' | 'dragonBurst' | 'dragonSweep' | 'dragonRoar' | 'tigerUp' | 'tigerJump' | 'tigerLand' | 'tigerRoar' | 'phoenixUp' | 'phoenixBurst' | 'foxUp' | 'foxLights' | 'foxTouch' | 'foxAway' | 'foxWave' | 'leafIn' | 'leafLand' | 'leafOff' | 'stuck' | 'tug' | 'count' | 'go' | 'win' | 'lose' | 'boxShake' | 'boxLoose' | 'boxOpen' | 'goal' | 'full' | 'few' | 'clear' | 'almost' | 'choose' | 'gift';
 
 export class Sounds extends Synth {
   private readonly last = new Map<string, number>();
@@ -149,6 +149,21 @@ export class Sounds extends Synth {
   protected full(c: AudioContext): void {
     [4, 7, 9].forEach((d, i) => this.tone(c, 'triangle', note(d, 659), note(d, 659), 0.5, 0.15, { wait: i * 0.07, far: 0.6 }));
     this.tone(c, 'sine', note(12, 659), note(12, 659), 0.8, 0.06, { wait: 0.2, far: 0.9 });
+  }
+  /** 아이템을 골랐다: 통, 하고 두 음이 오른다 */
+  protected choose(c: AudioContext, x: number): void {
+    this.tone(c, 'triangle', 784, 784, 0.16, 0.2, { x });
+    this.tone(c, 'triangle', 1175, 1175, 0.3, 0.17, { x, wait: 0.07, far: 0.5 });
+    this.tone(c, 'sine', 392, 520, 0.09, 0.16, { x });
+  }
+  /** 아이템 상자: 움찔, 뚜껑이 뽕 하고 날아가고, 반짝이는 음이 쏟아지고, 동물이 톡 내려선다 */
+  protected gift(c: AudioContext, x: number): void {
+    this.tone(c, 'sine', 300, 190, 0.1, 0.22, { x });
+    this.tone(c, 'sine', 260, 980, 0.13, 0.34, { x, wait: 0.12 });
+    this.air(c, 'bandpass', 0.9, [900, 4200], 0.3, 0.2, { x, wait: 0.12, rise: 0.05, far: 0.4 });
+    [0, 2, 4, 7, 9, 11].forEach((d, i) => this.tone(c, 'triangle', note(d, 784), note(d, 784), 0.6, 0.12, { wait: 0.18 + i * 0.05, x: x + (i % 3) * 0.08 - 0.08, far: 0.8 }));
+    this.tone(c, 'sine', 180, 120, 0.12, 0.24, { x, wait: 0.54 });
+    for (const d of [5, 9]) this.tone(c, 'triangle', note(d, 784), note(d, 784), 0.9, 0.08, { wait: 0.56, far: 0.9 });
   }
   /** 다섯 번 남았다: 다정하게 톡톡 */
   protected few(c: AudioContext): void {

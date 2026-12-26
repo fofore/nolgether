@@ -6,7 +6,11 @@ import { N, SPECIALS, W, at } from '../src/sim/kinds.js';
 import { swap, tagsOf, tap, tick } from '../src/sim/board.js';
 import { findGroups } from '../src/sim/match.js';
 import { DEEDS, PAIRS, SHAPES, ready, scene, taken } from '../src/help/deeds.ts';
+import { LAST } from '../src/climb/climb.ts';
+import { Pack, Prize } from '../src/climb/pack.ts';
+import * as here from '../src/climb/saved.ts';
 import { Tour } from '../src/climb/tour.ts';
+import { oddsOf } from '../src/gifts.js';
 import { Hands } from '../src/hands.ts';
 import { layoutClimb, layoutTour } from '../src/layout.ts';
 
@@ -147,9 +151,10 @@ test('튜토리얼을 본 것과 깬 단계를 함께 기억한다', async () =>
   let s = await saved('');
   assert.deepEqual([s.done(), s.taught()], [0, false]);
   s.teach();
-  assert.deepEqual([s.done(), s.taught(), JSON.parse(store.get('puzzle.stages') ?? '')], [0, true, { done: 0, taught: true }]);
+  const none = { tiger: 0, dragon: 0, phoenix: 0, fox: 0 };
+  assert.deepEqual([s.done(), s.taught(), JSON.parse(store.get('puzzle.stages') ?? '')], [0, true, { done: 0, taught: true, items: none, gifted: 0, gift: null }]);
   s.finish(3);
-  assert.deepEqual(JSON.parse(store.get('puzzle.stages') ?? ''), { done: 3, taught: true });
+  assert.deepEqual(JSON.parse(store.get('puzzle.stages') ?? ''), { done: 3, taught: true, items: none, gifted: 3, gift: null });
   s = await saved('{"done":0,"taught":true}');
   assert.deepEqual([s.done(), s.taught()], [0, true]);
   // 튜토리얼이 없던 때의 값
@@ -161,6 +166,123 @@ test('튜토리얼을 본 것과 깬 단계를 함께 기억한다', async () =>
     s = await saved(bad);
     assert.deepEqual([s.done(), s.taught()], [0, false], bad);
   }
+});
+
+const sum = (/** @type {Readonly<Record<string, number>>} */ v) => Object.values(v).reduce((a, n) => a + n, 0);
+const written = () => JSON.parse(store.get('puzzle.stages') ?? 'null');
+
+test('아이템 상자: 6단계부터 처음 깬 단계에서만, 깬 순간 적히고, 연 상자의 것이 하나 는다', async () => {
+  let s = await saved('{"done":4,"taught":true}');
+  s.finish(5);
+  assert.deepEqual([s.gift(), sum(s.items())], [null, 0], '5단계까지는 없다');
+  for (let no = 6; no <= LAST; no++) {
+    s.finish(no);
+    const g = s.gift();
+    assert.ok(g);
+    assert.deepEqual([g.no, g.in.length], [no, 3]);
+    const odds = oddsOf(no);
+    for (const k of g.in) assert.ok(odds && odds[k] > 0, `${no}단계에서는 ${k}이 안 나온다`);
+    assert.deepEqual(written().gift, g, '깬 순간 적힌다');
+    // 장면마다 불러도, 앞의 단계를 다시 깨도 상자는 그대로다
+    s.finish(no);
+    s.finish(no - 1);
+    assert.deepEqual(s.gift(), g);
+    const [i, was] = [no % 3, { ...s.items() }];
+    const k = s.open(i);
+    assert.equal(k, g.in[i], '고른 상자 안의 것이다');
+    assert.ok(k);
+    assert.deepEqual(s.items(), { ...was, [k]: was[k] + 1 });
+    assert.deepEqual([s.gift(), s.open(0), written().gift, written().items], [null, null, null, { ...s.items() }], '하나만 연다');
+  }
+  assert.equal(sum(s.items()), LAST - 5);
+  s.finish(LAST);
+  assert.equal(s.gift(), null, '다시 깨면 없다');
+});
+
+test('아이템 상자: 안 고르고 닫아도 다시 오면 그대로 있고, 안 고르고 넘어가면 첫째 상자의 것을 받는다', async () => {
+  let s = await saved('{"done":5,"taught":true,"gifted":5}');
+  s.finish(6);
+  const g = s.gift();
+  assert.ok(g);
+  s = await saved(store.get('puzzle.stages') ?? '');
+  assert.deepEqual([s.gift(), s.done(), sum(s.items())], [g, 6, 0]);
+  s.finish(7);
+  assert.deepEqual([s.gift()?.no, sum(s.items()), s.items()[g.in[0] ?? 'fox']], [7, 1, 1], '못 연 것이 남은 채 다음을 깨도 안 잃는다');
+  // 화면의 쪽지: 고르기 전에 넘어간다
+  store.set('puzzle.stages', '{"done":9,"taught":true,"gifted":9,"items":{"tiger":0},"gift":{"no":9,"in":["dragon","tiger","tiger"]}}');
+  const p = new Prize();
+  p.show(here.gift());
+  assert.deepEqual([p.say, p.picked], ['아이템 상자를 골라요', -1]);
+  p.leave();
+  assert.deepEqual([here.items().dragon, sum(here.items()), here.gift(), p.gift], [1, 1, null, null]);
+  p.leave();
+  assert.equal(sum(here.items()), 1);
+  // 하나를 고르면 나머지는 못 연다
+  store.set('puzzle.stages', '{"done":9,"taught":true,"gifted":9,"gift":{"no":9,"in":["dragon","tiger","phoenix"]}}');
+  p.show(here.gift());
+  assert.deepEqual([p.pick(2), p.pick(1), p.picked, p.say, here.items().phoenix, sum(here.items())], ['phoenix', null, 2, '불사조를 얻었어요!', 1, 1]);
+  p.leave();
+  assert.equal(sum(here.items()), 1);
+});
+
+test('아이템이 생기기 전에 깬 사람은 6단계부터의 몫을 한 번만 받는다', async () => {
+  for (const [done, share] of [[0, 0], [5, 0], [6, 1], [12, 7], [30, 25]]) {
+    let s = await saved(`{"done":${done},"taught":true}`);
+    assert.equal(s.done(), done);
+    assert.equal(sum(s.items()), share, `${done}단계`);
+    assert.equal(sum(s.caught() ?? {}), share, '알려 줄 것');
+    if (!share) continue;
+    assert.deepEqual([written().gifted, sum(written().items)], [done, share], '받자마자 적힌다');
+    s.told();
+    assert.equal(s.caught(), null);
+    s = await saved(store.get('puzzle.stages') ?? '');
+    assert.deepEqual([sum(s.items()), s.caught(), s.gift()], [share, null, null], '두 번 받지 않는다');
+  }
+});
+
+test('아이템의 이상한 값은 버리고, 저장이 막혀도 창을 닫을 때까지는 기억한다', async () => {
+  for (const [items, gift] of [['"x"', '7'], ['[1,2]', '{"no":0,"in":["tiger","tiger","tiger"]}'], ['{"tiger":-1,"dragon":2.5,"phoenix":"3","fox":1000,"cat":4}', '{"no":7,"in":["tiger","cat","fox"]}'], ['null', '{"no":7,"in":["tiger"]}']]) {
+    const s = await saved(`{"done":8,"taught":true,"gifted":8,"items":${items},"gift":${gift}}`);
+    assert.deepEqual([s.done(), s.items(), s.gift()], [8, { tiger: 0, dragon: 0, phoenix: 0, fox: 0 }, null], `${items} ${gift}`);
+  }
+  const s = await saved('');
+  const { setItem } = localStorage;
+  localStorage.setItem = () => {
+    throw new Error('막힘');
+  };
+  try {
+    s.finish(6);
+    const k = s.open(1);
+    assert.ok(k);
+    assert.deepEqual([s.done(), s.items()[k], sum(s.items()), s.spend([k]), sum(s.items())], [6, 1, 1, [k], 0]);
+  } finally {
+    localStorage.setItem = setItem;
+  }
+});
+
+test('아이템 고르기: 종류마다 하나, 많아야 셋, 쓰는 순간 줄고 적힌다', () => {
+  store.set('puzzle.stages', '{"done":20,"taught":true,"gifted":20,"items":{"tiger":3,"dragon":1,"phoenix":2,"fox":1}}');
+  const p = new Pack();
+  const look = () => p.chips.map((c) => `${c.k}${c.n}${c.on ? '+' : ''}${c.off ? '-' : ''}`).join(' ');
+  assert.equal(look(), 'tiger3 dragon1 phoenix2 fox1', '처음에는 아무것도 안 골라져 있다');
+  assert.ok(p.toggle('tiger') && p.toggle('fox') && p.toggle('phoenix'));
+  assert.equal(look(), 'tiger3+ dragon1- phoenix2+ fox1+');
+  assert.equal(p.toggle('dragon'), false);
+  assert.ok(p.toggle('fox'));
+  assert.equal(look(), 'tiger3+ dragon1 phoenix2+ fox1');
+  assert.equal(sum(written().items), 7, '고르기만 해서는 안 준다');
+  assert.ok(p.toggle('dragon'));
+  assert.deepEqual(new Set(p.use()), new Set(['tiger', 'phoenix', 'dragon']));
+  assert.deepEqual(written().items, { tiger: 2, dragon: 0, phoenix: 1, fox: 1 });
+  assert.equal(look(), 'tiger2 phoenix1 fox1', '다 쓴 것은 안 보인다');
+  assert.deepEqual(p.use(), []);
+  assert.equal(p.toggle('dragon'), false);
+  // 딴 창에서 써 버렸다: 없는 것은 못 쓴다
+  assert.ok(p.toggle('fox'));
+  store.set('puzzle.stages', '{"done":20,"taught":true,"gifted":20,"items":{"tiger":1}}');
+  assert.deepEqual([p.use(), p.any], [[], true]);
+  store.set('puzzle.stages', '{"done":20,"taught":true,"gifted":20}');
+  assert.deepEqual([p.any, p.chips], [false, []]);
 });
 
 test('튜토리얼의 글은 어느 크기에서도 판과 겹치지 않고, 전화를 세로로 들면 판이 단계 깨기와 같은 자리다', () => {

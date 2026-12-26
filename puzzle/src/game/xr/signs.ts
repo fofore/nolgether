@@ -3,7 +3,9 @@ import * as THREE from 'three';
 import type { Table } from '../../../../shared/table/index.ts';
 import { BOARD } from '../../dragon/numbers.ts';
 import { NAME, type Climb, type Goal } from '../../climb/climb.ts';
+import { DONE, drawGift } from '../../climb/gift.ts';
 import type { Icons } from '../../climb/icons.ts';
+import type { Bag, Chip, Prize } from '../../climb/pack.ts';
 import type { Tour } from '../../climb/tour.ts';
 import { HURRY, clock } from '../../duel/hud.ts';
 import type { Match, Player } from '../../duel/match.ts';
@@ -12,10 +14,15 @@ import { sceneIn, shapesIn } from '../../help/art.ts';
 import { DEEDS, SHAPES } from '../../help/deeds.ts';
 import { LESSONS } from '../../lessons.js';
 import { CLIMB } from '../../numbers.js';
+import type { Special } from '../../sim/kinds.js';
 import { STAGES } from '../../stages.js';
 import { ROOM } from '../rope.ts';
 
-export type SignId = 'again' | 'help' | 'sound' | 'quit';
+type MenuId = 'again' | 'help' | 'sound' | 'quit';
+/** 쪽지에서 바로 고르는 것: 가진 아이템, 상자 셋 */
+export type PickId = `use-${Special}` | `box-${number}`;
+export type SignId = MenuId | PickId;
+export const picks = (id: SignId): id is PickId => id.startsWith('use-') || id.startsWith('box-');
 export interface SignText {
   count: number;
   again: string;
@@ -47,6 +54,10 @@ export interface Card {
   /** 단계를 시작하기 전: 옮길 수 있는 횟수 */
   moves?: number;
   soft?: boolean;
+  /** 가진 아이템 */
+  pack?: Bag;
+  /** 상자 셋 */
+  prize?: Prize;
   yes: { label: string; off: boolean } | null;
   no: string;
 }
@@ -61,6 +72,9 @@ const SUB = '#B4BDBB';
 const MINT = '#7FDDB6';
 const MINT_INK = '#0B1F18';
 const RED = '#FF9C93';
+/** 고르는 것을 가리켰을 때, 골랐을 때의 바탕 */
+const LIFT = '#40494D';
+const CHOSEN = '#1D332B';
 /** 아직 가리키지 않은 [한 판 더]: 가리키면 밝아진다 */
 const MINT_DIM = '#5FB994';
 /** 1미터를 몇 픽셀로 */
@@ -100,7 +114,10 @@ interface Plate {
 /** 단계 깨기의 목표 하나가 차지하는 너비와 그림의 크기 */
 const SLOT = { w: 0.106, pic: 0.05, y: 0.111 } as const;
 const WIDE = 0.13;
-const stack = (ids: readonly SignId[]): Plate[] => ids.map((id, i) => ({ id, x: 0.01, y: 0.01 + i * 0.054, w: WIDE, h: 0.044 }));
+/** 아이템 하나, 상자 하나의 자리 */
+const CHIP = { w: 0.073, h: 0.068, gap: 0.008, pic: 0.044 } as const; // 임시값
+const GIFTS = { size: 0.104, step: 0.106, y: 0.09 } as const; // 임시값
+const stack = (ids: readonly MenuId[]): Plate[] => ids.map((id, i) => ({ id, x: 0.01, y: 0.01 + i * 0.054, w: WIDE, h: 0.044 }));
 type Word = (s: string, x: number, y: number, size: number, color: string, align?: CanvasTextAlign, weight?: number, most?: number) => number;
 type Box = (x: number, y: number, w: number, h: number, r: number, fill: string) => void;
 
@@ -176,6 +193,22 @@ function moves(word: Word, label: string, n: number, right: number, ink: string)
   const w = word(String(n), x, 0.036, 0.042, ink, 'right', 800);
   word(label, x - w - 0.009, 0.041, 0.0175, SUB, 'right', 500);
 }
+/** 민트 동그라미 안의 체크 */
+function tick(g: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+  const at = (dx: number, dy: number): [number, number] => [(x + dx * r) * PX, (y + dy * r) * PX];
+  g.fillStyle = MINT;
+  g.beginPath();
+  g.arc(x * PX, y * PX, r * PX, 0, 7);
+  g.fill();
+  g.strokeStyle = MINT_INK;
+  g.lineWidth = r * 0.27 * PX;
+  g.lineCap = g.lineJoin = 'round';
+  g.beginPath();
+  g.moveTo(...at(-0.42, 0.04));
+  g.lineTo(...at(-0.09, 0.37));
+  g.lineTo(...at(0.45, -0.32));
+  g.stroke();
+}
 export class Signs {
   /** 방의 좌표 그대로 */
   readonly group = new THREE.Group();
@@ -190,10 +223,12 @@ export class Signs {
   private readonly far = new Panel(0.146, 0.186);
   private readonly number = new Panel(0.17, 0.12);
   private readonly card = new Panel(0.34, 0.196);
+  /** 아이템 줄이나 상자 셋이 있는 쪽지 */
+  private readonly tall = new Panel(0.34, 0.286);
   // ── 단계 깨기
   private readonly climb = new Panel(0.36, 0.148);
   private readonly help = new Panel(0.366, 0.02 + ROW * DEEDS.length);
-  private readonly all = [this.help, this.climb, this.count, this.menu, this.tip, this.versus, this.less, this.far, this.number, this.card];
+  private readonly all = [this.help, this.climb, this.count, this.menu, this.tip, this.versus, this.less, this.far, this.number, this.card, this.tall];
   private laid = '';
   private duel = false;
   private climbs = false;
@@ -208,7 +243,7 @@ export class Signs {
     // 글꼴은 글자 묶음마다 따로 받아진다: 올 때마다 다시 그린다
     const redo = (): void => this.all.forEach((p) => p.forget());
     document.fonts?.addEventListener('loadingdone', redo);
-    void document.fonts?.load(`700 40px 'Pretendard Variable'`, '동물 퍼즐 깨기 치운 동물 처음부터 정말 다시? 소리 켬 끔 나가기 나갈까요? 동물을 꼬집어 옆으로 밀어요 방아쇠로 집어 이겼어요! 비겼어요! 졌지만 잘했어요! 한 판 더 같이 친구를 기다리는 중 다시 연결하는 중 게임이 끝났어요 대기실로 다른 창에서 하고 있어요 잠시 나갔어요 컴퓨터 시작! 나 단계 남은 번 완료! 다음 조금만 더! 모두 깼어요! 도움말 닫기 튜토리얼 건너뛰기 준비 끝! 하기 한 번 0123456789:/' + STAGES.map((s) => s.tip ?? '').join('') + DEEDS.map((d) => d.make + d.does + NAME[d.k]).join('') + LESSONS.flatMap((l) => l.acts.map((a) => a.say + a.then)).join('')).then(redo, () => {});
+    void document.fonts?.load(`700 40px 'Pretendard Variable'`, '동물 퍼즐 깨기 치운 동물 처음부터 정말 다시? 소리 켬 끔 나가기 나갈까요? 동물을 꼬집어 옆으로 밀어요 방아쇠로 집어 이겼어요! 비겼어요! 졌지만 잘했어요! 한 판 더 같이 친구를 기다리는 중 다시 연결하는 중 게임이 끝났어요 대기실로 다른 창에서 하고 있어요 잠시 나갔어요 컴퓨터 시작! 나 단계 남은 번 완료! 다음 조금만 더! 모두 깼어요! 도움말 닫기 튜토리얼 건너뛰기 준비 끝! 하기 한 번 아이템을 쓸까요? 횟수가 안 줄어요 받았어요! 깬 단계만큼 드려요 아이템 상자를 골라요 백호를 용을 불사조를 구미호를 얻었어요! 개 0123456789:/' + STAGES.map((s) => s.tip ?? '').join('') + DEEDS.map((d) => d.make + d.does + NAME[d.k]).join('') + LESSONS.flatMap((l) => l.acts.map((a) => a.say + a.then)).join('')).then(redo, () => {});
   }
 
   /** 판이 움직였을 때만 다시 놓는다: 고개를 움직여도 가만히 있다 */
@@ -229,7 +264,10 @@ export class Signs {
     const c = sign.mesh;
     this.place(this.tip, this.v.setFromMatrixColumn(c.matrix, 1).multiplyScalar(duel ? 0.079 : climbs ? 0.105 : 0.075).add(c.position), c.rotation.x, c.rotation.y, c.scale.x);
     this.home.set(-0.02, -0.012, 0.004).applyMatrix4(c.matrix);
-    if (climbs) back(this.card, 0.1);
+    if (climbs) {
+      back(this.card, 0.1);
+      back(this.tall, 0.146);
+    }
     if (duel) {
       back(this.card, 0.1);
       this.place(this.number, this.v.setFromMatrixColumn(c.matrix, 1).multiplyScalar(0.125).add(c.position), c.rotation.x, c.rotation.y, c.scale.x);
@@ -278,7 +316,9 @@ export class Signs {
     this.far.mesh.visible = duel;
     this.help.mesh.visible = s.helped && !card;
     if (this.help.mesh.visible) this.drawHelp(s.icons);
-    this.card.mesh.visible = (duel && card !== null) || done;
+    const tall = !!(card?.pack || card?.prize);
+    this.card.mesh.visible = ((duel && card !== null) || done) && !tall;
+    this.tall.mesh.visible = done && tall;
     const count = duel && !card ? m.count : null;
     this.number.mesh.visible = count !== null;
     this.tip.mesh.visible = s.tip !== '' && count === null && !card;
@@ -301,7 +341,7 @@ export class Signs {
     const menu = duel ? this.less : this.menu;
     if (menu.mesh.visible)
       menu.draw(`${s.again}${s.help}${s.sound}${s.quit}${hot}`, (box, word) => {
-        for (const p of menu.plates) this.button(box, word, p, s[p.id], hot === p.id, p.id === 'again' ? INK : SUB);
+        for (const p of menu.plates) this.button(box, word, p, s[p.id as MenuId], hot === p.id, p.id === 'again' ? INK : SUB);
       });
   }
   private button(box: Box, word: Word, p: Plate, label: string, on: boolean, ink: string, fill = FIELD): void {
@@ -363,18 +403,7 @@ export class Signs {
       g.globalAlpha = 1;
       const n = at + SLOT.pic + 0.005;
       if (left) return void word(String(left), n, y, 0.028, INK, 'left', 800, 0.042);
-      g.fillStyle = MINT;
-      g.beginPath();
-      g.arc((n + 0.013) * PX, y * PX, 0.013 * PX, 0, 7);
-      g.fill();
-      g.strokeStyle = MINT_INK;
-      g.lineWidth = 0.0035 * PX;
-      g.lineCap = g.lineJoin = 'round';
-      g.beginPath();
-      g.moveTo((n + 0.0075) * PX, (y + 0.0005) * PX);
-      g.lineTo((n + 0.0118) * PX, (y + 0.0048) * PX);
-      g.lineTo((n + 0.0188) * PX, (y - 0.0042) * PX);
-      g.stroke();
+      tick(g, n + 0.013, y, 0.013);
     });
   }
   /** 두 이름과 당긴 힘, 가운데에 남은 시간. 밧줄의 양끝과 같은 쪽에 */
@@ -416,12 +445,18 @@ export class Signs {
     });
   }
   private drawCard(c: Card, hot: SignId | '', icons: Icons): void {
-    const { card: p } = this;
+    const { pack, prize } = c;
+    const p = pack || prize ? this.tall : this.card;
     const [y, h, w] = [p.h - 0.056, 0.044, p.w - 0.024];
     const half = (w - 0.008) / 2;
     p.plates = c.yes ? [{ id: 'quit', x: 0.012, y, w: half, h }, ...(c.yes.off ? [] : [{ id: 'again' as const, x: 0.02 + half, y, w: half, h }])] : [{ id: 'quit', x: 0.012, y, w, h }];
-    const some = c.rows.length > 0 || !!c.goals?.length;
-    p.draw(JSON.stringify([c, hot, icons.version]), (box, word, g) => {
+    const some = c.rows.length > 0 || !!c.goals?.length || p === this.tall;
+    const [chips, gifts] = [pack ? this.chips(pack.chips, p.w / 2, c.goals ? 0.152 : 0.118) : [], prize ? [0, 1, 2].map((i): Plate => ({ id: `box-${i}`, x: p.w / 2 + (i - 1) * GIFTS.step - GIFTS.size / 2, y: GIFTS.y, w: GIFTS.size, h: GIFTS.size })) : []];
+    if (pack?.use) p.plates = [...p.plates, ...chips.filter((_, i) => !pack.chips[i]!.off)];
+    if (prize && prize.picked < 0) p.plates = [...p.plates, ...gifts];
+    // 열리는 동안만 자꾸 다시 그린다
+    const beat = prize && [prize.picked, Math.round(Math.min(prize.t, DONE) * 30)];
+    p.draw(JSON.stringify([{ ...c, prize: beat }, hot, icons.version]), (box, word, g) => {
       if (c.moves) {
         word(c.title, 0.024, 0.036, 0.031, INK, 'left', 800);
         moves(word, '횟수', c.moves, p.w - 0.024, MINT);
@@ -437,17 +472,52 @@ export class Signs {
         word(r.name, 0.04, at, 0.0185, INK, 'left', 600, 0.17);
         word(r.value, p.w - 0.024, at, 0.0195, i ? INK : MINT, 'right', 800);
       });
-      const [quit, again] = p.plates;
+      if (pack) {
+        const at = chips[0]!.y - (c.goals ? 0.016 : 0.03);
+        if (pack.plus) {
+          word(pack.say, 0.024, at, 0.0185, INK, 'left', 700, w / 2);
+          word(pack.plus, p.w - 0.024, at, 0.0165, MINT, 'right', 600, w / 2);
+        } else word(pack.say, p.w / 2, at, 0.0185, INK, 'center', 700, w);
+        pack.chips.forEach((o, i) => this.chip(box, word, g, icons, o, chips[i]!, hot === chips[i]!.id));
+      }
+      if (prize) {
+        word(prize.say, p.w / 2, 0.072, 0.0205, prize.k ? INK : SUB, 'center', 700, w);
+        gifts.forEach(({ id, x, y: top }, i) => {
+          const [mine, on] = [i === prize.picked, hot === id];
+          if (on) box(x, top, GIFTS.size, GIFTS.size, 0.014, LIFT);
+          g.globalAlpha = prize.picked >= 0 && !mine ? 0.3 : 1;
+          drawGift(g, icons, x * PX, top * PX, GIFTS.size * PX, mine ? prize.t : -1, mine ? prize.k : null);
+          g.globalAlpha = 1;
+        });
+      }
+      const quit = p.plates[0];
+      const again = p.plates.find((o) => o.id === 'again');
       this.button(box, word, quit!, c.no, hot === 'quit', SUB);
       if (!c.yes) return;
-      if (again) this.button(box, word, again, c.yes.label, hot === 'again', MINT_INK, MINT_DIM);
+      const wait = prize && prize.picked < 0; // 아직 안 연 상자가 먼저 눈에 띄게
+      if (again) this.button(box, word, again, c.yes.label, hot === 'again', wait ? INK : MINT_INK, wait ? FIELD : MINT_DIM);
       else word(c.yes.label, 0.02 + half * 1.5, y + h / 2, 0.018, SUB, 'center', 600, half - 0.006);
     });
+  }
+  /** 가진 아이템이 놓이는 자리들: 가운데로 모은다 */
+  private chips(list: readonly Chip[], x: number, y: number): Plate[] {
+    const { w, h, gap } = CHIP;
+    return list.map(({ k }, i) => ({ id: `use-${k}`, x: x + (i - list.length / 2) * (w + gap) + gap / 2, y, w, h }));
+  }
+  /** 그림과 가진 수. 고른 것은 민트 테와 체크 */
+  private chip(box: Box, word: Word, g: CanvasRenderingContext2D, icons: Icons, c: Chip, { x, y, w, h }: Plate, hot: boolean): void {
+    g.globalAlpha = c.off ? 0.35 : 1;
+    if (c.on) box(x, y, w, h, 0.012, MINT);
+    box(x + 0.0025, y + 0.0025, w - 0.005, h - 0.005, 0.0098, c.on ? CHOSEN : hot ? LIFT : FIELD);
+    g.drawImage(icons.get(c.k), (x + (w - CHIP.pic) / 2) * PX, (y + 0.003) * PX, CHIP.pic * PX, CHIP.pic * PX);
+    word(`${c.n}개`, x + w / 2, y + 0.0555, 0.0155, c.on ? MINT : INK, 'center', 700);
+    if (c.on) tick(g, x + w - 0.012, y + 0.012, 0.0095);
+    g.globalAlpha = 1;
   }
 
   /** 지금 보이는 단추 표지판 */
   private get live(): Panel[] {
-    return [this.menu, this.less, this.card].filter((p) => p.mesh.visible);
+    return [this.menu, this.less, this.card, this.tall].filter((p) => p.mesh.visible);
   }
   /** 표지판 위의 점(표지판의 좌표)에 있는 단추. slack만큼 벗어나도 (방의 미터). [단추, 벗어난 만큼] */
   private at(panel: Panel, v: THREE.Vector3, slack: number): SignId | '' {
