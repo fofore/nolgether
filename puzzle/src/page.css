@@ -111,38 +111,47 @@ p, h1 { margin: 0; }
 #goals { margin: 0; padding: 0; list-style: none; display: flex; align-items: center; gap: 14px; }
 #goals li { display: flex; align-items: center; gap: 5px; }
 #goals img { width: var(--pic); height: var(--pic); }
-#goals b { display: inline-block; min-width: 1.2em; font-weight: 800; font-size: 21px; line-height: 1; font-variant-numeric: tabular-nums; }
+#goals b { display: inline-block; min-width: 1.2em; font-weight: 800; font-size: 24px; line-height: 1; font-variant-numeric: tabular-nums; }
 /* 다 채웠다 */
 #goals .full img { opacity: 0.55; }
 #goals .full b { width: 24px; min-width: 24px; height: 24px; border-radius: 50%; background: var(--accent); position: relative; }
 #goals .full b::after { content: ''; position: absolute; left: 6px; top: 7px; width: 12px; height: 7px; border: solid #0b1f18; border-width: 0 0 3px 3px; transform: rotate(-45deg); }
-.moves { display: flex; align-items: center; }
-.moves span { display: block; line-height: 1; }
-.moves small { font-weight: 500; font-size: 13px; line-height: 1.2; color: var(--sub); }
-#moves { display: inline-block; min-width: 1.2em; margin: 0 3px 0 5px; text-align: center; font-weight: 800; font-size: 34px; line-height: 1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+/* 목표와 남은 횟수: 이름표를 단 두 상자. 바탕이 비쳐야 날아온 빛이 그림에 닿는 것이 보인다 */
+.aim, .moves { height: 100%; padding: 0 14px; display: flex; flex-direction: column; justify-content: center; gap: 4px; background: rgba(255, 255, 255, 0.07); border-radius: 14px; }
+#climb small { font-weight: 600; font-size: 13px; line-height: 1.2; color: var(--sub); }
+.moves { align-items: center; min-width: 92px; }
+.moves span { display: flex; align-items: baseline; height: var(--pic); font-weight: 600; font-size: 15px; line-height: var(--pic); }
+#moves { display: inline-block; min-width: 1.2em; margin-right: 3px; text-align: right; font-weight: 800; font-size: 36px; line-height: inherit; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 #moves.few { color: #ff9c93; animation: few 1.1s ease-in-out infinite; }
 @keyframes few { 50% { transform: scale(1.12); } }
-#climb.row { grid-template-columns: auto 1fr auto auto; gap: 20px; }
-/* 바탕이 비쳐야 날아온 빛이 그림에 닿는 것이 보인다 */
-#climb.rows { --pane: rgba(255, 255, 255, 0.05); grid-template: 44px 56px / minmax(0, 1fr) auto; row-gap: 4px; }
+#climb.row { grid-template: 100% / auto minmax(0, 1fr) auto auto; gap: 12px; }
+.row #no { margin-right: 4px; }
+.row #goals { gap: 24px; }
+#climb.rows { grid-template: 44px 68px / minmax(0, 1fr) auto; gap: 4px 6px; }
 .rows #no { padding-left: 6px; }
 #climb.rows .btn { order: 1; justify-self: end; }
-.rows #goals { order: 2; height: 56px; padding-left: 12px; background: var(--pane); border-radius: 14px 0 0 14px; }
-.rows .moves { order: 3; height: 56px; padding: 0 12px 0 8px; background: var(--pane); border-radius: 0 14px 14px 0; }
+.rows .aim { order: 2; }
+.rows .moves { order: 3; }
 /* 좁은 전화에 목표가 셋이면 조금 좁게 */
-.rows[data-goals='3'] #goals { gap: 9px; }
+.rows[data-goals='3'] #goals { gap: 8px; }
 .rows[data-goals='3'] #goals li { gap: 3px; }
+.rows[data-goals='3'] .aim { padding: 0 10px; }
+.rows[data-goals='3'] .moves { min-width: 80px; padding: 0 8px; }
 @media (max-width: 350px) {
-  .rows[data-goals='3'] #goals { gap: 7px; padding-left: 8px; }
+  .rows[data-goals='3'] #goals { gap: 6px; }
   .rows[data-goals='3'] #goals img { width: 32px; height: 32px; }
-  .rows[data-goals='3'] #goals b { font-size: 19px; }
-  .rows[data-goals='3'] .moves { padding: 0 8px 0 4px; }
-  .rows[data-goals='3'] #moves { margin: 0 2px; font-size: 28px; }
+  .rows[data-goals='3'] #goals b { font-size: 21px; }
+  .rows[data-goals='3'] .aim { padding: 0 8px; }
+  .rows[data-goals='3'] .moves { min-width: 72px; padding: 0 6px; }
+  .rows[data-goals='3'] #moves { font-size: 32px; }
 }
 #climb.side { align-content: start; justify-items: start; gap: 8px; }
-.side #goals { flex-direction: column; align-items: flex-start; gap: 6px; order: 3; }
+.side .aim, .side .moves { height: auto; min-width: 100px; padding: 6px 12px; gap: 2px; align-items: flex-start; }
+.side #moves { min-width: 0; font-size: 32px; }
+.side #goals { flex-direction: column; align-items: flex-start; gap: 4px; }
+.side .aim { order: 3; }
 .side .moves { order: 2; }
-.side .btn { order: 4; margin-top: 4px; }
+.side .btn { order: 4; }
 .climbing.wide .logo { visibility: hidden; }
 
 /* 튜토리얼: 단계 깨기의 글과 같은 자리에. 할 말은 언제나 한 줄 */

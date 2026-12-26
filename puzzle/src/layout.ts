@@ -62,21 +62,22 @@ export function layout(w: number, h: number, safe: { top: number; bottom: number
   };
 }
 
-/** 단계 깨기: 판이 이만큼 넓으면 한 줄에 다 들어간다. 두 줄일 때의 높이 */
-const ROOMY = 460; // 임시값
-const TWO = 112; // 임시값
+/** 단계 깨기: 판이 이만큼 넓으면 한 줄에 다 들어간다. 한 줄일 때와 두 줄일 때의 높이 (판과의 사이 8까지) */
+const ROOMY = 580; // 임시값
+const ONE = 80; // 임시값
+const TWO = 124; // 임시값
 /** 도움말의 키 */
 const TIP = 50;
 
-/** 판 위에 두 줄이 들어가게 판을 내리고, 모자라면 조금 줄인다 */
-function twoRows(free: Layout, h: number, safe: { top: number; bottom: number }, s: Shape): Layout {
+/** 판 위에 글(high)이 들어가게 판을 내리고, 모자라면 조금 줄인다 */
+function under(high: number, free: Layout, h: number, safe: { top: number; bottom: number }, s: Shape): Layout {
   const [sw, sh] = [s.right - s.left, s.bottom - s.top];
   const [top, bottom] = [58 + safe.top, 10 + safe.bottom];
-  const f = Math.min(free.f, (h - top - bottom - TWO) / sh);
-  const y = top + TWO + (h - top - bottom - TWO - sh * f) * 0.5;
+  const f = Math.min(free.f, (h - top - bottom - high) / sh);
+  const y = top + high + (h - top - bottom - high - sh * f) * 0.5;
   const x = free.cx + s.left * f;
   const pad = Math.max(0, 8 - x);
-  return { ...free, f, cy: y - s.top * f, info: { x: x + pad, y: y - TWO, w: sw * f - pad * 2 } };
+  return { ...free, f, cy: y - s.top * f, info: { x: x + pad, y: y - high, w: sw * f - pad * 2 } };
 }
 
 /** 단계 깨기: 판의 크기는 끝없이와 같게 두고, 글을 놓을 자리가 모자랄 때만 조금 줄인다 */
@@ -84,9 +85,14 @@ export function layoutClimb(w: number, h: number, safe: { top: number; bottom: n
   const free = layout(w, h, safe, s);
   // 도움말은 판 바로 아래에. 자리가 없으면 맨 아랫줄에 걸친다: 배울 것(상자, 낙엽)을 가리지 않게
   const tip = (at: Layout): number => Math.min(at.cy + s.bottom * at.f + 12, h - safe.bottom - TIP - 8) + TIP / 2;
-  if (free.wide) return { ...free, climb: { form: 'side', x: free.info.x, y: free.info.y, w: free.info.w, h: h - free.info.y - safe.bottom - 8, pic: 38, tip: tip(free) } };
-  if ((s.right - s.left) * free.f >= ROOMY) return { ...free, climb: { form: 'row', ...free.info, h: 52, pic: 44, tip: tip(free) } };
-  const at = twoRows(free, h, safe, s);
+  // 옆에 세울 때는 로고가 없으니 맨 위부터
+  const y = safe.top + 14;
+  if (free.wide) return { ...free, climb: { form: 'side', x: free.info.x, y, w: free.info.w, h: h - y - safe.bottom - 8, pic: h < 350 ? 30 : 36, tip: tip(free) } };
+  if ((s.right - s.left) * free.f >= ROOMY) {
+    const at = under(ONE, free, h, safe, s);
+    return { ...at, climb: { form: 'row', ...at.info, h: ONE - 8, pic: 42, tip: tip(at) } };
+  }
+  const at = under(TWO, free, h, safe, s);
   return { ...at, climb: { form: 'rows', ...at.info, h: TWO - 8, pic: 38, tip: tip(at) } };
 }
 
@@ -102,9 +108,10 @@ export function layoutTour(w: number, h: number, safe: { top: number; bottom: nu
     return { ...free, f, cy, tour: { form: 'side', x: free.info.x, y: free.info.y, w: free.cx + s.left * f - free.info.x - 12, say: { x: free.cx - 170, y: cy + s.bottom * f + 4, w: 340, h: TOLD.low - 4 } } };
   }
   const one = free.info.w >= TOLD.wide;
-  const at = one ? free : twoRows(free, h, safe, s);
-  const { x, y, w: long } = at.info;
-  return { ...at, tour: { form: one ? 'row' : 'rows', x, y, w: long, say: one ? { x: x + 254, y, w: long - 350, h: 52 } : { x, y: y + 48, w: long, h: 56 } } };
+  const at = under(one ? ONE : TWO, free, h, safe, s);
+  const { x, w: long } = at.info;
+  const y = at.info.y + (one ? ONE - 60 : 0);
+  return { ...at, tour: { form: one ? 'row' : 'rows', x, y, w: long, say: one ? { x: x + 254, y, w: long - 350, h: 52 } : { x, y: y + 48, w: long, h: TWO - 56 } } };
 }
 
 /** 작은 판의 한 칸: 이 사이에서 자리가 되는 만큼 크게 */

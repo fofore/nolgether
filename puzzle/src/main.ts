@@ -109,7 +109,7 @@ async function run(): Promise<void> {
   let tour: Tour | null = null;
   const now = (): Board => match?.board ?? tour?.board ?? climb?.board ?? solo;
   /** 지금 손댈 수 있나 */
-  const open = (): boolean => (match ? match.open : tour ? !tour.over : climb ? climb.open : true);
+  const open = (): boolean => (match ? match.open : tour ? !tour.over : climb ? climb.open && !trip.brief : true);
   /** 시작 화면이나 모이는 화면이 아니라 판이 보인다 */
   let playing = false;
   const into = $<HTMLButtonElement>('mr');
@@ -273,6 +273,7 @@ async function run(): Promise<void> {
     if (link?.ended === 'replaced') return { title: '다른 창에서 하고 있어요', rows: [], yes: null, no: '나가기' };
     if (link?.ended) return { title: '게임이 끝났어요', rows: [], yes: null, no: '대기실로' };
     if (tour?.over) return clock - trip.end > TOUR.card ? { title: READY, rows: [], yes: { label: onward().label, off: false }, no: '나가기' } : null;
+    if (climb && trip.brief) return { title: `${climb.no}단계`, rows: [], goals: climb.goals, moves: climb.left, yes: { label: '시작', off: false }, no: '나가기' };
     if (climb && ended()) {
       const { title, again, soft } = ending(climb);
       return { title, rows: [], goals: soft ? climb.goals.filter((g) => g.left) : [], soft, yes: { label: again.label, off: false }, no: '나가기' };
@@ -296,11 +297,11 @@ async function run(): Promise<void> {
     const at = goals.at.get(k);
     if (at && !mixed?.on) view.fx.spray(at, 16, TINT.mint, 0.12, 0.2, 0.5, 0.0011, TINT.chick);
   }
-  /** 시작한 때, 끝난 때 (화면의 시계. -1 = 아직), 지금까지의 물결, 지난 장면의 남은 횟수, 한 번이라도 옮겼나 */
-  const trip = { from: 0, end: -1, waves: 0, left: 0, moved: false };
+  /** 시작한 때, 끝난 때 (화면의 시계. -1 = 아직), 지금까지의 물결, 지난 장면의 남은 횟수, 한 번이라도 옮겼나, 목표를 알려 주는 쪽지가 떠 있나 */
+  const trip = { from: 0, end: -1, waves: 0, left: 0, moved: false, brief: false };
 
-  /** 이 단계를 새로 시작한다. null이면 접는다 */
-  function setClimb(c: Climb | null, bye = climb !== null): void {
+  /** 이 단계를 새로 시작한다. null이면 접는다. brief = 목표와 횟수를 먼저 알려 주고 기다린다 */
+  function setClimb(c: Climb | null, bye = climb !== null, brief = true): void {
     const had = climb;
     climb = c;
     view.flock.goals = c ? goals : null;
@@ -308,18 +309,29 @@ async function run(): Promise<void> {
     document.body.classList.toggle('climbing', !!c);
     climbHud.show(!!c && !mixed?.on);
     if (!c) return void (had && start(solo));
-    Object.assign(trip, { from: clock, end: -1, waves: 0, left: c.left, moved: false });
+    Object.assign(trip, { from: clock, end: -1, waves: 0, left: c.left, moved: false, brief });
     for (const g of c.goals) goals.at.set(g.k, new Vector3());
     pages.result(null);
     start(c.board, bye);
     climbHud.update(c, true);
     place();
   }
+  /** 다시 할 때는 이미 아는 목표다: 바로 시작한다 */
   function climbTo(no: number): void {
+    const brief = no !== climb?.no;
     sounds.cut();
     view.cue('shuffle', 0);
-    setClimb(new Climb(no));
+    setClimb(new Climb(no), true, brief);
   }
+  /** 목표와 횟수를 보았다 */
+  function off(): void {
+    trip.brief = false;
+    trip.from = clock;
+    hands.reset();
+    pages.result(null);
+    view.cue('shuffle', 0);
+  }
+  const pics = (c: Climb): { src: string; text: string; name: string }[] => c.goals.filter((g) => g.left).map((g) => ({ src: icons.url(g.k), text: String(g.left), name: NAME[g.k] }));
   /** 장면마다: 목표의 숫자, 남은 횟수, 끝 */
   function climbing(c: Climb, dt: number): void {
     clock += dt;
@@ -333,6 +345,8 @@ async function run(): Promise<void> {
     const inside = mixed?.on ?? false;
     climbHud.show(!inside);
     if (!inside) climbHud.update(c, tipped(c));
+    if (trip.brief)
+      return pages.result(inside ? null : { title: `${c.no}단계`, rows: [], label: '목표', pics: pics(c), line: { label: '옮길 수 있는 횟수', value: `${c.left}번` }, soft: true, again: { label: '시작', on: off }, out: { label: '나가기', on: quit } });
     if (!c.over) return;
     if (c.over === 'won') finish(c.no);
     // 날아가던 빛이 다 닿은 다음에 기뻐한다
@@ -345,14 +359,15 @@ async function run(): Promise<void> {
     if (c.over === 'won' && trip.waves < CLIMB.wave.times && clock - trip.end > trip.waves * CLIMB.wave.gap) view.cheer(true, trip.waves++ === 0);
     pages.result(!inside && ended() ? { ...ending(c), out: { label: '나가기', on: quit }, side: true } : null);
   }
-  const tipped = (c: Climb): boolean => c.tip !== '' && !c.over && clock - trip.from < (trip.moved ? CLIMB.tip.least : CLIMB.tip.long);
+  const tipped = (c: Climb): boolean => c.tip !== '' && !c.over && !trip.brief && clock - trip.from < (trip.moved ? CLIMB.tip.least : CLIMB.tip.long);
   const ended = (): boolean => !!climb?.over && trip.end >= 0 && clock - trip.end > CLIMB.card[climb.over];
-  function ending(c: Climb): { title: string; rows: Row[]; pics: { src: string; text: string; name: string }[]; soft: boolean; again: { label: string; on: () => void } } {
+  function ending(c: Climb): { title: string; rows: Row[]; label: string; pics: { src: string; text: string; name: string }[]; soft: boolean; again: { label: string; on: () => void } } {
     const [won, last] = [c.over === 'won', c.no >= LAST];
     return {
       title: !won ? '조금만 더!' : last ? '모두 깼어요!' : `${c.no}단계 완료!`,
       rows: [],
-      pics: won ? [] : c.goals.filter((g) => g.left).map((g) => ({ src: icons.url(g.k), text: String(g.left), name: NAME[g.k] })),
+      label: won ? '' : '남은 목표',
+      pics: won ? [] : pics(c),
       soft: !won,
       again: won && !last ? { label: '다음 단계', on: () => climbTo(c.no + 1) } : { label: '다시 하기', on: () => climbTo(c.no) },
     };
@@ -565,7 +580,7 @@ async function run(): Promise<void> {
     view.hear(board, match ? match.beat() : tour ? tour.beat() : climb ? climb.beat() : tick(board));
     // 가만히 있으면 바꿀 수 있는 곳을 살짝
     const { flock } = view;
-    if (tour || hands.idle < FEEL.hintAfter) {
+    if (tour || (climb && trip.brief) || hands.idle < FEEL.hintAfter) {
       hintAt = FEEL.hintAfter;
       flock.hint = null;
     } else if (hands.idle >= hintAt) {
@@ -681,7 +696,7 @@ async function run(): Promise<void> {
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   document.addEventListener('touchmove', (e) => (e.target === canvas ? e.preventDefault() : undefined), { passive: false });
   $('again').addEventListener('click', again);
-  $('redo').addEventListener('click', () => climb && climbTo(climb.no));
+  $('redo').addEventListener('click', () => climb && !trip.brief && climbTo(climb.no));
   $('pass').addEventListener('click', pass);
   // 나가기: 친구와 하는 중이면 한 번 더 눌러야 (나가면 둘 다 끝난다)
   const out = $('quit');
@@ -794,7 +809,7 @@ async function run(): Promise<void> {
           else if (id === 'quit') quit();
           else if (match) match.rematch();
           else if (tour) tour.over ? onward().on() : pass();
-          else if (climb) climb.over ? ending(climb).again.on() : climbTo(climb.no);
+          else if (climb) trip.brief ? off() : climb.over ? ending(climb).again.on() : climbTo(climb.no);
           else again();
         },
         sound: (name) => view.cue(name, 0),
@@ -805,7 +820,7 @@ async function run(): Promise<void> {
             link.session = null;
             joined = false;
             changed();
-          } else if (match || tour?.over || climb?.over) toStart();
+          } else if (match || tour?.over || climb?.over || (climb && trip.brief)) toStart();
           place();
         },
       });

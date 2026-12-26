@@ -44,6 +44,8 @@ export interface Card {
   rows: { name: string; color: string; value: string; me: boolean }[];
   /** 단계 깨기: 못 채운 목표. soft = 이긴 것이 아니다 */
   goals?: Goal[];
+  /** 단계를 시작하기 전: 옮길 수 있는 횟수 */
+  moves?: number;
   soft?: boolean;
   yes: { label: string; off: boolean } | null;
   no: string;
@@ -96,7 +98,7 @@ interface Plate {
   h: number;
 }
 /** 단계 깨기의 목표 하나가 차지하는 너비와 그림의 크기 */
-const SLOT = { w: 0.106, pic: 0.05, y: 0.092 } as const;
+const SLOT = { w: 0.106, pic: 0.05, y: 0.111 } as const;
 const WIDE = 0.13;
 const stack = (ids: readonly SignId[]): Plate[] => ids.map((id, i) => ({ id, x: 0.01, y: 0.01 + i * 0.054, w: WIDE, h: 0.044 }));
 type Word = (s: string, x: number, y: number, size: number, color: string, align?: CanvasTextAlign, weight?: number, most?: number) => number;
@@ -168,6 +170,12 @@ class Panel {
   }
 }
 
+/** "남은 횟수 26번"을 오른쪽 끝에 맞춰 한 줄로 */
+function moves(word: Word, label: string, n: number, right: number, ink: string): void {
+  const x = right - 0.006 - word('번', right, 0.041, 0.0175, SUB, 'right', 500);
+  const w = word(String(n), x, 0.036, 0.042, ink, 'right', 800);
+  word(label, x - w - 0.009, 0.041, 0.0175, SUB, 'right', 500);
+}
 export class Signs {
   /** 방의 좌표 그대로 */
   readonly group = new THREE.Group();
@@ -183,7 +191,7 @@ export class Signs {
   private readonly number = new Panel(0.17, 0.12);
   private readonly card = new Panel(0.34, 0.196);
   // ── 단계 깨기
-  private readonly climb = new Panel(0.36, 0.128);
+  private readonly climb = new Panel(0.36, 0.148);
   private readonly help = new Panel(0.366, 0.02 + ROW * DEEDS.length);
   private readonly all = [this.help, this.climb, this.count, this.menu, this.tip, this.versus, this.less, this.far, this.number, this.card];
   private laid = '';
@@ -217,9 +225,9 @@ export class Signs {
     const [deepest, over] = duel ? [side.deep + (ROOM.gap + ROOM.over) * scale, (ROOM.up + 0.03) * scale] : [side.deep, 0.03 * scale];
     const back = (p: Panel, half: number): void => this.put(p, COUNT, table, head, (m, v) => table.around(v, 0, thick + over + half * m, deepest + 0.06 * m));
     const sign = duel ? this.versus : climbs ? this.climb : this.count;
-    back(sign, duel ? 0.053 : climbs ? 0.067 : 0.045);
+    back(sign, duel ? 0.053 : climbs ? 0.077 : 0.045);
     const c = sign.mesh;
-    this.place(this.tip, this.v.setFromMatrixColumn(c.matrix, 1).multiplyScalar(duel ? 0.079 : climbs ? 0.095 : 0.075).add(c.position), c.rotation.x, c.rotation.y, c.scale.x);
+    this.place(this.tip, this.v.setFromMatrixColumn(c.matrix, 1).multiplyScalar(duel ? 0.079 : climbs ? 0.105 : 0.075).add(c.position), c.rotation.x, c.rotation.y, c.scale.x);
     this.home.set(-0.02, -0.012, 0.004).applyMatrix4(c.matrix);
     if (climbs) back(this.card, 0.1);
     if (duel) {
@@ -310,9 +318,8 @@ export class Signs {
     const { climb: p } = this;
     p.draw(JSON.stringify([c.no, c.left, c.goals, icons.version]), (_, word, g) => {
       word(`${c.no}단계`, 0.02, 0.036, 0.027, INK, 'left', 800);
-      const x = p.w - 0.026 - word('번', p.w - 0.02, 0.041, 0.0175, SUB, 'right', 500);
-      const w = word(String(c.left), x, 0.036, 0.042, c.left <= CLIMB.few ? RED : INK, 'right', 800);
-      word('남은', x - w - 0.007, 0.041, 0.0175, SUB, 'right', 500);
+      moves(word, '남은 횟수', c.left, p.w - 0.02, c.left <= CLIMB.few ? RED : INK);
+      word('목표', 0.02, 0.074, 0.0175, SUB, 'left', 600);
       this.goals(word, g, icons, c.goals, p.w / 2, SLOT.y);
     });
   }
@@ -326,8 +333,8 @@ export class Signs {
       let x = p.w - 0.016;
       for (const k of [...kinds].reverse()) g.drawImage(icons.get(k), (x -= pic) * PX, (0.033 - pic / 2) * PX, pic * PX, pic * PX);
       if (shapes.length) drawn(g, () => shapesIn(g, icons, shapes, x - 0.086, 0.033 - 0.019, 0.08, 0.038, 0.017));
-      box(0.012, 0.062, p.w - 0.024, 0.054, 0.012, t.done ? '#1D332B' : FIELD);
-      word(t.say, p.w / 2, 0.089, 0.024, t.done ? MINT : INK, 'center', 800, p.w - 0.05);
+      box(0.012, 0.066, p.w - 0.024, 0.068, 0.012, t.done ? '#1D332B' : FIELD);
+      word(t.say, p.w / 2, 0.1, 0.024, t.done ? MINT : INK, 'center', 800, p.w - 0.05);
     });
   }
   /** 신비한 동물 넷: 부르는 모양, 동물, 하는 일 */
@@ -415,7 +422,10 @@ export class Signs {
     p.plates = c.yes ? [{ id: 'quit', x: 0.012, y, w: half, h }, ...(c.yes.off ? [] : [{ id: 'again' as const, x: 0.02 + half, y, w: half, h }])] : [{ id: 'quit', x: 0.012, y, w, h }];
     const some = c.rows.length > 0 || !!c.goals?.length;
     p.draw(JSON.stringify([c, hot, icons.version]), (box, word, g) => {
-      word(c.title, p.w / 2, some ? 0.034 : 0.072, 0.031, c.yes && !c.soft ? MINT : INK, 'center', 800, w);
+      if (c.moves) {
+        word(c.title, 0.024, 0.036, 0.031, INK, 'left', 800);
+        moves(word, '횟수', c.moves, p.w - 0.024, MINT);
+      } else word(c.title, p.w / 2, some ? 0.034 : 0.072, 0.031, c.yes && !c.soft ? MINT : INK, 'center', 800, w);
       if (c.goals) this.goals(word, g, icons, c.goals, p.w / 2, 0.092);
       c.rows.forEach((r, i) => {
         const at = 0.07 + i * 0.033;

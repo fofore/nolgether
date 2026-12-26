@@ -62,6 +62,10 @@ interface Result {
   out: Press;
   /** 줄 대신 작은 그림들: 못 채운 목표 */
   pics?: { src: string; text: string; name: string }[];
+  /** 그림들의 이름표("목표"). 있으면 그림마다 이름도 적는다 */
+  label?: string;
+  /** 그림들 아래의 한 줄: 이름과 값 */
+  line?: { label: string; value: string };
   /** 제목을 흰 글씨로 (이긴 것이 아니다). 없으면 줄에서 내 자리를 보고 정한다 */
   soft?: boolean;
   /** 넓은 화면에서는 오른쪽으로 비켜 준다 */
@@ -114,7 +118,11 @@ const HTML = `
 <div class="rp-result" data-at="result" hidden><section class="rp-card" role="dialog" aria-labelledby="rp-won">
   <p class="rp-won" id="rp-won" data-at="won"></p>
   <ol class="rp-rows" data-at="rows"></ol>
-  <ul class="rp-pics" data-at="pics" hidden></ul>
+  <div class="rp-mid" data-at="mid" hidden>
+    <p class="rp-label" data-at="label" hidden></p>
+    <ul class="rp-pics" data-at="pics"></ul>
+    <p class="rp-line" data-at="told" hidden><span></span><b></b></p>
+  </div>
   <div class="rp-end">
     <button type="button" class="rp-btn big primary" data-at="again"></button>
     <button type="button" class="rp-btn big plain" data-at="out"></button>
@@ -278,7 +286,12 @@ export class RoomPages {
     at.won!.textContent = o.title;
     at.won!.classList.toggle('sad', o.soft ?? o.rows.some((r) => r.me && r.place !== 1));
     at.rows!.hidden = !o.rows.length;
-    at.pics!.hidden = !o.pics?.length;
+    at.mid!.hidden = !o.pics?.length;
+    at.label!.hidden = !o.label;
+    at.label!.textContent = o.label ?? '';
+    at.told!.hidden = !o.line;
+    at.told!.firstChild!.textContent = o.line?.label ?? '';
+    at.told!.lastChild!.textContent = o.line?.value ?? '';
     at.pics!.replaceChildren(
       ...(o.pics ?? []).map((p) => {
         const li = document.createElement('li');
@@ -286,6 +299,10 @@ export class RoomPages {
         img.src = p.src;
         img.alt = p.name;
         li.append(img, part('b', p.text));
+        if (o.label) {
+          img.alt = '';
+          li.prepend(part('small', p.name));
+        }
         return li;
       }),
     );
