@@ -4,6 +4,7 @@
 // 바구니를 돌리거나 기울여도 표지판은 바로 서서 사람 쪽을 본다. 크기는 바구니보다 덜 변한다: 줄여도 글이 읽히고 단추가 눌린다.
 // "다음"과 "가장 큰 동물"은 그림이 아니라 진짜 인형이다: 자리만 비워 두고 mixed.ts가 앉힌다.
 import * as THREE from 'three';
+import { tr } from '../../../shared/lang.js';
 import { NEW } from '../best.ts';
 import { points, type Row } from '../duel/rank.ts';
 
@@ -191,7 +192,7 @@ export class Signs {
     ['again', 0.014, 0.202, 0.182, 0.046],
     ['quit', 0.014, 0.255, 0.182, 0.043],
   ]);
-  private readonly tip = new Panel(0.34, 0.042, NONE);
+  private readonly tip = new Panel(tr(0.34, 0.36), 0.042, NONE);
   private readonly all: Panel[];
   private pop = 0;
   /** 지금 손이 닿는 판 */
@@ -211,7 +212,9 @@ export class Signs {
     this.lay();
     // 글꼴은 글자 묶음마다 따로 받아진다: 새 묶음이 올 때마다 다시 그린다
     document.fonts?.addEventListener('loadingdone', this.redo);
-    document.fonts?.load("700 40px 'Pretendard Variable'", '점수 다음 다시 하기 정말 다시? 나가기 나갈까요? 모두 깼어요 가장 큰 동물은 동물을 꼬집어 옮기고 놓아요 방아쇠로 최고 점수 새 기록 남은 시간 시작! 한 판 더 친구를 기다리는 중 함께 등이에요 대기실로 0123456789,:!').then(this.redo, () => {});
+    const ko = '점수 다음 다시 하기 정말 다시? 나가기 나갈까요? 모두 깼어요 가장 큰 동물은 동물을 꼬집어 옮기고 놓아요 방아쇠로 최고 점수 새 기록 남은 시간 시작! 한 판 더 친구를 기다리는 중 함께 등이에요 대기실로 0123456789,:!';
+    const en = "ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789 !?:,.'·…";
+    document.fonts?.load("700 40px 'Pretendard Variable'", tr(ko, en)).then(this.redo, () => {});
   }
   private readonly redo = (): void => this.all.forEach((p) => p.forget());
 
@@ -352,7 +355,7 @@ export class Signs {
       board(g, w, h, 40);
       const mid = (CLOCK / 2 + 0.003) * PX;
       if (d.last) round(g, w - 214, mid - 44, 184, 88, 44, MINT);
-      word(g, '남은 시간', 38, mid, 36, SUB, 200, 'left', 500);
+      word(g, tr('남은 시간', 'Time left'), 38, mid, 36, SUB, 200, 'left', 500);
       word(g, d.time, w - (d.last ? 122 : 38), mid, 68, d.last ? MINT_INK : INK, 170, d.last ? 'center' : 'right', 800);
       d.rows.forEach((r, i) => line(g, r, w, (CLOCK + (i + 0.5) * ROW) * PX, 42));
     });
@@ -360,7 +363,7 @@ export class Signs {
 
   /** 점수와 다음 동물의 자리 */
   private tally(g: G, score: string, next: boolean): void {
-    word(g, '점수', 34, 50, 34, SUB, 120, 'left', 500);
+    word(g, tr('점수', 'Score'), 34, 50, 34, SUB, 120, 'left', 500);
     word(g, score, 34, 124, 72, INK, next ? 144 : 292, 'left', 800);
     if (!next) return;
     // 다음 인형이 앉는 동그란 자리
@@ -369,7 +372,7 @@ export class Signs {
     g.arc(cx, cy + 6, 72, 0, Math.PI * 2);
     g.fillStyle = FIELD;
     g.fill();
-    word(g, '다음', cx, 34, 34, SUB, 100, 'center', 500);
+    word(g, tr('다음', 'Next'), cx, 34, 34, SUB, 100, 'center', 500);
   }
   private choice(g: G, [x, y, w, h]: readonly [number, number, number, number], text: string, on: boolean, color: string): void {
     round(g, x, y, w, h, 26, on ? MINT : FIELD);
@@ -397,11 +400,11 @@ export class Signs {
         g.arc(BEST.x * PX, BEST.y * PX + 6, 100, 0, Math.PI * 2);
         g.fillStyle = FIELD;
         g.fill();
-        word(g, '모두 깼어요', w / 2, 262, 40, SUB, w - 60, 'center', 600);
+        word(g, tr('모두 깼어요', 'They all woke up'), w / 2, 262, 40, SUB, w - 60, 'center', 600);
         word(g, score, w / 2, 326, 88, MINT, w - 60, 'center', 800);
-        word(g, `가장 큰 동물은 ${s.biggest}`, w / 2, 404, 38, SUB, w - 60, 'center', 500);
+        word(g, tr(`가장 큰 동물은 ${s.biggest}`, `Biggest: ${s.biggest}`), w / 2, 404, 38, SUB, w - 60, 'center', 500);
         word(g, s.best, w / 2, 452, 38, s.best === NEW ? MINT : SUB, w - 60, 'center', s.best === NEW ? 700 : 500);
-        this.button(g, at('again'), '다시 하기', hot === 'again', true);
+        this.button(g, at('again'), tr('다시 하기', 'Play again'), hot === 'again', true);
         this.button(g, at('quit'), s.quit, hot === 'quit', false);
       });
     }

@@ -1,4 +1,6 @@
 // 등수와 그 글. 화면(board.ts)과 혼합현실의 표지판(xr/signs.ts)이 같은 것을 보여 준다.
+import { LOCALE, tr } from '../../../shared/lang.js';
+
 export interface Row {
   id: string;
   name: string;
@@ -22,13 +24,16 @@ export function brief(rows: readonly Row[], most: number): Row[] {
   return at < most ? rows.slice(0, most) : [...rows.slice(0, most - 1), rows[at]!];
 }
 
-export const points = (n: number): string => n.toLocaleString('ko-KR');
+export const points = (n: number): string => n.toLocaleString(LOCALE);
+
+/** 영어의 등수: 1st, 2nd, 3rd, 4th. 열까지만 */
+const nth = (n: number): string => `${n}${['st', 'nd', 'rd'][n - 1] ?? 'th'}`;
 
 /** 결과의 한마디 */
 export function verdict(rows: readonly Row[]): string {
   const first = rows.filter((r) => r.place === 1);
   const me = rows.find((r) => r.me);
-  if (me) return me.place > 1 ? `${me.place}등이에요` : first.length > 1 ? '함께 1등이에요!' : '1등이에요!';
-  if (!first.length) return '끝났어요';
-  return first.length > 1 ? `${first.length}명이 함께 1등이에요!` : `${first[0]!.name}님이 1등이에요!`;
+  if (me) return me.place > 1 ? tr(`${me.place}등이에요`, `${nth(me.place)} place`) : first.length > 1 ? tr('함께 1등이에요!', 'Tied for 1st!') : tr('1등이에요!', '1st place!');
+  if (!first.length) return tr('끝났어요', 'Game over');
+  return first.length > 1 ? tr(`${first.length}명이 함께 1등이에요!`, `${first.length} tied for 1st!`) : tr(`${first[0]!.name}님이 1등이에요!`, `${first[0]!.name} wins!`);
 }

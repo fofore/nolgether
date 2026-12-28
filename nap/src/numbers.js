@@ -1,19 +1,20 @@
 // 손맛과 규칙의 숫자는 모두 여기. 전부 임시값: 진짜 전화로 만져 보고 고친다.
 // 길이의 단위는 "바구니 안쪽 너비의 10분의 1", 시간은 초. y는 아래로 커지고 바구니 테두리가 0.
 // 물리에 쓰는 숫자를 바꾸면 `npm.cmd run tune`으로 판 길이와 고래가 나오는 비율을 다시 잰다.
+import { tr } from '../../shared/lang.js';
 
 /** 임시값. 작은 것부터. r = 반지름, points = 합쳐서 이 동물이 되었을 때의 점수 */
 export const ANIMALS = [
-  { id: 'chick', name: '병아리', r: 0.52, points: 0 },
-  { id: 'hamster', name: '햄스터', r: 0.68, points: 10 },
-  { id: 'frog', name: '개구리', r: 0.87, points: 20 },
-  { id: 'rabbit', name: '토끼', r: 1.08, points: 40 },
-  { id: 'cat', name: '고양이', r: 1.31, points: 70 },
-  { id: 'penguin', name: '펭귄', r: 1.54, points: 110 },
-  { id: 'panda', name: '판다', r: 1.78, points: 160 },
-  { id: 'tiger', name: '호랑이', r: 2.03, points: 230 },
-  { id: 'elephant', name: '코끼리', r: 2.3, points: 320 },
-  { id: 'whale', name: '고래', r: 2.6, points: 450 },
+  { id: 'chick', name: tr('병아리', 'Chick'), r: 0.52, points: 0 },
+  { id: 'hamster', name: tr('햄스터', 'Hamster'), r: 0.68, points: 10 },
+  { id: 'frog', name: tr('개구리', 'Frog'), r: 0.87, points: 20 },
+  { id: 'rabbit', name: tr('토끼', 'Rabbit'), r: 1.08, points: 40 },
+  { id: 'cat', name: tr('고양이', 'Cat'), r: 1.31, points: 70 },
+  { id: 'penguin', name: tr('펭귄', 'Penguin'), r: 1.54, points: 110 },
+  { id: 'panda', name: tr('판다', 'Panda'), r: 1.78, points: 160 },
+  { id: 'tiger', name: tr('호랑이', 'Tiger'), r: 2.03, points: 230 },
+  { id: 'elephant', name: tr('코끼리', 'Elephant'), r: 2.3, points: 320 },
+  { id: 'whale', name: tr('고래', 'Whale'), r: 2.6, points: 450 },
 ];
 export const WHALE = ANIMALS.length - 1;
 

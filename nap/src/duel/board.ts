@@ -1,4 +1,5 @@
 // 겨루는 동안 전화와 PC 화면의 글: 남은 시간, 등수, 바구니가 넘친 다음 친구들을 보는 쪽지. 모이는 화면과 결과는 shared/room의 것.
+import { tr } from '../../../shared/lang.js';
 import type { Duel } from './duel.ts';
 import { clockText } from './clock.ts';
 import { brief, points, type Row } from './rank.ts';
@@ -6,13 +7,13 @@ import { brief, points, type Row } from './rank.ts';
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
 
 /** 친구들이 아직 하는 중일 때의 한 줄 */
-export const others = (n: number): string => (n > 0 ? `친구 ${n}명이 하는 중` : '곧 끝나요');
+export const others = (n: number): string => (n > 0 ? tr(`친구 ${n}명이 하는 중`, `${n} ${n > 1 ? 'friends' : 'friend'} playing`) : tr('곧 끝나요', 'Ending soon'));
 /** 한 판 더: 몇 명이 눌렀는지 */
 export function askAgain(d: Duel): { label: string; asked: boolean } {
   const seats = d.link.table?.seats.filter((s) => s.here) ?? [];
   const yes = seats.filter((s) => s.again).length;
   const asked = d.seat?.again === true;
-  return { label: `${asked ? '친구를 기다리는 중' : '한 판 더'}${yes ? ` ${yes}/${seats.length}` : ''}`, asked };
+  return { label: `${asked ? tr('친구를 기다리는 중', 'Waiting for friends') : tr('한 판 더', 'Play again')}${yes ? ` ${yes}/${seats.length}` : ''}`, asked };
 }
 
 function line(r: Row): HTMLLIElement {
@@ -34,7 +35,7 @@ export class Board {
   update(d: Duel, most: number, watch: boolean): void {
     const { time, link } = d;
     const text = clockText(time.left);
-    const note = link.lost ? '다시 연결하는 중' : '';
+    const note = link.lost ? tr('다시 연결하는 중', 'Reconnecting') : '';
     const rows = watch ? d.rows : brief(d.rows, most);
     const now = JSON.stringify([text, time.last, note, watch && d.others, rows]);
     if (now === this.seen) return;

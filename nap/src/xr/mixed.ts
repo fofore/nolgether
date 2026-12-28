@@ -2,6 +2,7 @@
 // 켜기, 자리 잡기, 나가기는 알까기(alkkagi/src/game.ts)와 같게 한다. 규칙은 그대로이고, 손에서는 놓을 칸 하나만 온다.
 // 바구니의 자리와 방향과 크기는 grip.table 하나에만 있다. 두 손으로 밧줄을 잡아 옮기고, 돌리고, 키우고, 기울이는 것은 놀게더의 다른 놀이와 함께 쓰는 ../shared/table이 한다.
 import * as THREE from 'three';
+import { tr } from '../../../shared/lang.js';
 import { Table, TableGrip, type Saved } from '../../../shared/table/index.ts';
 import { ANIMALS, BASKET } from '../numbers.js';
 import type { Game } from '../sim/game.js';
@@ -57,7 +58,11 @@ export interface Host {
 
 /** 동물 그물의 성김: 두 눈을 따로 그리므로 화면의 3분의 1쯤으로 */
 const ROUGH = 0.5;
-const HOW: Record<InputKind, string> = { hand: '동물을 꼬집어 옮기고 놓아요', controller: '방아쇠로 집어 옮기고 놓아요', mouse: '' };
+const HOW: Record<InputKind, string> = {
+  hand: tr('동물을 꼬집어 옮기고 놓아요', 'Pinch an animal, move it, let go'),
+  controller: tr('방아쇠로 집어 옮기고 놓아요', 'Hold the trigger, move, let go'),
+  mouse: '',
+};
 
 type Hit = SignId | 'toy' | 'rim' | '';
 /** 이 기기에 적어 둔 바구니의 크기와 각도 */
@@ -309,8 +314,8 @@ export class Mixed implements PinchSink, Room {
     this.signs.update(dt, {
       score: shown,
       biggest: done && !duel ? ANIMALS[game.biggest]!.name : '',
-      again: this.sure.id === 'again' ? '정말 다시?' : '다시 하기',
-      quit: this.sure.id === 'quit' ? '나갈까요?' : duel?.ended ? '대기실로' : '나가기',
+      again: this.sure.id === 'again' ? tr('정말 다시?', 'Restart?') : tr('다시 하기', 'Restart'),
+      quit: this.sure.id === 'quit' ? tr('나갈까요?', 'Exit?') : duel?.ended ? tr('대기실로', 'To lobby') : tr('나가기', 'Exit'),
       tip: duel?.tip || (this.taught || game.over || text?.card ? '' : HOW[this.using]),
       best,
       duel: text,

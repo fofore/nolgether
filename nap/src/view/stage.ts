@@ -1,6 +1,7 @@
 // 낮잠 바구니 화면: 판(Game)을 보고 그린다. 있었던 일(events)로 하품, 솜, 뒤척임, 기지개를 만든다.
 // 모든 것은 root 아래에 바구니 칸 단위로 있다. 혼합현실(xr/)은 root의 크기와 자리를 바꾸고, 바구니와 동물을 가벼운 것으로 갈아 끼운다.
 import * as THREE from 'three';
+import { LOCALE, tr } from '../../../shared/lang.js';
 import { ANIMALS, BASKET, FEEL, PHYSICS, RULES } from '../numbers.js';
 import type { Game, Happening } from '../sim/game.js';
 import { COLORS } from './animals.ts';
@@ -273,7 +274,7 @@ export class Stage {
       fx.feathers(x, y, 0, r, 1 + (e.kind >> 1));
       fx.stars(x, y, 0, r, 2 + Math.min(8, e.chain * 2 + (e.kind >> 2)), e.chain > 1 ? new THREE.Color(0xa6f0d2) : undefined);
       fx.glow(x, y, -r * 0.5, r * 2.1, 0.8);
-      fx.say(clamp(x, 1.6, W - 1.6), Math.min(H + 0.9, y + r * 1.15 + 0.35), `+${e.points}`, e.chain > 1 ? `${e.chain}번 연달아!` : '', 0.42 + e.kind * 0.035 + Math.min(4, e.chain - 1) * 0.06, e.chain > 1 ? '#8ff0c8' : '#ffe6a8');
+      fx.say(clamp(x, 1.6, W - 1.6), Math.min(H + 0.9, y + r * 1.15 + 0.35), `+${e.points}`, e.chain > 1 ? tr(`${e.chain}번 연달아!`, `${e.chain} in a row!`) : '', 0.42 + e.kind * 0.035 + Math.min(4, e.chain - 1) * 0.06, e.chain > 1 ? '#8ff0c8' : '#ffe6a8');
       for (const o of g.pieces) if (o.id !== e.id && Math.hypot(o.x - e.x, o.y - e.y) < r + o.r + 0.25) this.sleeper(o.id, o.kind, o.full).stir();
     } else if (e.type === 'whales') {
       const [x, y] = [e.x, H - e.y];
@@ -283,7 +284,7 @@ export class Stage {
       fx.feathers(x, y, 1, r, 9);
       fx.stars(x, y, 1, r * 1.3, 20);
       fx.glow(x, y, r, r * 3, 1.8, new THREE.Color(0x3f6f98));
-      fx.say(W / 2, Math.min(H - 1, y + 1), `+${e.points.toLocaleString('ko-KR')}`, '고래 둘이 꿈나라로', 1, '#a9dcff');
+      fx.say(W / 2, Math.min(H - 1, y + 1), `+${e.points.toLocaleString(LOCALE)}`, tr('고래 둘이 꿈나라로', 'Off to dreamland'), 1, '#a9dcff');
       for (const o of g.pieces) this.sleeper(o.id, o.kind, o.full).smile(1.6);
     } else if (e.type === 'end') {
       const p = find(e.id);

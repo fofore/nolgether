@@ -39,6 +39,8 @@ p { margin: 0; }
 /* 맨 위 줄: 놀게더의 .topbar, 알까기의 .top과 같게 */
 .top { position: relative; flex: none; width: 100%; max-width: 440px; min-height: 52px; margin: 0 auto; padding: 6px 16px 0; display: flex; align-items: center; justify-content: space-between; }
 .logo { font-family: 'Jua', 'Pretendard Variable', sans-serif; font-weight: 400; font-size: 27px; line-height: 1; letter-spacing: -0.5px; }
+/* VRMR Games: 주아에는 로마자가 없다 (shared/room/room.css의 .vrmr .rp-logo와 같게) */
+.vrmr .logo { font-family: inherit; font-weight: 800; font-size: 21px; letter-spacing: -0.02em; }
 .logo::after { content: ''; display: inline-block; width: 7px; height: 7px; margin-left: 4px; border-radius: 50%; background: var(--accent); }
 .exit { min-height: 44px; margin-right: -10px; padding: 0 10px; display: inline-flex; align-items: center; border: 0; border-radius: 12px; background: none; color: var(--sub); font-size: 14px; font-weight: 700; cursor: pointer; }
 .exit.sure { background: var(--ink); color: #14191a; }
@@ -55,6 +57,8 @@ p { margin: 0; }
 .mr .btn { width: auto; min-height: 44px; padding: 0 16px; font-size: 15px; pointer-events: auto; }
 #why { color: var(--sub); font-size: 14px; }
 .wide .mr { left: calc(50% + var(--half) + 22px); top: calc(50% + 58px); transform: none; text-align: left; }
+/* VRMR Games는 놀게더보다 길다: 좁은 화면에서는 단추가 이름을 덮지 않게 오른쪽으로 */
+@media (max-width: 439px) { :lang(en) body:not(.wide, .duel) .mr .btn { position: relative; left: 54px; padding: 0 12px; } :lang(en) body:not(.wide, .duel) #why { position: relative; top: 44px; } }
 
 /* 그림판은 창 전체에 깔린다: 빛이 머리글 뒤까지 번진다. 바구니의 자리는 #stage가 정한다 */
 #view { position: fixed; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity 0.5s; }

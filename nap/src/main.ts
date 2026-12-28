@@ -1,3 +1,4 @@
+import { tr } from '../../shared/lang.js';
 import { RoomLink, RoomPages, roomCode, type End } from '../../shared/room/index.ts';
 import { ANIMALS, DUEL, FEEL, PHYSICS } from './numbers.js';
 import { Game } from './sim/game.js';
@@ -31,7 +32,7 @@ try {
 } catch (e) {
   // 3D를 못 그리는 기기: 까만 화면 대신 한마디
   document.querySelector<HTMLElement>('.info')!.hidden = true;
-  sorry('이 기기에서는 3D 화면이 안 열려요');
+  sorry(tr('이 기기에서는 3D 화면이 안 열려요', '3D does not work on this device'));
   throw e;
 }
 const less = matchMedia('(prefers-reduced-motion: reduce)');
@@ -198,7 +199,7 @@ function frame(dt: number): void {
   if (nextShown !== game.next && !mixed?.on) {
     nextShown = game.next;
     stage.portrait($<HTMLCanvasElement>('next'), nextShown, 'drowsy');
-    $('next').setAttribute('aria-label', `다음은 ${ANIMALS[nextShown]!.name}`);
+    $('next').setAttribute('aria-label', tr(`다음은 ${ANIMALS[nextShown]!.name}`, `Next: ${ANIMALS[nextShown]!.name}`));
   }
   if (ended > 0 && (ended -= dt) <= 0) finish();
   stage.draw(game, dt, aim, left / STEP);
@@ -210,7 +211,7 @@ function finish(): void {
   $('total').textContent = points(game.score);
   $('best').textContent = best.word;
   $('best').classList.toggle('new', best.beaten);
-  $('biggest').textContent = `가장 큰 동물은 ${ANIMALS[game.biggest]!.name}`;
+  $('biggest').textContent = tr(`가장 큰 동물은 ${ANIMALS[game.biggest]!.name}`, `Biggest: ${ANIMALS[game.biggest]!.name}`);
   stage.portrait($<HTMLCanvasElement>('face'), game.biggest, 'happy');
   // 빠르게 놓던 손가락이 점수를 보기도 전에 누르지 않게
   const again = $<HTMLButtonElement>('again');
@@ -270,7 +271,7 @@ canvas.addEventListener('webglcontextlost', (e) => {
   e.preventDefault();
   lost = true;
   mixed?.leave();
-  sorry('화면을 다시 그리고 있어요');
+  sorry(tr('화면을 다시 그리고 있어요', 'Restoring the screen'));
 });
 canvas.addEventListener('webglcontextrestored', () => {
   lost = false;
@@ -287,10 +288,10 @@ addEventListener('pagehide', () => duel?.save());
 
 const pages = new RoomPages({
   key: 'nap',
-  title: '동물 쌓기',
-  line: '같은 동물끼리 모아 재워요',
-  how: '옆으로 움직여 고르고 떼면 내려앉아요',
-  many: '친구와 열까지',
+  title: tr('동물 쌓기', 'Animal Stack'),
+  line: tr('같은 동물끼리 모아 재워요', 'Tuck in matching animals together'),
+  how: tr('옆으로 움직여 고르고 떼면 내려앉아요', 'Slide to aim, let go to drop'),
+  many: tr('친구와 열까지', 'Up to 10 players'),
   solo: { note: () => best.note },
   onSolo: ({ xr }) => solo(xr),
   onRoom: ({ xr }) => {
@@ -321,7 +322,7 @@ const out = $<HTMLButtonElement>('out');
 function calm(): void {
   clearTimeout(sure);
   sure = 0;
-  out.textContent = '나가기';
+  out.textContent = tr('나가기', 'Exit');
   out.classList.remove('sure');
 }
 out.addEventListener('click', () => {
@@ -329,7 +330,7 @@ out.addEventListener('click', () => {
   sound.button();
   if (!duel) return turn('start');
   if (!sure && duel.busy) {
-    out.textContent = '나갈까요?';
+    out.textContent = tr('나갈까요?', 'Exit?');
     out.classList.add('sure');
     sure = setTimeout(calm, 2500) as unknown as number;
     return;
@@ -341,7 +342,12 @@ out.addEventListener('click', () => {
 // ---------- 친구와 겨루기
 
 const board = new Board();
-const END: Record<End, string> = { over: '게임이 끝났어요', missing: '방이 사라졌어요', replaced: '다른 창에서 하고 있어요' };
+const END: Record<End, string> = {
+  over: tr('게임이 끝났어요', 'The game has ended'),
+  missing: tr('방이 사라졌어요', 'This room is gone'),
+  replaced: tr('다른 창에서 하고 있어요', 'Open in another window'),
+};
+const BACK = tr('하던 바구니를 가져오는 중', 'Bringing back your basket');
 /** 여기서 하기로 했다. 전화와 PC에서는 저절로 */
 let chosen = false;
 /** 세는 숫자, 마지막 10초의 소리는 바뀔 때 한 번씩 */
@@ -383,7 +389,7 @@ function turned(to: Phase, was: Phase): void {
   document.body.classList.toggle('idle', to === 'wait');
   document.body.classList.toggle('ranked', to === 'result');
   pages.show(to === 'wait' ? 'gather' : 'none');
-  sorry(to === 'back' ? '하던 바구니를 가져오는 중' : '');
+  sorry(to === 'back' ? BACK : '');
   if (to !== 'result') pages.result(null);
   if (to === 'settle') {
     waiting = 0;
@@ -438,7 +444,7 @@ function ranking(): void {
     title: verdict(rows),
     rows: rows.map((r) => ({ id: r.id, place: r.place, name: r.name, color: r.color, value: points(r.score), me: r.me })),
     again: { label, off: asked, on: again },
-    out: { label: '나가기', on: () => duel!.link.leave() },
+    out: { label: tr('나가기', 'Exit'), on: () => duel!.link.leave() },
     side: true,
   });
   aside();
@@ -462,10 +468,10 @@ const contest: Contest = {
   get tip() {
     const { phase, link } = duel!;
     if (link.ended) return '';
-    if (link.lost) return '다시 연결하는 중';
-    if (phase === 'wait') return '친구를 기다리는 중';
-    if (phase === 'back') return '하던 바구니를 가져오는 중';
-    return phase === 'out' ? `모두 깼어요 · ${others(duel!.others)}` : '';
+    if (link.lost) return tr('다시 연결하는 중', 'Reconnecting');
+    if (phase === 'wait') return tr('친구를 기다리는 중', 'Waiting for friends');
+    if (phase === 'back') return BACK;
+    return phase === 'out' ? `${tr('모두 깼어요', 'They all woke up')} · ${others(duel!.others)}` : '';
   },
   get text() {
     const { phase, link, time, rows } = duel!;
@@ -475,7 +481,7 @@ const contest: Contest = {
       time: clockText(time.left),
       last: time.last,
       rows: !on ? [] : phase === 'out' && ended <= 0 ? rows : brief(rows, 5),
-      big: !on ? '' : time.count !== null ? (time.count ? String(time.count) : '시작!') : time.last ? String(time.left) : '',
+      big: !on ? '' : time.count !== null ? (time.count ? String(time.count) : tr('시작!', 'Go!')) : time.last ? String(time.left) : '',
       next: on && !game.over,
       card: link.ended
         ? { title: END[link.ended], glad: false, rows: [], again: '', asked: false }
@@ -513,7 +519,7 @@ async function enter(): Promise<void> {
 async function look(): Promise<void> {
   const ok = !phone && ((await navigator.xr?.isSessionSupported('immersive-ar').catch(() => false)) ?? false);
   // 헤드셋인데 http 주소로 연 경우에만 알려 준다
-  why.textContent = !ok && !isSecureContext && /Quest|OculusBrowser/.test(navigator.userAgent) ? 'https 주소로 열어 주세요' : '';
+  why.textContent = !ok && !isSecureContext && /Quest|OculusBrowser/.test(navigator.userAgent) ? tr('https 주소로 열어 주세요', 'Please open the https address') : '';
   if (ok && !mixed) {
     const { Mixed } = await import('./xr/mixed.ts');
     mixed ??= new Mixed({
@@ -549,7 +555,7 @@ into.addEventListener('click', () => {
   (mode === 'start' ? solo(true) : enter())
     .catch((e: unknown) => {
       console.warn('혼합현실을 켜지 못함', e);
-      why.textContent = '켜지 못했어요. 다시 눌러 주세요';
+      why.textContent = tr('켜지 못했어요. 다시 눌러 주세요', 'Could not start. Please try again');
     })
     .finally(() => (into.disabled = false));
 });

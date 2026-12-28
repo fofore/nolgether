@@ -5,7 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
     <meta name="theme-color" content="#0D1011" />
     <!--META-->
-    <title>동물 쌓기 - 놀게더</title>
+    <!-- 화면의 말과 사이트 이름 (public/lang.js) -->
+    <script vite-ignore src="/lang.js"></script>
+    <title data-en="Animal Stack - 놀게더">동물 쌓기 - 놀게더</title>
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%237FDDB6'/%3E%3Ccircle cx='32' cy='35' r='20' fill='%23ffd64a'/%3E%3Cpath d='M18 33q4 5 9 0M37 33q4 5 9 0' fill='none' stroke='%232a1c22' stroke-width='3.4' stroke-linecap='round'/%3E%3Cpath d='M27 40q5-4 10 0q-5 6-10 0' fill='%23ff8a2a'/%3E%3C/svg%3E" />
     <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
     <!-- 로고 세 글자만 -->
@@ -17,40 +19,41 @@
   <body class="idle">
     <canvas id="view" aria-hidden="true"></canvas>
     <!-- 나가기는 어느 화면에서나 오른쪽 위 (놀게더의 다른 화면과 같다) -->
-    <header class="top"><b class="logo">놀게더</b><button id="out" type="button" class="exit">나가기</button></header>
+    <header class="top"><b class="logo" data-brand>놀게더</b><button id="out" type="button" class="exit" data-en="Exit">나가기</button></header>
     <div class="info">
       <!-- 친구와 대결할 때는 점수 대신 남은 시간과 등수 -->
       <div class="contest">
         <p class="clock"><b id="time" role="timer">3:00</b><small id="link" role="status"></small></p>
         <ol id="ranks" class="ranks"></ol>
       </div>
-      <div class="score"><small>점수</small><b id="score">0</b></div>
-      <div class="next"><small>다음</small><canvas id="next" role="img" width="44" height="44"></canvas></div>
+      <div class="score"><small data-en="Score">점수</small><b id="score">0</b></div>
+      <div class="next"><small data-en="Next">다음</small><canvas id="next" role="img" width="44" height="44"></canvas></div>
     </div>
     <div class="mr">
-      <button id="mr" type="button" class="btn" hidden>혼합현실로 하기</button>
+      <button id="mr" type="button" class="btn" data-en="Play in MR" hidden>혼합현실로 하기</button>
       <p id="why" role="status"></p>
     </div>
-    <main id="stage" aria-label="동물 쌓기: 옆으로 움직여 고르고 손을 떼면 내려앉아요"></main>
+    <main id="stage" aria-label="동물 쌓기: 옆으로 움직여 고르고 손을 떼면 내려앉아요" data-en-label="Animal Stack: slide to aim, let go to drop"></main>
     <p id="sorry" role="alert" hidden></p>
     <div id="result" role="dialog" aria-labelledby="done" hidden>
       <div class="card">
         <canvas id="face" width="104" height="104" aria-hidden="true"></canvas>
-        <p id="done">모두 깼어요</p>
+        <p id="done" data-en="They all woke up">모두 깼어요</p>
         <p id="total"></p>
         <p id="biggest"></p>
         <p id="best"></p>
-        <button id="again" type="button" class="btn">다시 하기</button>
+        <button id="again" type="button" class="btn" data-en="Play again">다시 하기</button>
       </div>
     </div>
     <!-- 바구니가 넘친 다음 친구들을 본다 -->
     <div id="watch" role="status" hidden>
       <div class="card">
-        <p class="woke">모두 깼어요</p>
+        <p class="woke" data-en="They all woke up">모두 깼어요</p>
         <p id="others"></p>
         <ol id="all" class="ranks"></ol>
       </div>
     </div>
+    <script>window.LANG?.dress()</script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

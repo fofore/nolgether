@@ -1,7 +1,8 @@
 // 혼자 할 때의 최고 점수. 이 기기에만 적어 둔다.
+import { tr } from '../../shared/lang.js';
 import { points } from './duel/rank.ts';
 
-export const NEW = '새 기록!';
+export const NEW = tr('새 기록!', 'New record!');
 const KEY = 'nap-best';
 
 export class Best {
@@ -38,7 +39,7 @@ export class Best {
   }
   /** 시작 화면의 글. 아직 없으면 '' */
   get note(): string {
-    return this.score ? `최고 점수 ${points(this.score)}` : '';
+    return this.score ? tr(`최고 점수 ${points(this.score)}`, `Best score ${points(this.score)}`) : '';
   }
   /** 결과의 글 */
   get word(): string {
