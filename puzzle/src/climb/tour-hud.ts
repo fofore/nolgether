@@ -1,4 +1,5 @@
 // 튜토리얼의 글: 몇째인지와 그 과의 그림, 할 말 한 줄, 건너뛰기. 자리는 layout.ts가 정한다.
+import { tr } from '../../../shared/lang.js';
 import type { Layout } from '../layout.ts';
 import { sheet, shapesIn } from '../help/art.ts';
 import type { Icons } from './icons.ts';
@@ -34,7 +35,7 @@ export class TourHud {
     const key = `${t.no}.${this.icons.version}`;
     if (key !== this.drawn) {
       this.drawn = key;
-      this.no.textContent = `튜토리얼 ${t.no} / ${t.last}`;
+      this.no.textContent = `${tr('튜토리얼', 'Tutorial')} ${t.no} / ${t.last}`;
       const { shapes, kinds } = t.pics;
       const [h, w] = [34, shapes.length > 1 ? 74 : t.no === 2 ? 36 : 62];
       this.pics.replaceChildren(

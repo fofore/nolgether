@@ -1,4 +1,5 @@
 // 겨루기의 글: 두 이름과 당긴 힘, 남은 시간, 상대의 작은 판. 자리는 layout.ts가 정한다.
+import { tr } from '../../../shared/lang.js';
 import type { Layout } from '../layout.ts';
 import type { Match, Player } from './match.ts';
 import { Mini, type Sheet } from './mini.ts';
@@ -24,7 +25,7 @@ export class Hud {
   constructor(sheet: Sheet) {
     this.mini = new Mini(sheet, 14);
     this.mini.canvas.id = 'mini';
-    this.mini.canvas.setAttribute('aria-label', '상대의 판');
+    this.mini.canvas.setAttribute('aria-label', tr('상대의 판', "Opponent's board"));
     $('foe').append(this.mini.canvas);
   }
   show(on: boolean): void {

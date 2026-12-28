@@ -1,4 +1,5 @@
 // 단계 깨기의 글: 몇 단계인지, 목표의 그림과 남은 수, 남은 횟수, 다시. 자리는 layout.ts가 정한다.
+import { tr } from '../../../shared/lang.js';
 import type { Layout } from '../layout.ts';
 import { CLIMB } from '../numbers.js';
 import type { GoalKind } from '../stages.js';
@@ -56,7 +57,7 @@ export class ClimbHud {
     this.climb = c;
     this.tip.hidden = true; // 앞 단계의 도움말
     this.left = -1;
-    this.no.textContent = `${c.no}단계`;
+    this.no.textContent = tr(`${c.no}단계`, `Level ${c.no}`);
     this.root.dataset.goals = String(c.goals.length);
     this.parts = c.goals.map(({ k, left, beat }) => {
       const root = document.createElement('li');
@@ -82,7 +83,7 @@ export class ClimbHud {
         p.left = g.left;
         p.num.textContent = g.left ? String(g.left) : '';
         p.root.classList.toggle('full', !g.left);
-        p.num.setAttribute('aria-label', g.left ? '' : '다 모았어요');
+        p.num.setAttribute('aria-label', g.left ? '' : tr('다 모았어요', 'Done'));
       }
       if (p.beat === g.beat) return;
       p.beat = g.beat;

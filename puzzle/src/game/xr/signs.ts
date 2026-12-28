@@ -1,5 +1,6 @@
 // 혼합현실에서 판 곁에 서는 표지판. 뒤: 이름과 센 수. 오른쪽: 단추. 단계 깨기면 뒤에 단계와 목표와 남은 횟수, 겨루기면 뒤에 두 이름과 시간, 왼쪽에 상대의 작은 판. 끝나면 뒤에 결과 쪽지. 글과 단추의 크기는 판을 따라가지 않고, 눈에 보이는 크기가 늘 비슷하다. (알까기의 표지판에서 옮겨 옴)
 import * as THREE from 'three';
+import { EN, tr } from '../../../../shared/lang.js';
 import type { Table } from '../../../../shared/table/index.ts';
 import { BOARD } from '../../dragon/numbers.ts';
 import { NAME, type Climb, type Goal } from '../../climb/climb.ts';
@@ -77,6 +78,8 @@ const LIFT = '#40494D';
 const CHOSEN = '#1D332B';
 /** 아직 가리키지 않은 [한 판 더]: 가리키면 밝아진다 */
 const MINT_DIM = '#5FB994';
+/** 미리 받아 둘 글자: 영어 */
+const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789 ×:/.,!?\'°%';
 /** 1미터를 몇 픽셀로 */
 const PX = 2400;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -187,9 +190,9 @@ class Panel {
   }
 }
 
-/** "남은 횟수 26번"을 오른쪽 끝에 맞춰 한 줄로 */
+/** "남은 횟수 26번"을 오른쪽 끝에 맞춰 한 줄로 (영어는 "Moves left 26") */
 function moves(word: Word, label: string, n: number, right: number, ink: string): void {
-  const x = right - 0.006 - word('번', right, 0.041, 0.0175, SUB, 'right', 500);
+  const x = EN ? right : right - 0.006 - word('번', right, 0.041, 0.0175, SUB, 'right', 500);
   const w = word(String(n), x, 0.036, 0.042, ink, 'right', 800);
   word(label, x - w - 0.009, 0.041, 0.0175, SUB, 'right', 500);
 }
@@ -243,7 +246,7 @@ export class Signs {
     // 글꼴은 글자 묶음마다 따로 받아진다: 올 때마다 다시 그린다
     const redo = (): void => this.all.forEach((p) => p.forget());
     document.fonts?.addEventListener('loadingdone', redo);
-    void document.fonts?.load(`700 40px 'Pretendard Variable'`, '동물 퍼즐 깨기 치운 동물 처음부터 정말 다시? 소리 켬 끔 나가기 나갈까요? 동물을 꼬집어 옆으로 밀어요 방아쇠로 집어 이겼어요! 비겼어요! 졌지만 잘했어요! 한 판 더 같이 친구를 기다리는 중 다시 연결하는 중 게임이 끝났어요 대기실로 다른 창에서 하고 있어요 잠시 나갔어요 컴퓨터 시작! 나 단계 남은 번 완료! 다음 조금만 더! 모두 깼어요! 도움말 닫기 튜토리얼 건너뛰기 준비 끝! 하기 한 번 아이템을 쓸까요? 횟수가 안 줄어요 받았어요! 깬 단계만큼 드려요 아이템 상자를 골라요 백호를 용을 불사조를 구미호를 얻었어요! 개 0123456789:/' + STAGES.map((s) => s.tip ?? '').join('') + DEEDS.map((d) => d.make + d.does + NAME[d.k]).join('') + LESSONS.flatMap((l) => l.acts.map((a) => a.say + a.then)).join('')).then(redo, () => {});
+    void document.fonts?.load(`700 40px 'Pretendard Variable'`, (EN ? LETTERS : '동물 퍼즐 깨기 치운 동물 처음부터 정말 다시? 소리 켬 끔 나가기 나갈까요? 동물을 꼬집어 옆으로 밀어요 방아쇠로 집어 이겼어요! 비겼어요! 졌지만 잘했어요! 한 판 더 같이 친구를 기다리는 중 다시 연결하는 중 게임이 끝났어요 대기실로 다른 창에서 하고 있어요 잠시 나갔어요 컴퓨터 시작! 나 단계 남은 번 완료! 다음 조금만 더! 모두 깼어요! 도움말 닫기 튜토리얼 건너뛰기 준비 끝! 하기 한 번 아이템을 쓸까요? 횟수가 안 줄어요 받았어요! 깬 단계만큼 드려요 아이템 상자를 골라요 백호를 용을 불사조를 구미호를 얻었어요! 개 0123456789:/') + STAGES.map((s) => s.tip ?? '').join('') + DEEDS.map((d) => d.make + d.does + NAME[d.k]).join('') + LESSONS.flatMap((l) => l.acts.map((a) => a.say + a.then)).join('')).then(redo, () => {});
   }
 
   /** 판이 움직였을 때만 다시 놓는다: 고개를 움직여도 가만히 있다 */
@@ -326,7 +329,7 @@ export class Signs {
     if (duel) {
       if (card) this.drawCard(card, hot, s.icons);
       else this.drawVersus(m);
-      if (count !== null) this.number.draw(`${count}`, (_, word) => word(count ? String(count) : '시작!', this.number.w / 2, this.number.h / 2, count ? 0.1 : 0.056, count ? INK : MINT, 'center', 800));
+      if (count !== null) this.number.draw(`${count}`, (_, word) => word(count ? String(count) : tr('시작!', 'Go!'), this.number.w / 2, this.number.h / 2, count ? 0.1 : 0.056, count ? INK : MINT, 'center', 800));
       this.drawFar(m, s.mini);
     } else if (climbs) {
       if (card) this.drawCard(card, hot, s.icons);
@@ -334,8 +337,8 @@ export class Signs {
       else this.drawClimb(c!, s.icons);
     } else
       this.count.draw(`${s.count}`, (_, word) => {
-        word('동물 퍼즐 깨기', 0.018, 0.026, 0.0165, SUB, 'left', 500);
-        const w = word('치운 동물', 0.018, 0.058, 0.022, INK, 'left');
+        word(tr('동물 퍼즐 깨기', 'Animal Match'), 0.018, 0.026, 0.0165, SUB, 'left', 500);
+        const w = word(tr('치운 동물', 'Matched'), 0.018, 0.058, 0.022, INK, 'left');
         word(String(s.count), 0.018 + w + 0.01, 0.0575, 0.028, MINT, 'left', 800);
       });
     const menu = duel ? this.less : this.menu;
@@ -357,17 +360,17 @@ export class Signs {
   private drawClimb(c: Climb, icons: Icons): void {
     const { climb: p } = this;
     p.draw(JSON.stringify([c.no, c.left, c.goals, icons.version]), (_, word, g) => {
-      word(`${c.no}단계`, 0.02, 0.036, 0.027, INK, 'left', 800);
-      moves(word, '남은 횟수', c.left, p.w - 0.02, c.left <= CLIMB.few ? RED : INK);
-      word('목표', 0.02, 0.074, 0.0175, SUB, 'left', 600);
+      word(tr(`${c.no}단계`, `Level ${c.no}`), 0.02, 0.036, 0.027, INK, 'left', 800);
+      moves(word, tr('남은 횟수', 'Moves left'), c.left, p.w - 0.02, c.left <= CLIMB.few ? RED : INK);
+      word(tr('목표', 'Goals'), 0.02, 0.074, 0.0175, SUB, 'left', 600);
       this.goals(word, g, icons, c.goals, p.w / 2, SLOT.y);
     });
   }
   /** 몇째인지와 그 과의 그림, 그 아래에 할 말 */
   private drawTour(t: Tour, icons: Icons): void {
     const { climb: p } = this;
-    p.draw(JSON.stringify(['튜토리얼', t.no, t.say, t.done, icons.version]), (box, word, g) => {
-      word(`튜토리얼 ${t.no} / ${t.last}`, 0.02, 0.034, 0.0215, INK, 'left', 800);
+    p.draw(JSON.stringify(['tour', t.no, t.say, t.done, icons.version]), (box, word, g) => {
+      word(`${tr('튜토리얼', 'Tutorial')} ${t.no} / ${t.last}`, 0.02, 0.034, 0.0215, INK, 'left', 800);
       const { shapes, kinds } = t.pics;
       const pic = 0.042;
       let x = p.w - 0.016;
@@ -459,7 +462,7 @@ export class Signs {
     p.draw(JSON.stringify([{ ...c, prize: beat }, hot, icons.version]), (box, word, g) => {
       if (c.moves) {
         word(c.title, 0.024, 0.036, 0.031, INK, 'left', 800);
-        moves(word, '횟수', c.moves, p.w - 0.024, MINT);
+        moves(word, tr('횟수', 'Moves'), c.moves, p.w - 0.024, MINT);
       } else word(c.title, p.w / 2, some ? 0.034 : 0.072, 0.031, c.yes && !c.soft ? MINT : INK, 'center', 800, w);
       if (c.goals) this.goals(word, g, icons, c.goals, p.w / 2, 0.092);
       c.rows.forEach((r, i) => {
@@ -510,7 +513,7 @@ export class Signs {
     if (c.on) box(x, y, w, h, 0.012, MINT);
     box(x + 0.0025, y + 0.0025, w - 0.005, h - 0.005, 0.0098, c.on ? CHOSEN : hot ? LIFT : FIELD);
     g.drawImage(icons.get(c.k), (x + (w - CHIP.pic) / 2) * PX, (y + 0.003) * PX, CHIP.pic * PX, CHIP.pic * PX);
-    word(`${c.n}개`, x + w / 2, y + 0.0555, 0.0155, c.on ? MINT : INK, 'center', 700);
+    word(tr(`${c.n}개`, `×${c.n}`), x + w / 2, y + 0.0555, 0.0155, c.on ? MINT : INK, 'center', 700);
     if (c.on) tick(g, x + w - 0.012, y + 0.012, 0.0095);
     g.globalAlpha = 1;
   }

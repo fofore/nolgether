@@ -1,4 +1,5 @@
 // 겨루기 한 판. 상대가 컴퓨터든 친구든 화면은 이 모습만 본다.
+import { tr } from '../../../shared/lang.js';
 import { RULES, type RoomLink, type Seat, type Table } from '../../../shared/room/index.ts';
 import { TICKS } from '../numbers.js';
 import { blow, createBoard, finish, tick, type Board, type Ev } from '../sim/board.js';
@@ -55,10 +56,10 @@ export class VsComputer implements Match {
   private wait = 0;
   private n = 0;
   picture = '';
-  readonly me: Player = { name: '나', color: MINT, sum: 0, note: '' };
-  readonly foe: Player = { name: '컴퓨터', color: CORAL, sum: 0, note: '' };
+  readonly me: Player = { name: tr('나', 'You'), color: MINT, sum: 0, note: '' };
+  readonly foe: Player = { name: tr('컴퓨터', 'Computer'), color: CORAL, sum: 0, note: '' };
   readonly limit = LIMIT;
-  readonly again = { label: '한 판 더', off: false };
+  readonly again = { label: tr('한 판 더', 'Play again'), off: false };
   private readonly level: Level;
 
   constructor(level: Level) {
@@ -115,8 +116,8 @@ export class VsFriend implements Match {
   private stale = false;
   /** 끝나기 직전에 남아 있던 시간 (초) */
   private rest = 0;
-  readonly me: Player = { name: '나', color: MINT, sum: 0, note: '' };
-  readonly foe: Player = { name: '친구', color: CORAL, sum: 0, note: '' };
+  readonly me: Player = { name: tr('나', 'You'), color: MINT, sum: 0, note: '' };
+  readonly foe: Player = { name: tr('친구', 'Friend'), color: CORAL, sum: 0, note: '' };
 
   constructor(link: RoomLink) {
     this.link = link;
@@ -139,7 +140,7 @@ export class VsFriend implements Match {
     if (rival) {
       this.foe.name = link.name(rival.id);
       this.foe.color = link.color(rival.id);
-      this.foe.note = rival.here ? '' : '잠시 나갔어요';
+      this.foe.note = rival.here ? '' : tr('잠시 나갔어요', 'Away');
     }
     const id = `${link.code}.${t.started}.${t.round}`;
     if (t.phase !== 'gather' && id !== this.round) {
@@ -191,7 +192,7 @@ export class VsFriend implements Match {
     return first.length > 1 ? 'even' : first[0]?.id === t.me?.id ? 'me' : 'foe';
   }
   get again(): { label: string; off: boolean } {
-    return this.link.mine?.again ? { label: '친구를 기다리는 중', off: true } : { label: this.rival?.again ? '같이 한 판 더' : '한 판 더', off: false };
+    return this.link.mine?.again ? { label: tr('친구를 기다리는 중', 'Waiting'), off: true } : { label: this.rival?.again ? tr('같이 한 판 더', 'Join rematch') : tr('한 판 더', 'Play again'), off: false };
   }
   rematch(): void {
     this.link.again();

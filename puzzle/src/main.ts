@@ -1,5 +1,6 @@
 // 화면의 문: 시작 화면에서 고른 대로 판을 차리고(단계 깨기, 컴퓨터, 끝없이, 친구), 시계에 맞춰 굴리고, 손놀림을 전하고, 그린다.
 import { Vector3 } from 'three';
+import { tr } from '../../shared/lang.js';
 import { RoomLink, RoomPages, TOUR as LESSONS, roomCode, type Row } from '../../shared/room/index.ts';
 import { Climb, LAST, NAME, type Goal } from './climb/climb.ts';
 import { PackRow, PrizeRow } from './climb/cards.ts';
@@ -71,8 +72,8 @@ const PHONE = /Android.*Mobile/.test(navigator.userAgent) && !/Quest|Oculus|VR|X
 const FINALE = { card: 1.5, gap: 0.75, times: 5 } as const; // 임시값
 /** 방에서 나가기를 한 번 더 누르기까지 (초) */
 const SURE = 2.5; // 임시값
-const READY = '준비 끝!';
-const TITLE = { me: '이겼어요!', even: '비겼어요!', foe: '졌지만 잘했어요!' } as const; // (제안)
+const READY = tr('준비 끝!', 'All set!');
+const TITLE = { me: tr('이겼어요!', 'You win!'), even: tr('비겼어요!', 'Draw!'), foe: tr('졌지만 잘했어요!', 'Good try!') } as const; // (제안)
 
 /** 소리를 껐는지 기억한다. 저장이 막힌 브라우저에서는 기억만 못 한다 */
 const KEY = 'forest-sound';
@@ -124,7 +125,7 @@ async function run(): Promise<void> {
   const sounds = new Sounds();
   const loud = $('sound');
   const tell = (): void => {
-    loud.textContent = sounds.on ? '소리 켬' : '소리 끔';
+    loud.textContent = sounds.on ? tr('소리 켬', 'Sound on') : tr('소리 끔', 'Sound off');
     loud.setAttribute('aria-pressed', String(sounds.on));
   };
   sounds.on = remembered() !== 'off';
@@ -250,7 +251,7 @@ async function run(): Promise<void> {
     const inside = mixed?.on ?? false;
     pages.count(inside ? null : n);
     hud.show(!inside);
-    if (!inside) hud.update(m, link?.lost ? '다시 연결하는 중' : '');
+    if (!inside) hud.update(m, link?.lost ? tr('다시 연결하는 중', 'Reconnecting') : '');
     if (!m.winner) {
       if (was.ended) pages.result(null);
       was.ended = 0;
@@ -263,7 +264,7 @@ async function run(): Promise<void> {
       view.cue(m.winner === 'foe' ? 'lose' : 'win', 0);
     }
     if (was.waves < FINALE.times && clock - was.ended > was.waves * FINALE.gap) view.cheer(m.winner !== 'foe', was.waves++ === 0);
-    pages.result(!inside && carded() ? { title: TITLE[m.winner], rows: rows(m), again: { ...m.again, on: () => m.rematch() }, out: { label: '나가기', on: quit }, side: true } : null);
+    pages.result(!inside && carded() ? { title: TITLE[m.winner], rows: rows(m), again: { ...m.again, on: () => m.rematch() }, out: { label: tr('나가기', 'Exit'), on: quit }, side: true } : null);
   }
   const carded = (): boolean => !!match?.winner && was.ended !== 0 && clock - was.ended > FINALE.card;
   /** 이긴 사람이 위에 */
@@ -273,12 +274,12 @@ async function run(): Promise<void> {
   }
   /** 안경 안의 쪽지: 결과, 또는 방이 끝났다는 말 */
   function card(): Card | null {
-    if (link?.ended === 'replaced') return { title: '다른 창에서 하고 있어요', rows: [], yes: null, no: '나가기' };
-    if (link?.ended) return { title: '게임이 끝났어요', rows: [], yes: null, no: '대기실로' };
-    if (tour?.over) return clock - trip.end > TOUR.card ? { title: READY, rows: [], yes: { label: onward().label, off: false }, no: '나가기' } : null;
+    if (link?.ended === 'replaced') return { title: tr('다른 창에서 하고 있어요', 'Open in another window'), rows: [], yes: null, no: tr('나가기', 'Exit') };
+    if (link?.ended) return { title: tr('게임이 끝났어요', 'The game has ended'), rows: [], yes: null, no: tr('대기실로', 'To lobby') };
+    if (tour?.over) return clock - trip.end > TOUR.card ? { title: READY, rows: [], yes: { label: onward().label, off: false }, no: tr('나가기', 'Exit') } : null;
     const n = climb && note(climb);
-    if (n) return { title: n.title, rows: [], goals: n.goals, moves: n.moves, soft: n.soft, pack: n.pack, prize: n.prize ? prize : undefined, yes: { label: n.again.label, off: false }, no: '나가기' };
-    return match && carded() ? { title: TITLE[match.winner!], rows: rows(match), yes: match.again, no: '나가기' } : null;
+    if (n) return { title: n.title, rows: [], goals: n.goals, moves: n.moves, soft: n.soft, pack: n.pack, prize: n.prize ? prize : undefined, yes: { label: n.again.label, off: false }, no: tr('나가기', 'Exit') };
+    return match && carded() ? { title: TITLE[match.winner!], rows: rows(match), yes: match.again, no: tr('나가기', 'Exit') } : null;
   }
 
   // ---------- 단계 깨기
@@ -377,17 +378,17 @@ async function run(): Promise<void> {
   }
   function note(c: Climb): Note | null {
     const { gift: g } = prize;
-    if (trip.note === 'gift' && g) return { title: `${g.no}단계 완료!`, soft: false, prize: true, again: { label: '다음', on: off } };
-    if (trip.note === 'late') return { title: '아이템을 받았어요!', soft: false, pack: { say: '깬 단계만큼 드려요', chips: shelf(caught() ?? items()), use: false }, again: { label: '다음', on: off } };
-    if (trip.note) return { title: `${c.no}단계`, goals: c.goals, label: '목표', moves: c.left, soft: true, pack: pack.any ? { say: '아이템을 쓸까요?', plus: '횟수가 안 줄어요', chips: pack.chips, use: true } : undefined, again: { label: '시작', on: off } };
+    if (trip.note === 'gift' && g) return { title: tr(`${g.no}단계 완료!`, `Level ${g.no} cleared!`), soft: false, prize: true, again: { label: tr('다음', 'Next'), on: off } };
+    if (trip.note === 'late') return { title: tr('아이템을 받았어요!', 'You got items!'), soft: false, pack: { say: tr('깬 단계만큼 드려요', 'For the levels you cleared'), chips: shelf(caught() ?? items()), use: false }, again: { label: tr('다음', 'Next'), on: off } };
+    if (trip.note) return { title: tr(`${c.no}단계`, `Level ${c.no}`), goals: c.goals, label: tr('목표', 'Goals'), moves: c.left, soft: true, pack: pack.any ? { say: tr('아이템을 쓸까요?', 'Use items?'), plus: tr('횟수가 안 줄어요', 'Costs no moves'), chips: pack.chips, use: true } : undefined, again: { label: tr('시작', 'Start'), on: off } };
     if (!ended()) return null;
     const [won, last] = [c.over === 'won', c.no >= LAST];
     return {
-      title: !won ? '조금만 더!' : last ? '모두 깼어요!' : `${c.no}단계 완료!`,
-      ...(won ? {} : { goals: c.goals.filter((o) => o.left), label: '남은 목표' }),
+      title: !won ? tr('조금만 더!', 'Almost there!') : last ? tr('모두 깼어요!', 'All cleared!') : tr(`${c.no}단계 완료!`, `Level ${c.no} cleared!`),
+      ...(won ? {} : { goals: c.goals.filter((o) => o.left), label: tr('남은 목표', 'Goals left') }),
       soft: !won,
       prize: !!g,
-      again: won && !last ? { label: '다음 단계', on: () => climbTo(c.no + 1) } : { label: '다시 하기', on: () => climbTo(c.no) },
+      again: won && !last ? { label: tr('다음 단계', 'Next level'), on: () => climbTo(c.no + 1) } : { label: tr('다시 하기', 'Play again'), on: () => climbTo(c.no) },
     };
   }
   /** 전화와 PC에 쪽지를 띄운다 */
@@ -400,11 +401,11 @@ async function run(): Promise<void> {
       rows: [],
       label,
       pics: list?.map((g) => ({ src: icons.url(g.k), text: String(g.left), name: NAME[g.k] })),
-      line: moves ? { label: '옮길 수 있는 횟수', value: `${moves}번` } : undefined,
+      line: moves ? { label: tr('옮길 수 있는 횟수', 'Moves'), value: tr(`${moves}번`, `${moves}`) } : undefined,
       extra: bag ? packRow.root : n.prize ? prizeRow.root : undefined,
       soft,
       again,
-      out: { label: '나가기', on: quit },
+      out: { label: tr('나가기', 'Exit'), on: quit },
       side,
     });
     if (n.prize) prizeRow.update(prize); // 놓인 다음에: 크기를 잰다
@@ -492,12 +493,12 @@ async function run(): Promise<void> {
       view.cue('clear', 0);
     }
     if (trip.waves < CLIMB.wave.times && clock - trip.end > trip.waves * CLIMB.wave.gap) view.cheer(true, trip.waves++ === 0);
-    pages.result(!inside && clock - trip.end > TOUR.card ? { title: READY, rows: [], soft: false, again: onward(), out: { label: '나가기', on: quit }, side: true } : null);
+    pages.result(!inside && clock - trip.end > TOUR.card ? { title: READY, rows: [], soft: false, again: onward(), out: { label: tr('나가기', 'Exit'), on: quit }, side: true } : null);
   }
   /** 튜토리얼 다음에 할 단계. 다 깬 사람은 한 번 더 */
   function onward(): { label: string; on: () => void } {
     const no = done() + 1;
-    return no > LAST ? { label: '한 번 더', on: () => setTour(new Tour()) } : { label: `${no}단계 하기`, on: () => afterTour(no) };
+    return no > LAST ? { label: tr('한 번 더', 'Play again'), on: () => setTour(new Tour()) } : { label: tr(`${no}단계 하기`, `Play level ${no}`), on: () => afterTour(no) };
   }
   function afterTour(no: number): void {
     sounds.cut();
@@ -582,18 +583,18 @@ async function run(): Promise<void> {
 
   const pages = new RoomPages({
     key: 'puzzle',
-    title: '동물 퍼즐 깨기',
-    line: '셋씩 모아 신비한 동물을 불러요',
-    how: '동물을 밀어 자리를 바꿔요',
-    help: { label: '도움말', on: () => help.open() },
-    many: '친구와 1:1',
+    title: tr('동물 퍼즐 깨기', 'Animal Match'),
+    line: tr('셋씩 모아 신비한 동물을 불러요', 'Match three and call magic animals'),
+    how: tr('동물을 밀어 자리를 바꿔요', 'Slide animals to swap them'),
+    help: { label: tr('도움말', 'Help'), on: () => help.open() },
+    many: tr('친구와 1:1', '1 vs 1'),
     solo: {
       modes: [
-        { id: 'stage', label: '단계 깨기' },
-        { id: 'cpu', label: '컴퓨터와' },
-        { id: 'free', label: '끝없이' },
+        { id: 'stage', label: tr('단계 깨기', 'Levels') },
+        { id: 'cpu', label: tr('컴퓨터와', 'Computer') },
+        { id: 'free', label: tr('끝없이', 'Endless') },
       ],
-      stages: { mode: 'stage', count: LAST, done, tour: '튜토리얼' },
+      stages: { mode: 'stage', count: LAST, done, tour: tr('튜토리얼', 'Tutorial') },
       levels: Object.entries(LEVELS).map(([id, { name }]) => ({ id, label: name })),
       levelsFor: 'cpu',
     },
@@ -774,11 +775,11 @@ async function run(): Promise<void> {
   const calmOut = (): void => {
     clearTimeout(sure);
     sure = 0;
-    out.textContent = '나가기';
+    out.textContent = tr('나가기', 'Exit');
   };
   out.addEventListener('click', () => {
     if (link && match && !match.winner && !sure) {
-      out.textContent = '나갈까요?';
+      out.textContent = tr('나갈까요?', 'Exit?');
       sure = setTimeout(calmOut, SURE * 1000) as unknown as number;
       return;
     }
@@ -836,7 +837,7 @@ async function run(): Promise<void> {
   async function look(): Promise<void> {
     const ok = !PHONE && ((await navigator.xr?.isSessionSupported('immersive-ar').catch(() => false)) ?? false);
     // 헤드셋인데 http 주소로 연 경우에만 알려 준다
-    why.textContent = !ok && !isSecureContext && /Quest|OculusBrowser/.test(navigator.userAgent) ? 'https 주소로 열어 주세요' : '';
+    why.textContent = !ok && !isSecureContext && /Quest|OculusBrowser/.test(navigator.userAgent) ? tr('https 주소로 열어 주세요', 'Please open the https address') : '';
     if (ok && !mixed) {
       const { Mixed } = await import('./game/xr/mixed.ts');
       mixed ??= new Mixed({
@@ -864,7 +865,7 @@ async function run(): Promise<void> {
           return match;
         },
         get state() {
-          return !link ? '' : link.lost ? '다시 연결하는 중' : link.table?.phase === 'gather' ? '친구를 기다리는 중' : '';
+          return !link ? '' : link.lost ? tr('다시 연결하는 중', 'Reconnecting') : link.table?.phase === 'gather' ? tr('친구를 기다리는 중', 'Waiting for friends') : '';
         },
         get card() {
           return card();
@@ -909,7 +910,7 @@ async function run(): Promise<void> {
       .enter()
       .catch((e: unknown) => {
         console.warn('혼합현실을 켜지 못함', e);
-        why.textContent = '켜지 못했어요. 다시 눌러 주세요';
+        why.textContent = tr('켜지 못했어요. 다시 눌러 주세요', 'Could not start. Please try again');
       })
       .finally(() => (into.disabled = false));
   });

@@ -1,6 +1,7 @@
 // 혼합현실: 진짜 책상 위에 판을 놓고, 꼬집어 밀어 바꾼다. 켜기와 나가기는 알까기와 같게 한다.
 // 두 손으로 테두리를 잡으면 옮기고 키우고 기울인다 (../../../../shared/table).
 import * as THREE from 'three';
+import { tr } from '../../../../shared/lang.js';
 import { TableGrip, board, type InputKind } from '../../../../shared/table/index.ts';
 import { BOARD, HALF_D, HALF_W } from '../../dragon/numbers.ts';
 import { PICK, type Buzz } from '../../dragon/xr/feel.ts';
@@ -33,7 +34,7 @@ const SETTLE = 0.08; // 임시값
 const SURE = 2.5; // 임시값
 /** 컨트롤러의 떨림 */
 const PULSE = { hover: [0.12, 10], grab: [0.3, 20], button: [0.35, 18], born: [0.35, 25], tiger: [0.6, 60], dragon: [0.6, 80], phoenix: [0.8, 90], fox: [0.6, 80], pair: [1, 130] } as const satisfies Record<string, Buzz>;
-const HOW: Record<InputKind, string> = { hand: '동물을 꼬집어 옆으로 밀어요', controller: '방아쇠로 집어 옆으로 밀어요', mouse: '' };
+const HOW: Record<InputKind, string> = { hand: tr('동물을 꼬집어 옆으로 밀어요', 'Pinch an animal and slide'), controller: tr('방아쇠로 집어 옆으로 밀어요', 'Hold trigger and slide'), mouse: '' };
 /** 눈앞의 동물은 곱게 그린다: 판의 원래 크기로 쟀을 때 이만큼 안, 많아야 이만큼 */
 const NEAR = { reach: 0.62, most: 12 } as const; // 임시값
 /** 장면이 늦어지면 이만큼만 */
@@ -280,10 +281,10 @@ export class Mixed implements PinchSink {
     const { id } = this.sure;
     signs.update({
       count: host.count,
-      again: host.tour ? '건너뛰기' : id === 'again' ? '정말 다시?' : host.climb ? '다시' : '처음부터',
-      help: this.helped ? '도움말 닫기' : '도움말',
-      sound: host.loud ? '소리 켬' : '소리 끔',
-      quit: id === 'quit' ? '나갈까요?' : '나가기',
+      again: host.tour ? tr('건너뛰기', 'Skip') : id === 'again' ? tr('정말 다시?', 'Restart?') : host.climb ? tr('다시', 'Restart') : tr('처음부터', 'Restart'),
+      help: this.helped ? tr('도움말 닫기', 'Close help') : tr('도움말', 'Help'),
+      sound: host.loud ? tr('소리 켬', 'Sound on') : tr('소리 끔', 'Sound off'),
+      quit: id === 'quit' ? tr('나갈까요?', 'Exit?') : tr('나가기', 'Exit'),
       tip: host.state || host.tip || (this.taught ? '' : HOW[this.using]),
       match: host.match,
       mini: host.mini,

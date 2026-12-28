@@ -1,4 +1,5 @@
 // 신비한 동물 도움말: 부르는 모양 → 나오는 동물 → 하는 일, 그 아래에 둘을 합치면. 시작 화면과 놀이 위를 다 덮는다. 모양과 닫는 길은 단계 고르기와 같다.
+import { tr } from '../../../shared/lang.js';
 import { Cover } from '../../../shared/room/index.ts';
 import { NAME } from '../climb/climb.ts';
 import type { Icons } from '../climb/icons.ts';
@@ -8,10 +9,10 @@ import { DEEDS, PAIRS, SHAPES } from './deeds.ts';
 
 const HTML = `
 <div class="rp-page"><main class="rp-in" role="dialog" aria-labelledby="help-title">
-  <header class="rp-top"><h1 id="help-title">신비한 동물</h1><button type="button" class="rp-exit">닫기</button></header>
+  <header class="rp-top"><h1 id="help-title">${tr('신비한 동물', 'Magic animals')}</h1><button type="button" class="rp-exit">${tr('닫기', 'Close')}</button></header>
   <ul class="deeds"></ul>
-  <p class="use">누르거나 밀면 나와요</p>
-  <h2>둘을 합치면 더 세요</h2>
+  <p class="use">${tr('누르거나 밀면 나와요', 'Tap or slide one to use it')}</p>
+  <h2>${tr('둘을 합치면 더 세요', 'Two together are stronger')}</h2>
   <ul class="pairs"></ul>
 </main></div>`;
 /** 작은 판 그림의 크기 (화면에는 page.css가 정한 크기로) */

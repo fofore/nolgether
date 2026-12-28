@@ -1,4 +1,5 @@
 // 전화와 PC의 쪽지에 끼워 넣는 두 줄: 가진 아이템(고르거나 보여 주기만)과 상자 셋. 쪽지는 shared/room의 것, 무엇이 되고 안 되는지는 pack.ts가 안다.
+import { tr } from '../../../shared/lang.js';
 import type { Special } from '../sim/kinds.js';
 import { NAME } from './climb.ts';
 import { DONE, drawGift } from './gift.ts';
@@ -39,7 +40,7 @@ export class PackRow {
     chips.forEach(({ k, n, on, off }, i) => {
       const p = this.parts[i]!;
       p.img.src = icons.url(k);
-      p.n.textContent = `${n}개`;
+      p.n.textContent = tr(`${n}개`, `×${n}`);
       if (!use) return;
       p.root.setAttribute('aria-pressed', String(on));
       (p.root as HTMLButtonElement).disabled = off;
@@ -82,7 +83,7 @@ export class PrizeRow {
       const paper = put('canvas', '');
       const root = put('button', 'gift', paper);
       root.type = 'button';
-      root.setAttribute('aria-label', `${i + 1}번째 상자`);
+      root.setAttribute('aria-label', tr(`${i + 1}번째 상자`, `Chest ${i + 1}`));
       root.addEventListener('click', () => pick(i));
       return { root, paper, last: '' };
     });

@@ -1,12 +1,16 @@
 // 단계 깨기 한 판: 규칙(sim/stage.js)을 굴리고, 화면에 보이는 목표의 숫자를 센다. 숫자는 규칙이 센 것보다 조금 늦다: 빛이 그림에 닿아야 준다.
+import { tr } from '../../../shared/lang.js';
 import type { Board, Ev } from '../sim/board.js';
 import type { Special } from '../sim/kinds.js';
 import { createStage, step } from '../sim/stage.js';
 import { STAGES, type GoalKind } from '../stages.js';
 
 export const LAST = STAGES.length;
-/** 소리 내어 읽을 이름 */
-export const NAME: Record<GoalKind, string> = { frog: '개구리', penguin: '펭귄', chick: '병아리', rabbit: '토끼', owl: '부엉이', tiger: '백호', dragon: '용', phoenix: '불사조', fox: '구미호', leaf: '낙엽', box: '상자' };
+/** 소리 내어 읽을 이름. 도움말과 쪽지에는 그대로 적힌다: 영어도 한 칸에 들어가게 짧게 */
+export const NAME: Record<GoalKind, string> = tr(
+  { frog: '개구리', penguin: '펭귄', chick: '병아리', rabbit: '토끼', owl: '부엉이', tiger: '백호', dragon: '용', phoenix: '불사조', fox: '구미호', leaf: '낙엽', box: '상자' },
+  { frog: 'Frog', penguin: 'Penguin', chick: 'Chick', rabbit: 'Rabbit', owl: 'Owl', tiger: 'Tiger', dragon: 'Dragon', phoenix: 'Phoenix', fox: 'Fox', leaf: 'Leaves', box: 'Crate' },
+);
 
 export interface Goal {
   k: GoalKind;

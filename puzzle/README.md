@@ -120,6 +120,9 @@
 - 친구와 대결까지 해 보려면 놀게더 폴더에서 `npm.cmd start`도 켠다. 서버를 다른 번호로 켰으면 `SITE=http://localhost:번호`. 방은 놀게더에서 만들고, `/puzzle/r/<방 코드>`를 이 번호(5220)로 연다. `?p=2`를 붙이면 같은 브라우저에서 다른 사람.
 - 흉내 퀘스트: http://localhost:5220/puzzle/?test&emu (만드는 중에만). 진짜 퀘스트는 https 주소에서만 혼합현실이 켜진다.
 
+## 한국어와 영어
+놀게더에서는 한국어, VRMR Games에서는 영어(Animal Match)로 열린다. 글을 새로 넣거나 고칠 때는 둘 다 적는다: 코드는 `tr('한국어', 'English')`, `index.html`은 `data-en`. 쓰는 법과 늘 같은 말은 `../shared/README.md`. 영어는 길다: 할 말과 안내는 26자, 도움말의 하는 일은 15자 안쪽(`test/english.test.js`가 본다). 영어일 때만 줄이는 크기는 `page.css`의 `[lang='en']`.
+
 ## 올릴 파일 만들기
 `npm.cmd run build` → `../public/puzzle/`에 들어간다. 놀게더 서버는 이 폴더를 그대로 내보내므로 만든 파일도 함께 저장소에 넣는다.
 

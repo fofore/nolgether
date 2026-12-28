@@ -3,7 +3,9 @@
 // moves  옮길 수 있는 횟수
 // goals  목표: 동물 다섯(frog penguin chick rabbit owl)은 데려간 수, 신비한 넷(tiger dragon phoenix fox)은 나온 수, leaf와 box는 map에 있는 것 모두
 // map    여덟 줄, 한 줄에 일곱 글자. '.' 동물, 'l' 낙엽을 덮은 동물, 'b' 상자, 'B' 띠를 두른 상자(두 번). 없으면 모두 동물
-// tip    새것이 처음 나오는 단계에만. 한 줄, 14자 안쪽
+// tip    새것이 처음 나오는 단계에만. 한 줄, 14자 안쪽 (영어는 26자 안쪽)
+
+import { tr } from '../../shared/lang.js';
 
 /** @typedef {import('./sim/kinds.js').Kind | 'leaf' | 'box'} GoalKind */
 /** @typedef {{ moves: number, goals: Partial<Record<GoalKind, number>>, map?: string[], tip?: string }} StagePlan */
@@ -11,17 +13,17 @@
 /** @type {StagePlan[]} */
 export const STAGES = [
   // ── 동물 모으기, 신비한 동물 부르기 (1~5). 아이템이 없다
-  { moves: 12, goals: { rabbit: 12 }, tip: '셋씩 이어요' },
+  { moves: 12, goals: { rabbit: 12 }, tip: tr('셋씩 이어요', 'Match 3 in a row') },
   { moves: 16, goals: { frog: 15, chick: 15 } },
-  { moves: 19, goals: { tiger: 2 }, tip: '네모면 백호, 눌러 봐요' },
+  { moves: 19, goals: { tiger: 2 }, tip: tr('네모면 백호, 눌러 봐요', '2×2 makes a Tiger, tap it') },
   { moves: 18, goals: { penguin: 21, tiger: 1 } },
-  { moves: 18, goals: { dragon: 2 }, tip: '네 줄이면 용!' },
+  { moves: 18, goals: { dragon: 2 }, tip: tr('네 줄이면 용!', '4 in a row makes a Dragon!') },
   // ── 낙엽 (6~12)
   // 6 웃는 얼굴
   {
     moves: 15,
     goals: { leaf: 19 },
-    tip: '옆에서 맞춰 낙엽을 털어요',
+    tip: tr('옆에서 맞춰 낙엽을 털어요', 'Match next to leaves'),
     map: [
       '.......',
       '.ll.ll.',
@@ -49,7 +51,7 @@ export const STAGES = [
     ],
   },
   // 8 불사조를 배운다
-  { moves: 27, goals: { phoenix: 1, owl: 30, rabbit: 30 }, tip: 'ㄱ이나 ㅜ면 불사조!' },
+  { moves: 27, goals: { phoenix: 1, owl: 30, rabbit: 30 }, tip: tr('ㄱ이나 ㅜ면 불사조!', 'L or T makes a Phoenix!') },
   // 9 네 귀퉁이
   {
     moves: 16,
@@ -81,7 +83,7 @@ export const STAGES = [
     ],
   },
   // 11 숨 돌리기. 구미호는 목표로 삼지 않는다: 뜻대로 만들기 어렵다. 나오면 한 종류를 모두 데려가 이 목표에 크게 돕는다
-  { moves: 28, goals: { chick: 40, rabbit: 40 }, tip: '다섯 줄이면 구미호!' },
+  { moves: 28, goals: { chick: 40, rabbit: 40 }, tip: tr('다섯 줄이면 구미호!', '5 in a row makes a Fox!') },
   // 12 나비
   {
     moves: 18,
@@ -102,7 +104,7 @@ export const STAGES = [
   {
     moves: 13,
     goals: { box: 7 },
-    tip: '옆에서 맞춰 상자를 열어요',
+    tip: tr('옆에서 맞춰 상자를 열어요', 'Match next to crates'),
     map: [
       '.......',
       '.......',
@@ -163,7 +165,7 @@ export const STAGES = [
   {
     moves: 15,
     goals: { box: 5, rabbit: 22 },
-    tip: '띠 두른 상자는 두 번!',
+    tip: tr('띠 두른 상자는 두 번!', 'Match ribbon crates twice!'),
     map: [
       '.......',
       '.......',

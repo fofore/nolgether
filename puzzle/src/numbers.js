@@ -2,6 +2,7 @@
 //
 // PACE는 규칙(sim)이 쓰는 시간. 1박 = 1/60초. 둘이 겨룰 때 서버도 같은 숫자로 계산하므로 정수만 쓴다.
 // FEEL은 화면만 쓰는 숫자. 규칙의 결과에는 닿지 않는다.
+import { tr } from '../../shared/lang.js';
 
 /** 1초에 몇 박 */
 export const TICKS = 60;
@@ -101,9 +102,9 @@ export const STAGE = {
  * 컴퓨터의 솜씨 (박). first = 처음 두기까지, pace + 0~spread = 다음에 두기까지, look = 살펴보는 곳의 수(그 가운데 가장 나은 것을 둔다), slip = 헛손질 (백에 몇 번)
  */
 export const LEVELS = {
-  easy: { name: '쉬움', first: 150, pace: 190, spread: 140, look: 2, slip: 10 }, // 임시값
-  normal: { name: '보통', first: 110, pace: 132, spread: 104, look: 3, slip: 5 }, // 임시값
-  hard: { name: '어려움', first: 60, pace: 91, spread: 67, look: 12, slip: 1 }, // 임시값
+  easy: { name: tr('쉬움', 'Easy'), first: 150, pace: 190, spread: 140, look: 2, slip: 10 }, // 임시값
+  normal: { name: tr('보통', 'Normal'), first: 110, pace: 132, spread: 104, look: 3, slip: 5 }, // 임시값
+  hard: { name: tr('어려움', 'Hard'), first: 60, pace: 91, spread: 67, look: 12, slip: 1 }, // 임시값
 };
 
 export const FEEL = {

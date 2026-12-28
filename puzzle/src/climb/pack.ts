@@ -1,4 +1,5 @@
 // 아이템 고르기와 상자 열기: 화면과 안경 안의 쪽지가 함께 읽는 것. 어떻게 보이는지는 모른다.
+import { tr } from '../../../shared/lang.js';
 import { ITEMS, MOST } from '../gifts.js';
 import type { Special } from '../sim/kinds.js';
 import { items, open, spend, type Gift, type Items } from './saved.ts';
@@ -51,7 +52,10 @@ export class Pack {
 }
 
 /** 받침이 있으면 '을' */
-const GOT: Record<Special, string> = { tiger: '백호를 얻었어요!', dragon: '용을 얻었어요!', phoenix: '불사조를 얻었어요!', fox: '구미호를 얻었어요!' };
+const GOT: Record<Special, string> = tr(
+  { tiger: '백호를 얻었어요!', dragon: '용을 얻었어요!', phoenix: '불사조를 얻었어요!', fox: '구미호를 얻었어요!' },
+  { tiger: 'You got a Tiger!', dragon: 'You got a Dragon!', phoenix: 'You got a Phoenix!', fox: 'You got a Fox!' },
+);
 
 /** 상자 셋 가운데 하나 */
 export class Prize {
@@ -85,6 +89,6 @@ export class Prize {
     if (this.picked >= 0) this.t += dt;
   }
   get say(): string {
-    return this.k ? GOT[this.k] : '아이템 상자를 골라요';
+    return this.k ? GOT[this.k] : tr('아이템 상자를 골라요', 'Pick a chest');
   }
 }

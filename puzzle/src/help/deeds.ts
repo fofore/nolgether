@@ -1,4 +1,5 @@
 // 신비한 동물이 하는 일: 어떤 모양으로 부르고, 무엇을 데려가나. 데려가는 칸은 손으로 적지 않고 규칙으로 진짜 한 번 해 보고 얻는다: 규칙이 바뀌면 그림도 따라 바뀐다.
+import { tr } from '../../../shared/lang.js';
 import { BURST, pathOf } from '../sim/effects.js';
 import { H, N, W, at, far2, xOf, yOf, type Animal, type Kind, type Special } from '../sim/kinds.js';
 import { createBoard, piece, swap, tap, tick, type Board, type Ev } from '../sim/board.js';
@@ -19,20 +20,20 @@ export const SHAPES: Record<'three' | Special, readonly Shape[]> = {
 };
 /** make = 부르는 모양, does = 하는 일. 한 줄에서 안 꺾이게 짧게 */
 export const DEEDS: readonly { k: Special; make: string; does: string }[] = [
-  { k: 'tiger', make: '네모로 넷', does: '쓸모 있는 곳으로' },
-  { k: 'dragon', make: '한 줄로 넷', does: '한 줄 모두' },
-  { k: 'phoenix', make: 'ㄱ이나 ㅜ로 다섯', does: '둘레를 넓게' },
-  { k: 'fox', make: '한 줄로 다섯', does: '같은 동물 모두' },
+  { k: 'tiger', make: tr('네모로 넷', '2×2 square'), does: tr('쓸모 있는 곳으로', 'Leaps to help') },
+  { k: 'dragon', make: tr('한 줄로 넷', '4 in a row'), does: tr('한 줄 모두', 'A whole line') },
+  { k: 'phoenix', make: tr('ㄱ이나 ㅜ로 다섯', 'L or T of 5'), does: tr('둘레를 넓게', 'All around it') },
+  { k: 'fox', make: tr('한 줄로 다섯', '5 in a row'), does: tr('같은 동물 모두', 'All of a kind') },
 ];
 /** 둘을 합치면. b가 여럿이면 그 가운데 아무나: 그림에는 첫째로 해 본다 */
 export const PAIRS: readonly { a: Special; b: readonly Special[]; does: string }[] = [
-  { a: 'dragon', b: ['dragon'], does: '가로세로 한 줄씩' },
-  { a: 'dragon', b: ['phoenix'], does: '가로세로 세 줄씩' },
-  { a: 'phoenix', b: ['phoenix'], does: '둘레를 훨씬 넓게' },
-  { a: 'tiger', b: ['tiger'], does: '네 곳으로' },
-  { a: 'tiger', b: ['phoenix', 'dragon'], does: '데리고 뛰어가요' },
-  { a: 'fox', b: ['dragon', 'phoenix', 'tiger'], does: '같은 동물이 변신' },
-  { a: 'fox', b: ['fox'], does: '판 전체' },
+  { a: 'dragon', b: ['dragon'], does: tr('가로세로 한 줄씩', '1 line each way') },
+  { a: 'dragon', b: ['phoenix'], does: tr('가로세로 세 줄씩', '3 lines each way') },
+  { a: 'phoenix', b: ['phoenix'], does: tr('둘레를 훨씬 넓게', 'Much wider') },
+  { a: 'tiger', b: ['tiger'], does: tr('네 곳으로', 'Four leaps') },
+  { a: 'tiger', b: ['phoenix', 'dragon'], does: tr('데리고 뛰어가요', 'Leaps with it') },
+  { a: 'fox', b: ['dragon', 'phoenix', 'tiger'], does: tr('같은 동물이 변신', 'Many at once') },
+  { a: 'fox', b: ['fox'], does: tr('판 전체', 'Whole board') },
 ];
 
 /** 작은 판 한 장 */
