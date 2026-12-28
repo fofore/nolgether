@@ -2,6 +2,7 @@
 // 뒤: 누구 차례인지와 남은 돌. 오른쪽: 단추. 끝나면 판 위: 쪽지.
 // 판을 줄이거나 키우거나 기울이면 판의 끝을 따라가되, 크기는 눈에 보이는 크기가 늘 비슷하게 따로 정한다 (판과 함께 작아지거나 커지지 않는다).
 import * as THREE from 'three';
+import { EN, tr } from '../../../shared/lang.js';
 import type { Table } from '../../../shared/table/index.ts';
 import type { Plate } from '../input/pick.ts';
 import { BOARD } from '../sim/index.js';
@@ -26,6 +27,8 @@ const UP = new THREE.Vector3(0, 1, 0);
 /** 판 위에 크게 뜨는 쪽지: 결과, 친구가 나감 */
 export interface Card {
   title: string;
+  /** 제목에 사람 이름이 들었다 */
+  named: boolean;
   line: string;
   /** 기쁜 소식 (민트 글씨) */
   glad: boolean;
@@ -55,6 +58,8 @@ export interface SignText {
   quit: string;
   /** 아래에 띄우는 한 줄: 처음 하는 사람에게 하는 말, 친구 소식 (없으면 '') */
   tip: string;
+  /** 그 한 줄에 사람 이름이 들었다 */
+  tipNamed: boolean;
 }
 
 type Rect = readonly [id: string, x: number, y: number, w: number, h: number];
@@ -71,9 +76,6 @@ function board(g: CanvasRenderingContext2D, w: number, h: number, r: number): vo
   round(g, 2, 2, w - 4, h - 4, r, EDGE);
   round(g, 6, 6, w - 12, h - 12, r - 4, PANEL);
 }
-
-/** 사람 이름이 든 글 */
-const named = (s: string): boolean => s.includes('님이');
 
 /** 칸에 넘치면 글자를 줄여 언제나 한 줄 */
 function word(g: CanvasRenderingContext2D, s: string, x: number, y: number, size: number, color: string, most: number, align: CanvasTextAlign = 'center', plain = false): void {
@@ -201,7 +203,7 @@ export class Signs {
     ['again', 0.158, 0.115, 0.144, 0.052],
     ['only', 0.08, 0.115, 0.16, 0.052],
   ]);
-  private readonly tip = new Panel(0.34, 0.042, []);
+  private readonly tip = new Panel(EN ? 0.36 : 0.34, 0.042, []);
   private readonly none: readonly Plate[] = [];
   private pop = 0;
   private now: SignText | null = null;
@@ -223,6 +225,7 @@ export class Signs {
 
   private readonly study = (): void => {
     this.redo();
+    if (EN) return this.learn("ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789 !?:,.'·…");
     this.learn('나 컴퓨터 내 차례 생각 중 처음부터 다시 하기 난이도 쉬움 보통 어려움 나가기 나갈까요? 한 번 더 눌러요 이겼어요! 졌어요 무승부! 0123456789');
     this.learn('우리 편 상대 편 검은 돌 흰 돌 구경하는 중이에요 빼고 하기 이 이겼어요!');
     this.learn('친구를 기다리는 중 친구 차례 연결 중 친구가 잠시 나갔어요 오고 있어요 바늘이 가운데일 때 놓아요 안 와요 더 기다리기 한 판 더 하재요 게임이 끝났어요 대기실로 방이 사라졌어요 다른 창에서 하고 있어요');
@@ -301,13 +304,15 @@ export class Signs {
     this.status.draw(`${s.turn}|${up?.name}|${up?.tag}|${s.mine}|${s.left}|${s.names}|${s.white}`, (g, w, h) => {
       board(g, w, h, 54);
       // 편이 있으면 양쪽 글이 짧아서("우리", "상대") 이름이 넓게 들어간다
-      const wide = up?.tag ? 620 : 344;
+      // 영어는 차례의 글이 길다 (Computer's turn): 이름 사이의 빈 데까지 넓게
+      const wide = up?.tag ? 620 : tr(344, 412);
+      const most = up?.tag ? tr(110, 118) : tr(240, 222);
       round(g, (w - wide) / 2, 26, wide, 96, 48, s.mine ? MINT : FIELD);
-      word(g, up ? `${up.tag ? `${up.tag} · ` : ''}${up.name} 차례` : s.turn, w / 2, 74, 58, s.mine ? MINT_INK : up?.ours ? MINT : INK, wide - 34, 'center', !!up);
+      word(g, up ? `${up.tag ? `${up.tag} · ` : ''}${tr(`${up.name} 차례`, `${up.name}'s turn`)}` : s.turn, w / 2, 74, 58, s.mine ? MINT_INK : up?.ours ? MINT : INK, wide - 34, 'center', !!up);
       s.names.forEach((name, who) => {
         const dir = who === 0 ? 1 : -1;
         const x = who === 0 ? 44 : w - 44;
-        word(g, name, x, 74, 46, INK, up?.tag ? 110 : 240, who === 0 ? 'left' : 'right', s.duo);
+        word(g, name, x, 74, 46, INK, most, who === 0 ? 'left' : 'right', s.duo);
         for (let i = 0; i < s.all; i++) stone(g, x + dir * (28 + i * 68), 180, 27, (who === 1) !== s.white, i < s.left[who]!);
       });
     });
@@ -315,7 +320,7 @@ export class Signs {
     if (s.tip) {
       this.tip.draw(s.tip, (g, w, h) => {
         board(g, w, h, h / 2 - 2);
-        word(g, s.tip, w / 2, h / 2, 50, INK, w - 70, 'center', named(s.tip));
+        word(g, s.tip, w / 2, h / 2, 50, INK, w - 70, 'center', s.tipNamed);
       });
     }
     const names: Record<string, string> = { again: s.again, level: s.level, quit: s.quit };
@@ -339,7 +344,7 @@ export class Signs {
     const { yes } = card;
     this.card.draw(`${card.title}|${card.line}|${card.no.label}|${yes?.id}|${yes?.label}|${hot}`, (g, w, h, at) => {
       board(g, w, h, 60);
-      word(g, card.title, w / 2, card.line ? 112 : 140, 118, card.glad ? MINT : INK, w - 80, 'center', named(card.title));
+      word(g, card.title, w / 2, card.line ? 112 : 140, 118, card.glad ? MINT : INK, w - 80, 'center', card.named);
       word(g, card.line, w / 2, 220, 46, SUB, w - 80, 'center', s.duo);
       const button = (key: string, label: string, fill: string, color: string): void => {
         const [x, y, bw, bh] = at(key);

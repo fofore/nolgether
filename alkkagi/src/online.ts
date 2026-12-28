@@ -3,6 +3,7 @@
 // 서버는 언제나 판 전체의 모습을 보낸다. 화면의 판이 그보다 한 수 뒤면 그 수를 굴려 보여 주고, 더 다르면 그대로 옮긴다.
 // 판의 자리는 두 편이 마주 앉은 모양이라, 흰 돌 편(side 1)은 반 바퀴 돌려 받는다: 우리 돌이 언제나 내 앞이다.
 // 자리가 없는 사람이 이 주소로 오면 구경한다 (table.me가 없다). 검은 돌 쪽에서 본다.
+import { tr } from '../../shared/lang.js';
 import type { Flow, Rival } from './flow.ts';
 import { CLASSIC, createMatch, type Match, type Shot } from './sim/index.js';
 
@@ -69,9 +70,9 @@ export interface Line extends Shot {
 export type End = 'over' | 'missing' | 'replaced';
 /** 그때 보여 줄 글 */
 export const END: Record<End, string> = {
-  over: '게임이 끝났어요',
-  missing: '방이 사라졌어요',
-  replaced: '다른 창에서 하고 있어요',
+  over: tr('게임이 끝났어요', 'The game has ended'),
+  missing: tr('방이 사라졌어요', 'This room is gone'),
+  replaced: tr('다른 창에서 하고 있어요', 'Open in another window'),
 };
 
 const ANSWER_MS = 8000;
@@ -144,7 +145,7 @@ export class Online implements Rival {
     return !!this.table && !this.table.me;
   }
   name(id: string): string {
-    return this.names[id]?.name || '친구';
+    return this.names[id]?.name || tr('친구', 'Friend');
   }
   /** 그쪽에 앉은 사람들의 이름 */
   side(side: number): string[] {

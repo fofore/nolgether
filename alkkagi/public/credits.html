@@ -4,7 +4,8 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#0D1011" />
-    <title>저작권 표시 - 알까기</title>
+    <title data-en="Credits - Alkkagi">저작권 표시 - 알까기</title>
+    <script src="/lang.js"></script>
     <link rel="icon" href="data:," />
     <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'" />
@@ -23,8 +24,8 @@
   </head>
   <body>
     <main>
-      <header><h1>저작권 표시</h1><a href="./index.html">나가기</a></header>
-      <h2>3차원 그리기</h2>
+      <header><h1 data-en="Credits">저작권 표시</h1><a href="./index.html" data-en="Exit">나가기</a></header>
+      <h2 data-en="3D graphics">3차원 그리기</h2>
       <p>three.js</p>
       <pre lang="en">The MIT License
 
@@ -48,5 +49,6 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.</pre>
     </main>
+    <script>window.LANG?.dress()</script>
   </body>
 </html>

@@ -1,4 +1,5 @@
 // 시작 화면과 친구와 두기 전의 화면, 그리고 보통 화면(PC, 전화)에서 판 위에 겹쳐 보이는 글과 단추.
+import { tr } from '../../shared/lang.js';
 import { Game, SIDES } from './game.ts';
 import { END, Online } from './online.ts';
 import { me, tellLobby } from './saved.ts';
@@ -67,8 +68,8 @@ function show(): void {
   if (online) return paintRoom(online);
   // 두던 판이 있으면 이어서 한다
   const going = game?.flow.going === true;
-  xrButton.textContent = going ? '혼합현실로 이어 하기' : '혼합현실로 시작';
-  here.textContent = going ? '여기서 이어 하기' : '여기서 하기';
+  xrButton.textContent = going ? tr('혼합현실로 이어 하기', 'Continue in MR') : tr('혼합현실로 시작', 'Play in MR');
+  here.textContent = going ? tr('여기서 이어 하기', 'Continue here') : tr('여기서 하기', 'Play here');
   if (game) choose(game.level); // 놀면서 바꾼 솜씨
 }
 
@@ -98,7 +99,7 @@ function xr(button: HTMLButtonElement, say: HTMLElement): void {
     .startXr()
     .catch((e: unknown) => {
       console.warn('혼합현실을 켜지 못함', e);
-      say.textContent = '켜지 못했어요. 다시 눌러 주세요';
+      say.textContent = tr('켜지 못했어요. 다시 눌러 주세요', 'Could not start. Please try again');
     })
     .finally(() => {
       button.disabled = false;
@@ -116,7 +117,7 @@ if (online) {
     const off = !game || game.state === 'off';
     if (online.ended && online.ended !== 'replaced' && game?.state !== 'xr') {
       // 두던 판이 갑자기 사라지면 까닭을 대기실에서 알려 준다 (public/app.js)
-      if (playing && !online.leaving && online.ended === 'over') tellLobby('게임이 끝나서 대기실로 왔어요');
+      if (playing && !online.leaving && online.ended === 'over') tellLobby(tr('게임이 끝나서 대기실로 왔어요', 'The game ended. Back in the lobby'));
       return back(online);
     }
     playing = online.table?.match.winner === null;
@@ -131,17 +132,17 @@ function paintRoom(o: Online): void {
   const { table: t } = o;
   const started = (t?.match.shots ?? 0) > 0;
   const seen = o.watching;
-  $('state').textContent = o.ended ? END[o.ended] : o.leaving ? '대기실로 가는 중' : o.lost ? '다시 연결하는 중' : !t ? '연결하는 중' : started || seen ? '두는 중이에요' : o.team ? '다 모였어요!' : '둘이 모였어요!';
-  const away = !o.absent ? '' : o.absent.came ? ' · 잠시 나갔어요' : ' · 오고 있어요';
+  $('state').textContent = o.ended ? END[o.ended] : o.leaving ? tr('대기실로 가는 중', 'Going to the lobby') : o.lost ? tr('다시 연결하는 중', 'Reconnecting') : !t ? tr('연결하는 중', 'Connecting') : started || seen ? tr('두는 중이에요', 'Game in progress') : o.team ? tr('다 모였어요!', "Everyone's here!") : tr('둘이 모였어요!', "You're both here!");
+  const away = !o.absent ? '' : o.absent.came ? tr(' · 잠시 나갔어요', ' · Away') : tr(' · 오고 있어요', ' · On the way');
   const me = t?.me?.side ?? 0;
-  const lines = !t || o.leaving ? [] : o.team || seen ? [me, 1 - me].map((s, i) => `${seen ? SIDES[s as 0 | 1] : ['우리 편', '상대 편'][i]} · ${o.side(s).join(', ')}`) : [`나 · ${o.side(1 - me)[0]}${away}`];
+  const lines = !t || o.leaving ? [] : o.team || seen ? [me, 1 - me].map((s, i) => `${seen ? SIDES[s as 0 | 1] : [tr('우리 편', 'Us'), tr('상대 편', 'Them')][i]} · ${o.side(s).join(', ')}`) : [`${tr('나', 'You')} · ${o.side(1 - me)[0]}${away}`];
   $('with').textContent = lines[0] ?? '';
   $('against').textContent = lines[1] ?? '';
   const ready = t !== null && !o.leaving;
   $('into').hidden = !ready || !xrOk;
-  $('into').textContent = seen ? '혼합현실로 보기' : started ? '혼합현실로 이어 하기' : '혼합현실로 시작';
+  $('into').textContent = seen ? tr('혼합현실로 보기', 'Watch in MR') : started ? tr('혼합현실로 이어 하기', 'Continue in MR') : tr('혼합현실로 시작', 'Play in MR');
   $('flat').hidden = !ready;
-  $('flat').textContent = seen ? '여기서 보기' : started ? '여기서 이어 하기' : '여기서 하기';
+  $('flat').textContent = seen ? tr('여기서 보기', 'Watch here') : started ? tr('여기서 이어 하기', 'Continue here') : tr('여기서 하기', 'Play here');
   $('flat').classList.toggle('primary', !xrOk);
 }
 
@@ -150,7 +151,8 @@ function paintRoom(o: Online): void {
 function paint(s: SignText): void {
   if (game?.state !== 'screen') return;
   const turn = $('turn');
-  turn.replaceChildren(...(s.up ? [part('small', s.up.tag), part('b', s.up.name), ' 차례'] : [s.turn]));
+  // 긴 이름만 줄어들게 이름은 따로. 영어는 이름에 바로 붙는다 (Mina's turn)
+  turn.replaceChildren(...(s.up ? [part('small', s.up.tag), ...tr([part('b', s.up.name), ' 차례'], [part('span', part('b', s.up.name), "'s turn")])] : [s.turn]));
   turn.classList.toggle('ours', s.up?.ours === true);
   hud.classList.toggle('team', online?.team === true);
   $('self').textContent = s.names[0];
@@ -158,9 +160,9 @@ function paint(s: SignText): void {
   dots($('mine'), s.left[0], s.all, s.white);
   dots($('yours'), s.left[1], s.all, !s.white);
   $('rival').textContent = s.names[1];
-  label($('redo'), s.again, '처음부터');
+  label($('redo'), s.again, tr('처음부터', 'Restart'));
   $('redo').hidden = s.duo;
-  label($('out'), s.quit, '나가기');
+  label($('out'), s.quit, tr('나가기', 'Exit'));
   $('tip').textContent = s.tip;
   const { card } = s;
   result.hidden = !card;
@@ -168,7 +170,7 @@ function paint(s: SignText): void {
   if (!card) return;
   $('won').textContent = card.title;
   $('won').classList.toggle('sad', !card.glad);
-  $('won').classList.toggle('long', card.title.length > 6);
+  $('won').classList.toggle('long', card.title.length > tr(6, 11));
   $('count').textContent = card.line;
   $('skill').hidden = s.duo;
   const more = $<HTMLButtonElement>('more');
@@ -179,9 +181,9 @@ function paint(s: SignText): void {
   $('leave').textContent = card.no.label;
   $('leave').dataset.id = card.no.id;
 }
-function part(tag: 'small' | 'b', text: string): HTMLElement {
+function part(tag: 'small' | 'b' | 'span', ...inside: (string | HTMLElement)[]): HTMLElement {
   const e = document.createElement(tag);
-  e.textContent = text;
+  e.append(...inside);
   return e;
 }
 function label(b: HTMLElement, text: string, plain: string): void {
@@ -209,7 +211,7 @@ $('enter').addEventListener('submit', (e) => {
   e.preventDefault();
   const to = $<HTMLInputElement>('code').value.trim();
   if (/^\d{4}$/.test(to)) location.assign(`/r/${to}${location.search}`);
-  else $('trouble').textContent = '숫자 네 자리를 넣어 주세요';
+  else $('trouble').textContent = tr('숫자 네 자리를 넣어 주세요', 'Enter the 4-digit code');
 });
 $('into').addEventListener('click', () => xr($<HTMLButtonElement>('into'), $('trip')));
 $('flat').addEventListener('click', screen);
@@ -232,7 +234,7 @@ async function check(): Promise<void> {
   xrButton.hidden = !xrOk;
   here.classList.toggle('primary', !xrOk);
   // 헤드셋인데 http 주소로 연 경우에만 알려 준다
-  $('why').textContent = !xrOk && !isSecureContext && /Quest|OculusBrowser/.test(navigator.userAgent) ? 'https 주소로 열어 주세요' : '';
+  $('why').textContent = !xrOk && !isSecureContext && /Quest|OculusBrowser/.test(navigator.userAgent) ? tr('https 주소로 열어 주세요', 'Please open the https address') : '';
   show();
 }
 

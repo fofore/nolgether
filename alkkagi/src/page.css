@@ -65,6 +65,8 @@ p { margin: 0; }
 .top h1 { margin: 0; font-weight: 800; font-size: 20px; line-height: 1.3; letter-spacing: -0.02em; }
 .top small { display: block; color: var(--sub); font-weight: 400; font-size: 14px; letter-spacing: 0; }
 .logo { font-family: 'Jua', 'Pretendard Variable', sans-serif; font-weight: 400; font-size: 27px; line-height: 1; letter-spacing: -0.5px; }
+/* VRMR Games: 주아에는 로마자가 없다 (shared/room/room.css의 .vrmr .rp-logo와 같게) */
+.vrmr .logo { font-family: inherit; font-weight: 800; font-size: 21px; letter-spacing: -0.02em; }
 .logo::after { content: ''; display: inline-block; width: 7px; height: 7px; margin-left: 4px; border-radius: 50%; background: var(--accent); }
 .exit { min-height: 44px; padding: 0 10px; display: inline-flex; align-items: center; border: 0; border-radius: 12px; background: none; color: var(--sub); font-size: 14px; font-weight: 700; text-decoration: none; cursor: pointer; }
 .brand { text-align: center; }
@@ -215,4 +217,21 @@ p.big { font-weight: 800; font-size: 24px; line-height: 1.3; letter-spacing: -0.
   .bar > .btn { width: 78px; min-width: 0; font-size: 14px; }
   .turn { padding: 0 14px; font-size: 16px; }
   #hud.team .score { padding: 0 12px; gap: 6px; }
+}
+/* 영어는 글이 길어서 좁은 화면에서만 양옆 단추를 좁게, 돌을 조금 작게. "You"는 언제나 다 보이고 긴 이름만 줄어든다 */
+:lang(en) .score { max-width: 100%; }
+:lang(en) #hud:not(.team) .score b { min-width: 26px; }
+@media (max-width: 479px) {
+  :lang(en) .bar { grid-template-columns: 76px 1fr 76px; }
+  :lang(en) .bar > .btn { width: 76px; }
+  :lang(en) .turn { padding: 0 14px; }
+  :lang(en) .score { padding: 0 12px; gap: 6px; }
+  :lang(en) .score i { margin: 0 2px; }
+  :lang(en) .dots { gap: 3px; }
+  :lang(en) .dots u { width: 12px; height: 12px; }
+}
+@media (max-width: 359px) {
+  :lang(en) .bar { grid-template-columns: 66px 1fr 66px; }
+  :lang(en) .bar > .btn { width: 66px; }
+  :lang(en) #won.long { font-size: 24px; }
 }

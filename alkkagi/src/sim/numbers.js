@@ -1,5 +1,6 @@
 // 판, 돌, 물리, 컴퓨터의 숫자. 길이는 미터, 시간은 초.
 // 온라인 서버도 이 파일을 그대로 쓰므로, 여기를 바꾸면 모두가 함께 바뀐다.
+import { tr } from '../../../shared/lang.js';
 
 /** 돌: 반지름, 두께의 절반. 진짜 바둑돌(지름 2.2cm)보다 크다: 손 추적으로 집으려면 커야 한다 */
 export const STONE = { r: 0.0225, half: 0.0088 }; // 임시값
@@ -30,7 +31,7 @@ export const PHYS = {
  * 사람은 흔들리는 바늘(input/needle.ts)을 맞춰야 하지만 컴퓨터는 이 숫자만큼만 빗나간다. 둘의 균형은 test/balance.test.ts로 잰다
  */
 export const LEVELS = {
-  easy: { name: '쉬움', tries: [0], powers: [0.45, 0.75], check: 0, aim: 0.13, power: 0.16, careless: 0.35 }, // 임시값
-  normal: { name: '보통', tries: [-0.45, 0, 0.45], powers: [0.45, 0.65, 0.9], check: 0, aim: 0.055, power: 0.09, careless: 0.08 }, // 임시값
-  hard: { name: '어려움', tries: [-0.7, -0.35, 0, 0.35, 0.7], powers: [0.45, 0.6, 0.8, 1], check: 10, aim: 0.05, power: 0.07, careless: 0 }, // 임시값
+  easy: { name: tr('쉬움', 'Easy'), tries: [0], powers: [0.45, 0.75], check: 0, aim: 0.13, power: 0.16, careless: 0.35 }, // 임시값
+  normal: { name: tr('보통', 'Normal'), tries: [-0.45, 0, 0.45], powers: [0.45, 0.65, 0.9], check: 0, aim: 0.055, power: 0.09, careless: 0.08 }, // 임시값
+  hard: { name: tr('어려움', 'Hard'), tries: [-0.7, -0.35, 0, 0.35, 0.7], powers: [0.45, 0.6, 0.8, 1], check: 10, aim: 0.05, power: 0.07, careless: 0 }, // 임시값
 };

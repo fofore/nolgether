@@ -7,6 +7,7 @@ import { END, type Online, type Seat } from './online.ts';
 import { NONE, pick, same, type Pick, type Reach } from './input/pick.ts';
 import { Needle, bend, stray } from './input/needle.ts';
 import type { Pincher } from './input/pincher.ts';
+import { EN, tr } from '../../shared/lang.js';
 import { TableGrip, board } from '../../shared/table/index.ts';
 import { Pull } from './input/pull.ts';
 import { ScreenInput, type ScreenSink } from './input/screen-source.ts';
@@ -25,21 +26,21 @@ import { StonesView } from './view/stones-view.ts';
 
 export type GameState = 'off' | 'screen' | 'xr';
 /** 편의 이름: 구경하는 사람에게 */
-export const SIDES = ['검은 돌', '흰 돌'] as const;
-/** 글 속의 긴 이름은 줄여서 한 줄에 */
-const short = (name: string): string => ([...name].length > 7 ? `${[...name].slice(0, 6).join('')}…` : name);
+export const SIDES = [tr('검은 돌', 'Black'), tr('흰 돌', 'White')] as const;
+/** 글 속의 긴 이름은 줄여서 한 줄에. 영어 화면에서 로마자 이름은 폭이 절반이라 그대로 (서버가 열 글자까지만 받는다) */
+const short = (name: string): string => ([...name].length > 7 && !(EN && /^[\u0020-\u024f]*$/.test(name)) ? `${[...name].slice(0, 6).join('')}…` : name);
 const UP = new THREE.Vector3(0, 1, 0);
 /** 판이 책상에 드리우는 그늘의 짙기 */
 const SHADE = 0.8;
 const NO_STONES: readonly { id: number; x: number; y: number; z: number }[] = [];
 const ORDER: readonly Level[] = ['easy', 'normal', 'hard'];
 const HOW: Record<InputKind, string> = {
-  hand: '돌을 꼬집어 뒤로 당겼다 놓아요',
-  controller: '방아쇠로 돌을 당겼다 놓아요',
-  mouse: '내 돌을 뒤로 당겼다 놓아요',
+  hand: tr('돌을 꼬집어 뒤로 당겼다 놓아요', 'Pinch a stone, pull back, let go'),
+  controller: tr('방아쇠로 돌을 당겼다 놓아요', 'Hold the trigger, pull back, let go'),
+  mouse: tr('내 돌을 뒤로 당겼다 놓아요', 'Pull your stone back, then let go'),
 };
 /** 처음 당기는 동안의 도움말 */
-const WHEN = '바늘이 가운데일 때 놓아요';
+const WHEN = tr('바늘이 가운데일 때 놓아요', 'Let go when the needle is centered');
 
 export class Game implements ScreenSink, FlowSink {
   readonly renderer: THREE.WebGLRenderer;
@@ -384,30 +385,37 @@ export class Game implements ScreenSink, FlowSink {
     const mine = f.up(f.match);
     const near = f.me === 1 ? 1 : 0; // 내 앞에 있는 돌. 구경할 때는 검은 돌
     const left = [f.left[near]!, f.left[1 - near]!] as const;
-    const names = !o ? (['나', '컴퓨터'] as const) : team ? (watching ? SIDES : (['우리', '상대'] as const)) : ([watching ? o.side(0)[0]! : '나', o.side(1 - near)[0] ?? '친구'] as const);
-    // 둘이 둘 때는 "친구", 여럿이면 이름으로 부른다
-    const call = (s: Seat): string => (team || watching ? `${short(o!.name(s.id))}님이` : '친구가');
-    const away = o?.absent ? `${call(o.absent)} ${o.absent.came ? '잠시 나갔어요' : '오고 있어요'}` : '';
+    const names = !o ? ([tr('나', 'You'), tr('컴퓨터', 'Computer')] as const) : team ? (watching ? SIDES : ([tr('우리', 'Us'), tr('상대', 'Them')] as const)) : ([watching ? o.side(0)[0]! : tr('나', 'You'), o.side(1 - near)[0] ?? tr('친구', 'Friend')] as const);
+    // 둘이 둘 때는 "친구", 여럿이면 이름으로 부른다. call은 한국어의 토씨까지
+    const byName = team || watching;
+    const who = (s: Seat): string => (byName ? short(o!.name(s.id)) : tr('친구', 'Your friend'));
+    const call = (s: Seat): string => who(s) + (byName ? tr('님이', '') : tr('가', ''));
+    const gone = o?.absent;
+    const away = !gone ? '' : gone.came ? tr(`${call(gone)} 잠시 나갔어요`, `${who(gone)} left for a moment`) : tr(`${call(gone)} 오고 있어요`, `${who(gone)} is on the way`);
     // 여럿이거나 구경할 때는 누구 차례인지 이름과 편을 함께
-    const up = o && !o.ended && !mine && (team || watching) ? { name: o.name(o.who(f.match)), tag: !team ? '' : watching ? SIDES[f.match.turn as 0 | 1] : f.match.turn === f.me ? '우리 편' : '상대 편', ours: f.match.turn === f.me } : null;
-    const quit = { id: 'quit', label: '나가기' };
+    const up = o && !o.ended && !mine && byName ? { name: o.name(o.who(f.match)), tag: !team ? '' : watching ? SIDES[f.match.turn as 0 | 1] : f.match.turn === f.me ? tr('우리 편', 'Us') : tr('상대 편', 'Them'), ours: f.match.turn === f.me } : null;
+    const quit = { id: 'quit', label: tr('나가기', 'Exit') };
+    const skip = { id: 'skip', label: tr('빼고 하기', 'Skip them') };
     const spare = o?.spare === true;
     let card: Card | null = null;
-    if (o?.ended) card = { title: END[o.ended], line: '', glad: false, yes: null, no: o.ended === 'replaced' ? quit : { id: 'quit', label: '대기실로' } };
+    if (o?.ended) card = { title: END[o.ended], named: false, line: '', glad: false, yes: null, no: o.ended === 'replaced' ? quit : { id: 'quit', label: tr('대기실로', 'To lobby') } };
     else if (over) {
       const { me, others } = o ? o.again : { me: false, others: [] };
-      const asked = others.length > 1 ? `${others.length}명이` : others[0] ? call(others[0]) : '';
+      const [one] = others;
+      const asked = others.length > 1 ? tr(`${others.length}명이 한 판 더 하재요`, `${others.length} players want a rematch`) : one ? tr(`${call(one)} 한 판 더 하재요`, `${who(one)} wants a rematch`) : '';
+      const winner = w === 'draw' || w === null ? '' : team ? SIDES[w] : short(names[w]);
       card = {
-        title: w === 'draw' ? '무승부!' : watching ? `${team ? `${SIDES[w as 0 | 1]}이` : `${short(names[w as 0 | 1])}님이`} 이겼어요!` : w === f.me ? '이겼어요!' : '졌어요',
-        line: away || (asked ? `${asked} 한 판 더 하재요` : `${names[0]} ${left[0]} : ${left[1]} ${names[1]}`),
+        title: w === 'draw' ? tr('무승부!', 'Draw!') : watching ? tr(`${winner}${team ? '이' : '님이'} 이겼어요!`, `${winner} wins!`) : w === f.me ? tr('이겼어요!', 'You win!') : tr('졌어요', 'You lose'),
+        named: watching && !team && w !== 'draw',
+        line: away || asked || `${names[0]} ${left[0]} : ${left[1]} ${names[1]}`,
         glad: glad || w === 'draw',
-        yes: watching ? null : !me ? { id: 'again', label: '다시 하기' } : this.late && spare ? { id: 'skip', label: '빼고 하기' } : { id: '', label: '친구를 기다리는 중' },
+        yes: watching ? null : !me ? { id: 'again', label: tr('다시 하기', 'Play again') } : this.late && spare ? skip : { id: '', label: tr('친구를 기다리는 중', 'Waiting') },
         no: quit,
       };
-    } else if (this.late) card = { title: `${o?.absent ? call(o.absent) : '친구가'} 안 와요`, line: '더 기다릴까요?', glad: false, yes: { id: 'stay', label: '더 기다리기' }, no: spare ? { id: 'skip', label: '빼고 하기' } : quit };
+    } else if (this.late) card = { title: gone ? tr(`${call(gone)} 안 와요`, `${who(gone)} is away`) : tr('친구가 안 와요', 'Your friend is away'), named: !!gone && byName, line: tr('더 기다릴까요?', 'Keep waiting?'), glad: false, yes: { id: 'stay', label: tr('더 기다리기', 'Wait') }, no: spare ? skip : quit };
     const help = this.taught ? '' : this.held?.pull.aim.ready ? WHEN : HOW[this.using];
     this.text = {
-      turn: o?.lost ? '연결 중' : mine ? '내 차례' : o ? '친구 차례' : f.phase === 'think' ? '생각 중' : '컴퓨터 차례',
+      turn: o?.lost ? tr('연결 중', 'Connecting') : mine ? tr('내 차례', 'Your turn') : o ? tr('친구 차례', "Friend's turn") : f.phase === 'think' ? tr('생각 중', 'Thinking') : tr('컴퓨터 차례', "Computer's turn"),
       up: o?.lost ? null : up,
       mine: f.mine,
       names,
@@ -416,10 +424,11 @@ export class Game implements ScreenSink, FlowSink {
       all: this.map.starts[0]!.length,
       card,
       duo: !!o,
-      level: `난이도 ${LEVELS[this.level].name}`,
-      again: id === 'again' ? '정말 다시?' : '처음부터',
-      quit: id === 'quit' ? '나갈까요?' : '나가기',
-      tip: o?.lost ? '연결이 끊겨 다시 잇는 중이에요' : o?.gone ? `${short(o.gone)}님이 나갔어요` : away || (watching ? '구경하는 중이에요' : help),
+      level: tr(`난이도 ${LEVELS[this.level].name}`, `Level: ${LEVELS[this.level].name}`),
+      again: id === 'again' ? tr('정말 다시?', 'Restart?') : tr('처음부터', 'Restart'),
+      quit: id === 'quit' ? tr('나갈까요?', 'Exit?') : tr('나가기', 'Exit'),
+      tip: o?.lost ? tr('연결이 끊겨 다시 잇는 중이에요', 'Connection lost, reconnecting') : o?.gone ? tr(`${short(o.gone)}님이 나갔어요`, `${short(o.gone)} left`) : away || (watching ? tr('구경하는 중이에요', 'Watching') : help),
+      tipNamed: !o?.lost && (!!o?.gone || (away !== '' && byName)),
     };
     this.onText(this.text);
   }

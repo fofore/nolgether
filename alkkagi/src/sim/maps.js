@@ -1,4 +1,5 @@
 // 맵 데이터. 지금은 나무 바둑판 하나.
+import { tr } from '../../../shared/lang.js';
 import { BOARD } from './numbers.js';
 
 const g = BOARD.gap;
@@ -8,7 +9,7 @@ const at = (col, row) => ({ x: col * g, z: row * g });
 /** @type {import('./board.js').BoardMap} */
 export const CLASSIC = {
   id: 'classic',
-  name: '나무 바둑판',
+  name: tr('나무 바둑판', 'Wooden board'),
   solids: [{ kind: 'rect', x: 0, z: 0, w: BOARD.size, d: BOARD.size }],
   holes: [],
   drag: 1,
