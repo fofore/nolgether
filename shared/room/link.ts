@@ -1,5 +1,7 @@
 // 방에서 겨루는 동안 서버와 이야기하는 쪽. 끊겼다 돌아오고 새로 잇는 법은 알까기(alkkagi/src/online.ts)에서 가져왔다.
 // 서버는 언제나 판 전체의 모습(Table)을 보내고, 그 사이의 점수는 signal로 온다. 둘 다 table에 넣어 두므로 화면은 table만 보면 된다.
+import { tr } from '../lang.js';
+
 interface Socket {
   readonly connected: boolean;
   on(event: string, f: (msg: never) => void): void;
@@ -154,7 +156,7 @@ export class RoomLink {
   // ── 방 ──────────────────────────────────────
 
   name(id: string): string {
-    return this.names[id]?.name || '친구';
+    return this.names[id]?.name || tr('친구', 'Friend');
   }
   color(id: string): string {
     return this.names[id]?.color || '#a9b2b0';
@@ -231,7 +233,7 @@ export class RoomLink {
     this.also.clear();
     if (this.cut) {
       try {
-        sessionStorage.setItem('nolgether.note', '게임이 끝나서 대기실로 왔어요'); // public/app.js가 읽고 지운다
+        sessionStorage.setItem('nolgether.note', tr('게임이 끝나서 대기실로 왔어요', 'The game ended. Back in the lobby')); // public/app.js가 읽고 지운다
       } catch {
         // 저장이 막힌 브라우저
       }

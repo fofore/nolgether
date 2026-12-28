@@ -42,6 +42,8 @@
 .rp-top h1 { font-weight: 800; font-size: 20px; line-height: 1.3; letter-spacing: -0.02em; }
 .rp-logo { font-family: 'Jua', 'Pretendard Variable', sans-serif; font-weight: 400; font-size: 27px; line-height: 1; letter-spacing: -0.5px; }
 .rp-logo::after { content: ''; display: inline-block; width: 7px; height: 7px; margin-left: 4px; border-radius: 50%; background: var(--accent); }
+/* VRMR Games에서는 영어 글씨로 (html.vrmr은 public/lang.js가 단다) */
+.vrmr .rp-logo { font-family: inherit; font-weight: 800; font-size: 21px; letter-spacing: -0.02em; }
 .rp-exit { min-height: 44px; padding: 0 10px; display: inline-flex; align-items: center; border: 0; border-radius: 12px; background: none; color: var(--sub); font-size: 14px; font-weight: 700; text-decoration: none; cursor: pointer; }
 
 /* 표지 그림: 아래쪽이 바탕색으로 스며들고 그 아래로 글이 이어진다 */

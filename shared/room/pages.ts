@@ -1,13 +1,14 @@
 // 두 놀이가 같은 모양으로 쓰는 화면: 시작, 모이는 중, 3·2·1, 결과. 글과 단추의 모양과 자리는 알까기(alkkagi/index.html)를 따른다.
+import { BRAND, tr } from '../lang.js';
 import { Cover } from './cover.ts';
 import type { End, Key, RoomLink, Table } from './link.ts';
 
 const END: Record<End, string> = {
-  over: '게임이 끝났어요',
-  missing: '방이 사라졌어요',
-  replaced: '다른 창에서 하고 있어요',
+  over: tr('게임이 끝났어요', 'The game has ended'),
+  missing: tr('방이 사라졌어요', 'This room is gone'),
+  replaced: tr('다른 창에서 하고 있어요', 'Open in another window'),
 };
-const FAILED = '켜지 못했어요. 다시 눌러 주세요';
+const FAILED = tr('켜지 못했어요. 다시 눌러 주세요', 'Could not start. Please try again');
 
 interface Choice {
   id: string;
@@ -77,37 +78,37 @@ type Page = 'start' | 'gather' | 'none';
 
 const HTML = `
 <div class="rp-page" data-at="start" hidden><main class="rp-in">
-  <header class="rp-top"><b class="rp-logo">놀게더</b><a class="rp-exit" href="/">나가기</a></header>
+  <header class="rp-top"><b class="rp-logo">${BRAND}</b><a class="rp-exit" href="/">${tr('나가기', 'Exit')}</a></header>
   <div class="rp-cover"><img alt="" /><h1 data-at="title"></h1><p data-at="line"></p></div>
   <section class="rp-card">
-    <h2>혼자 하기<small data-at="note"></small></h2>
+    <h2>${tr('혼자 하기', 'Solo')}<small data-at="note"></small></h2>
     <div class="rp-pick" data-at="modes" hidden></div>
     <div class="rp-pick" data-at="levels" hidden></div>
     <button type="button" class="rp-btn big light" data-at="soloXr" hidden></button>
-    <button type="button" class="rp-btn big" data-at="solo">여기서 하기</button>
+    <button type="button" class="rp-btn big" data-at="solo">${tr('여기서 하기', 'Play here')}</button>
     <div class="rp-row" data-at="climb" hidden>
       <button type="button" class="rp-btn big" data-at="next"></button>
-      <button type="button" class="rp-btn big" data-at="choose">단계 고르기</button>
+      <button type="button" class="rp-btn big" data-at="choose">${tr('단계 고르기', 'Levels')}</button>
     </div>
     <p class="rp-why" data-at="soloWhy" role="status"></p>
   </section>
   <section class="rp-card">
-    <h2>같이하기<small data-at="many"></small></h2>
-    <a class="rp-btn big primary" data-at="make">방 만들기</a>
+    <h2>${tr('같이하기', 'With friends')}<small data-at="many"></small></h2>
+    <a class="rp-btn big primary" data-at="make">${tr('방 만들기', 'Create room')}</a>
     <form class="rp-row" data-at="form">
-      <input data-at="code" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="방 코드" aria-label="방 코드" autocomplete="off" enterkeyhint="go" />
-      <button type="submit" class="rp-btn">입장</button>
+      <input data-at="code" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="${tr('방 코드', 'Room code')}" aria-label="${tr('방 코드', 'Room code')}" autocomplete="off" enterkeyhint="go" />
+      <button type="submit" class="rp-btn">${tr('입장', 'Join')}</button>
     </form>
     <p class="rp-say" data-at="wrong" role="alert"></p>
   </section>
   <p class="rp-how" data-at="how"></p>
 </main></div>
 <div class="rp-page" data-at="pick" hidden><main class="rp-in rp-steps">
-  <header class="rp-top"><h1>단계 고르기</h1><button type="button" class="rp-exit" data-at="back">닫기</button></header>
+  <header class="rp-top"><h1>${tr('단계 고르기', 'Pick a level')}</h1><button type="button" class="rp-exit" data-at="back">${tr('닫기', 'Close')}</button></header>
   <ol class="rp-grid" data-at="grid"></ol>
 </main></div>
 <div class="rp-page" data-at="gather" hidden><main class="rp-in">
-  <header class="rp-top"><h1 data-at="name"></h1><button type="button" class="rp-exit" data-at="exit">나가기</button></header>
+  <header class="rp-top"><h1 data-at="name"></h1><button type="button" class="rp-exit" data-at="exit">${tr('나가기', 'Exit')}</button></header>
   <section class="rp-card mid">
     <p class="rp-big" data-at="state" role="status"></p>
     <ul class="rp-who" data-at="who"></ul>
@@ -209,7 +210,7 @@ export class RoomPages {
       e.preventDefault();
       const code = (at.code as HTMLInputElement).value.trim();
       if (/^\d{4}$/.test(code)) location.assign(`/r/${code}${location.search}`);
-      else at.wrong!.textContent = '숫자 네 자리를 넣어 주세요';
+      else at.wrong!.textContent = tr('숫자 네 자리를 넣어 주세요', 'Enter the 4-digit code');
     });
     at.code!.addEventListener('input', () => (at.wrong!.textContent = ''));
     at.exit!.addEventListener('click', () => {
@@ -263,7 +264,7 @@ export class RoomPages {
     this.counted = n;
     const e = this.at.count!;
     e.hidden = n === null;
-    e.textContent = n === null ? '' : n === 0 ? '시작!' : String(n);
+    e.textContent = n === null ? '' : n === 0 ? tr('시작!', 'Go!') : String(n);
     e.classList.toggle('go', n === 0);
     e.style.animation = 'none';
     void e.offsetWidth; // 숫자마다 처음부터 다시 튀어나오게
@@ -402,7 +403,7 @@ export class RoomPages {
         b.type = 'button';
         b.className = n <= s.done() ? 'done' : n === next ? 'now' : 'shut';
         b.disabled = n > s.done() && n !== next;
-        b.setAttribute('aria-label', `${n}단계${n <= s.done() ? ' 완료' : b.disabled ? ' 잠김' : ''}`);
+        b.setAttribute('aria-label', tr(`${n}단계${n <= s.done() ? ' 완료' : b.disabled ? ' 잠김' : ''}`, `Level ${n}${n <= s.done() ? ' done' : b.disabled ? ' locked' : ''}`));
         b.addEventListener('click', () => {
           this.stage = n;
           void this.cover.close();
@@ -471,7 +472,7 @@ export class RoomPages {
   private xrButton(b: HTMLElement, label: string): boolean {
     const wait = this.able === true && !this.ok && !this.why;
     b.hidden = !this.ok && !wait;
-    b.textContent = wait ? '혼합현실 준비하는 중' : label;
+    b.textContent = wait ? tr('혼합현실 준비하는 중', 'Getting MR ready') : label;
     (b as HTMLButtonElement).disabled = wait || this.busy;
     return !b.hidden;
   }
@@ -483,14 +484,14 @@ export class RoomPages {
     for (const [box, id] of [[at.modes!, picked.mode], [at.levels!, picked.level]] as const) for (const b of box.children) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.id === id));
     const s = this.stages;
     const no = s ? this.stage || RoomPages.next(s) : 0;
-    const xr = this.xrButton(at.soloXr!, '혼합현실로 시작');
+    const xr = this.xrButton(at.soloXr!, tr('혼합현실로 시작', 'Play in MR'));
     if (s && !no) at.soloXr!.hidden = true; // 다 깼다: 단계부터 고른다
     at.solo!.classList.toggle('light', !xr);
     at.solo!.hidden = !!s;
     at.climb!.hidden = !s;
-    if (this.o.solo.stages) at.note!.textContent = s && s.done() ? (s.done() < s.count ? `${s.done()} / ${s.count} 완료` : '모두 깼어요!') : '';
+    if (this.o.solo.stages) at.note!.textContent = s && s.done() ? (s.done() < s.count ? `${s.done()} / ${s.count} ${tr('완료', 'done')}` : tr('모두 깼어요!', 'All cleared!')) : '';
     at.next!.hidden = !no;
-    at.next!.textContent = no === TOUR ? `${s!.tour} 하기` : `${no}단계 하기`;
+    at.next!.textContent = no === TOUR ? tr(`${s!.tour} 하기`, 'Start tutorial') : tr(`${no}단계 하기`, `Play level ${no}`);
     if (this.tour) {
       this.tour.hidden = !s;
       this.tour.setAttribute('aria-pressed', String(no === TOUR));
@@ -507,25 +508,25 @@ export class RoomPages {
     at.state!.textContent = l?.ended
       ? END[l.ended]
       : l?.leaving
-        ? '대기실로 가는 중'
+        ? tr('대기실로 가는 중', 'Going to the lobby')
         : l?.lost
-          ? '다시 연결하는 중'
+          ? tr('다시 연결하는 중', 'Reconnecting')
           : !t
-            ? '연결하는 중'
+            ? tr('연결하는 중', 'Connecting')
             : t.phase === 'play'
-              ? '하는 중이에요'
+              ? tr('하는 중이에요', 'Game in progress')
               : t.phase === 'result'
-                ? '한 판이 끝났어요'
+                ? tr('한 판이 끝났어요', 'Round over')
                 : all
-                  ? '다 모였어요!'
-                  : '친구를 기다리는 중';
+                  ? tr('다 모였어요!', 'Everyone\'s here!')
+                  : tr('친구를 기다리는 중', 'Waiting for friends');
     const open = t !== null && !l!.leaving && !l!.lost;
     const who = at.who!;
     who.hidden = !t || l!.leaving;
     if (t)
       who.replaceChildren(
         ...t.seats.map((s) => {
-          const [text, done] = t.phase !== 'gather' ? ['', false] : s.ready && s.here ? ['준비됐어요', true] : s.ready ? ['잠시 나갔어요', false] : s.here ? ['준비하는 중', false] : ['오고 있어요', false];
+          const [text, done] = t.phase !== 'gather' ? ['', false] : s.ready && s.here ? [tr('준비됐어요', 'Ready'), true] : s.ready ? [tr('잠시 나갔어요', 'Away'), false] : s.here ? [tr('준비하는 중', 'Getting ready'), false] : [tr('오고 있어요', 'On the way'), false];
           const li = line(l!.color(s.id), l!.name(s.id), text);
           li.classList.toggle('done', done);
           li.classList.toggle('me', s.id === t.me?.id);
@@ -534,11 +535,11 @@ export class RoomPages {
       );
     // 안경: 어떻게 할지 고르기. 전화와 PC는 저절로 들어간다
     const choose = open && (this.able === true || this.ok) && !this.flat && !l!.session;
-    const more = l?.mine?.ready ? '이어 ' : '';
+    const more = l?.mine?.ready === true;
     at.room!.hidden = !choose;
-    at.room!.textContent = `여기서 ${more}하기`;
+    at.room!.textContent = more ? tr('여기서 이어 하기', 'Continue here') : tr('여기서 하기', 'Play here');
     (at.room as HTMLButtonElement).disabled = this.busy;
-    const xr = this.xrButton(at.roomXr!, `혼합현실로 ${more}하기`);
+    const xr = this.xrButton(at.roomXr!, more ? tr('혼합현실로 이어 하기', 'Continue in MR') : tr('혼합현실로 하기', 'Play in MR'));
     if (!choose) at.roomXr!.hidden = true;
     at.room!.classList.toggle('primary', !xr);
     at.roomWhy!.textContent = this.failed || (choose ? this.why : '');

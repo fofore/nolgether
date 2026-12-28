@@ -1,5 +1,6 @@
 // 판을 두 손으로 잡아 옮기고, 키우고, 기울이고, 돌리는 것 한 벌. 놀이는 이것 하나만 만들어 쓴다 (쓰는 법은 README.md).
 // 셈(table, two-hands, rim), 빛과 글(view), 손마다 무엇으로 잡았는지를 잇는다. (방구석 헌터의 map-bar.ts와 input/controls.ts에서 옮겨 옴)
+import { tr } from '../lang.js';
 import { Vector3, type Object3D } from 'three';
 import { BUZZ, PLACE, RIM, SHOW, type Buzz, type InputKind, type Place } from './numbers.ts';
 import { Rim, RimSpot, type Beam } from './rim.ts';
@@ -299,7 +300,7 @@ export class TableGrip implements TwoHandsSink {
 
   private valueOf(what: Changed): string {
     const { size, tilt, spin } = this.table;
-    return what === 'size' ? `${Math.round(size * 100)}%` : what === 'tilt' ? `기울기 ${Math.round(Math.abs(tilt) / DEG)}도` : `돌리기 ${Math.round(spin / DEG) + 0}도`;
+    return what === 'size' ? `${Math.round(size * 100)}%` : what === 'tilt' ? `${tr('기울기', 'Tilt')} ${Math.round(Math.abs(tilt) / DEG)}${tr('도', '°')}` : `${tr('돌리기', 'Turn')} ${Math.round(spin / DEG) + 0}${tr('도', '°')}`;
   }
 
   // ── 보이기 ──
@@ -355,12 +356,12 @@ export class TableGrip implements TwoHandsSink {
     const { changing, held, moving } = this.hands;
     if (moving) {
       // 오른손에는 크기, 왼손에는 돌리거나 기울인 각도. 아직 안 바꿨으면 무엇을 할 수 있는지
-      if (hand === 1) return ['size', changing ? this.valueOf('size') : '벌려서 크게'];
-      return changing === 'turn' || changing === 'tilt' ? [changing, this.valueOf(changing)] : ['tilt', changing ? '' : '들어서 기울기'];
+      if (hand === 1) return ['size', changing ? this.valueOf('size') : tr('벌려서 크게', 'Pull to grow')];
+      return changing === 'turn' || changing === 'tilt' ? [changing, this.valueOf(changing)] : ['tilt', changing ? '' : tr('들어서 기울기', 'Lift to tilt')];
     }
-    if (state === 2) return ['move', '다른 손도 잡기'];
-    if (!second) return ['move', '두 손으로 잡기'];
-    return hand === 1 && !held ? ['size', '벌려서 크게'] : ['move', '잡고 옮기기'];
+    if (state === 2) return ['move', tr('다른 손도 잡기', 'Add other hand')];
+    if (!second) return ['move', tr('두 손으로 잡기', 'Use two hands')];
+    return hand === 1 && !held ? ['size', tr('벌려서 크게', 'Pull to grow')] : ['move', tr('잡고 옮기기', 'Grab to move')];
   }
 }
 
