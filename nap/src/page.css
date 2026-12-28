@@ -91,7 +91,7 @@ p { margin: 0; }
 .btn:disabled { cursor: default; }
 .btn { width: 100%; min-height: 52px; border: 0; border-radius: 12px; background: var(--accent); color: var(--accent-ink); font-weight: 700; font-size: 17px; cursor: pointer; }
 @keyframes up { from { transform: translateY(40px); opacity: 0; } }
-@media (hover: hover) { .btn:hover { background: #98e8c7; } .exit:hover { color: var(--ink); } }
+@media (hover: hover) { .btn:hover { background: #98e8c7; } .exit:not(.sure):hover { color: var(--ink); } }
 @media (max-height: 400px) { #face { width: 64px; height: 64px; } #total { font-size: 36px; } #best { margin-bottom: 8px; } }
 @media (prefers-reduced-motion: reduce) { .card { animation: none; } }
 

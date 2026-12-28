@@ -88,7 +88,7 @@ const HTML = `
     <button type="button" class="rp-btn big" data-at="solo">${tr('여기서 하기', 'Play here')}</button>
     <div class="rp-row" data-at="climb" hidden>
       <button type="button" class="rp-btn big" data-at="next"></button>
-      <button type="button" class="rp-btn big" data-at="choose">${tr('단계 고르기', 'Levels')}</button>
+      <button type="button" class="rp-btn big" data-at="choose">${tr('단계 고르기', 'Pick a level')}</button>
     </div>
     <p class="rp-why" data-at="soloWhy" role="status"></p>
   </section>
