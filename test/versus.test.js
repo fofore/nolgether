@@ -1,6 +1,6 @@
 'use strict';
 
-// 겨루기(동물 낮잠, 동물 퍼즐 깨기): 놀게더의 방에서 시작해 가상의 사람들이 겨루고 대기실로 돌아온다. 서로 상관없는 부분은 한꺼번에 돌린다.
+// 겨루기(동물 쌓기, 동물 퍼즐 깨기): 놀게더의 방에서 시작해 가상의 사람들이 겨루고 대기실로 돌아온다. 서로 상관없는 부분은 한꺼번에 돌린다.
 const { spawn } = require('child_process');
 const path = require('path');
 const assert = require('assert');
@@ -114,7 +114,7 @@ const parts = {
     assert.deepEqual(await visit('/puzzle/dragon.html'), [200, null]);
     const guest = person('온이');
     await guest.join(code);
-    assert.equal(host.state.seating, null, '동물 낮잠은 고를 자리가 없다');
+    assert.equal(host.state.seating, null, '동물 쌓기는 고를 자리가 없다');
     assert.ok((await host.call('game:start')).ok);
     assert.deepEqual(await visit(`/nap/r/${code}`), [200, null]);
     assert.deepEqual(await visit(`/puzzle/r/${code}`), [302, `/r/${code}`], '다른 게임의 주소면 대기실로');
@@ -237,7 +237,7 @@ const parts = {
     assert.ok(await x.tell(pull(21, 9)));
   },
 
-  async '동물 낮잠: 시간이 끝나면 마지막 점수까지, 같은 점수는 같은 등수, 다시 하기'() {
+  async '동물 쌓기: 시간이 끝나면 마지막 점수까지, 같은 점수는 같은 등수, 다시 하기'() {
     const { list } = await play('nap', ['가', '나', '다', '라'], { port: QUICK });
     const [a, b, c, d] = list;
     const { endAt, seed } = game(a);
@@ -271,7 +271,7 @@ const parts = {
     assert.deepEqual(result.places.map(p => p.place), [1, 2, 2, 2]);
   },
 
-  async '동물 낮잠: 모두 넘치면 바로 끝'() {
+  async '동물 쌓기: 모두 넘치면 바로 끝'() {
     const { list, code } = await play('nap', ['가', '나', '다']);
     const [a, b, c] = list;
     await a.tell(nap(10, 1, true));
@@ -352,7 +352,7 @@ const parts = {
     // 다른 게임을 하고 돌아와도
     assert.ok((await a.call('lobby:select', { gameKey: 'nap' })).ok);
     assert.ok((await a.call('game:start')).ok);
-    await all(list, p => p.state.game && p.state.game.key === 'nap', '동물 낮잠');
+    await all(list, p => p.state.game && p.state.game.key === 'nap', '동물 쌓기');
     assert.equal(game(a).seats.length, 4);
   },
 

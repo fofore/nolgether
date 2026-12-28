@@ -287,7 +287,7 @@ addEventListener('pagehide', () => duel?.save());
 
 const pages = new RoomPages({
   key: 'nap',
-  title: '동물 낮잠',
+  title: '동물 쌓기',
   line: '같은 동물끼리 모아 재워요',
   how: '옆으로 움직여 고르고 떼면 내려앉아요',
   many: '친구와 열까지',

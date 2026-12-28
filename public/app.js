@@ -83,7 +83,7 @@
     showQr: false, // 대기실: QR 크게 보기
   };
 
-  // 자기 화면이 있는 게임(알까기, 동물 퍼즐 깨기, 동물 낮잠)의 [방 만들기]가 여는 주소: /#make/게임/종류
+  // 자기 화면이 있는 게임(알까기, 동물 퍼즐 깨기, 동물 쌓기)의 [방 만들기]가 여는 주소: /#make/게임/종류
   const making = location.hash.match(/^#make\/(\w+)(?:\/(\w+))?$/);
   if (making && route.view === 'home') {
     ui.homeMode = 'create';
@@ -578,7 +578,7 @@
     render();
   });
 
-  // 겨루기(동물 낮잠, 동물 퍼즐 깨기)의 지금 점수. 화면 전체를 다시 그리지 않고 숫자와 자리만 고친다.
+  // 겨루기(동물 쌓기, 동물 퍼즐 깨기)의 지금 점수. 화면 전체를 다시 그리지 않고 숫자와 자리만 고친다.
   socket.on('game:signal', ({ from, round, ...now }) => {
     const g = state && state.game;
     const seat = from && g && g.round === round && g.seats.find(s => s.id === from);
@@ -802,7 +802,7 @@
   const adviceText = g => (g.maxPlayers || g.recommended === `${g.minPlayers}명 이상` ? '' : `추천 ${g.recommended}`);
 
   // 홈페이지의 게임 모두. 추천 게임(FEATURED)이 그 순서대로 먼저 오고, 그다음이 혼자서도 할 수 있는 게임(info.page, 방 만들기가 아니라 자기 시작 화면으로 간다)이다.
-  const ALONE = { alkkagi: '컴퓨터와도', puzzle: '혼자서도', nap: '혼자서도' };
+  const ALONE = { alkkagi: ['1~4명', '컴퓨터와도'], puzzle: ['1~2명', '혼자서도'], nap: ['1명'] }; // 동물 쌓기는 혼자 하는 게임으로 소개한다 (사용자가 정함. 친구와의 대결은 그 시작 화면과 방에 있다)
   const homeRank = g => {
     const i = FEATURED.findIndex(f => f.key === g.key);
     return i >= 0 ? i : FEATURED.length + (g.page ? 0 : 1);
@@ -810,7 +810,7 @@
   const HOME_GAMES = GAME_LIST.map(g => ({
     ...g,
     line: HOME_LINE[g.key] || g.tagline,
-    ...(g.page ? { devices: ['폰', 'PC', 'VR'], meta: [`1~${g.maxPlayers}명`, ALONE[g.key]] } : { devices: ['폰', 'PC'], meta: [peopleText(g), g.minutes] }),
+    ...(g.page ? { devices: ['폰', 'PC', 'VR'], meta: ALONE[g.key] } : { devices: ['폰', 'PC'], meta: [peopleText(g), g.minutes] }),
   })).sort((a, b) => homeRank(a) - homeRank(b));
   const homeGame = key => HOME_GAMES.find(g => g.key === key);
   const gamesOf = (list, kind) => list.filter(g => g.kinds.includes(kind));
@@ -2644,7 +2644,7 @@
       <div class="waiting">끝나면 대기실에서 같이 골라요</div>` : ''}`;
   }
 
-  // ------------------------------------------------------------ 겨루기 (동물 낮잠, 동물 퍼즐 깨기)
+  // ------------------------------------------------------------ 겨루기 (동물 쌓기, 동물 퍼즐 깨기)
 
   // 큰 화면(TV)과, 구경하거나 늦게 온 사람이 보는 점수판. 겨루는 사람은 자기 판(/nap/r/코드, /puzzle/r/코드)에 있다.
   // 여기서는 뼈대만 그리고, 바뀌는 숫자와 자리는 versusLive가 넣는다 (state와 game:signal 모두).

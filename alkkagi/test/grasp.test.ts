@@ -1,4 +1,4 @@
-// 두 손으로 테두리를 쥐는 순간과, 바구니를 눕힐 때의 크기 (shared/table). basket.json은 동물 낮잠의 진짜 바구니 (nap/src/xr/grip-shape.ts가 내놓은 값).
+// 두 손으로 테두리를 쥐는 순간과, 바구니를 눕힐 때의 크기 (shared/table). basket.json은 동물 쌓기의 진짜 바구니 (nap/src/xr/grip-shape.ts가 내놓은 값).
 import './three-here.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

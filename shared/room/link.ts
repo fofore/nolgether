@@ -31,7 +31,7 @@ export interface Seat {
   here: boolean;
   /** 한 판 더 하자고 했다 */
   again: boolean;
-  /** 동물 낮잠: 점수, 가장 큰 동물의 번호, 바구니가 넘쳤다 */
+  /** 동물 쌓기: 점수, 가장 큰 동물의 번호, 바구니가 넘쳤다 */
   score?: number;
   big?: number;
   out?: boolean;
@@ -71,7 +71,7 @@ interface SiteState {
 export type End = 'over' | 'missing' | 'replaced';
 
 const ANSWER_MS = 8000;
-/** 점수를 보내는 사이: 동물 낮잠은 1초에 4번, 동물 퍼즐 깨기는 5번까지 */
+/** 점수를 보내는 사이: 동물 쌓기는 1초에 4번, 동물 퍼즐 깨기는 5번까지 */
 const GAP: Record<Key, number> = { nap: 250, puzzle: 200 };
 /** 시계 맞추기: 이어지면 잇달아 몇 번, 그 뒤로는 가끔 */
 const CLOCK = { first: 6, gap: 160, later: 5000 } as const;
@@ -378,7 +378,7 @@ export class RoomLink {
     this.socket.emit('game:signal', { round: table.round, ...t.m });
   }
 
-  /** 동물 낮잠: 내 마지막 점수. 답이 올 때까지 다시 보낸다 */
+  /** 동물 쌓기: 내 마지막 점수. 답이 올 때까지 다시 보낸다 */
   done(m: { score: number; big: number; out: boolean }): void {
     if (this.table?.phase !== 'play') return;
     this.tell(m);

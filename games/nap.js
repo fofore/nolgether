@@ -1,6 +1,6 @@
 'use strict';
 
-// 동물 낮잠의 겨루기: 3분 동안 점수가 가장 높은 사람이 이긴다. 판은 nap/ 폴더의 화면, 심판은 versus.js.
+// 동물 쌓기의 겨루기: 3분 동안 점수가 가장 높은 사람이 이긴다. 판은 nap/ 폴더의 화면, 심판은 versus.js.
 const { versus, count } = require('./versus');
 
 const WHALE = 9; // 가장 큰 동물의 번호 (nap/src/numbers.js의 WHALE)
@@ -10,7 +10,7 @@ const most = s => (s <= 0 ? 0 : 20000 + 500 * s);
 module.exports = versus({
   info: {
     key: 'nap',
-    title: '동물 낮잠',
+    title: '동물 쌓기',
     tagline: '같은 동물끼리 모아 재우고 점수를 겨뤄요!',
     minPlayers: 2,
     maxPlayers: 10,
