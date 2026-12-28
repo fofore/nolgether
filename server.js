@@ -66,6 +66,17 @@ const DEPLOYED_URL = process.env.PUBLIC_URL
   || null;
 const PUBLIC_URL = (DEPLOYED_URL || `http://${lanAddresses()[0] || 'localhost'}:${PORT}`).replace(/\/$/, '');
 
+// 같은 서버를 두 사이트가 함께 쓴다: 놀게더(한국어)와 VRMR Games(vrmrgames.com, 영어, VR·MR 게임). 누가 어느 주소로 왔는지로 안다.
+// 링크와 QR은 보는 사람이 있는 사이트의 주소로 준다.
+const NOLGETHER = { name: '놀게더', url: PUBLIC_URL, vrmr: false };
+const VRMR = { name: 'VRMR Games', url: 'https://vrmrgames.com', vrmr: true };
+function siteOf(host) {
+  if (/^(www\.)?vrmrgames\.com$/.test(host)) return VRMR;
+  if (/^vrmrgames\.localhost(:\d+)?$/.test(host)) return { ...VRMR, url: `http://${host}` }; // 이 컴퓨터에서 볼 때
+  return NOLGETHER;
+}
+const siteOfSocket = socket => siteOf(socket && socket.handshake.headers.host);
+
 // 잠시 숨긴 게임 (2026-12-19 사용자: 손볼 때까지 목록에서 뺌). 다시 보이려면 여기서 지우면 된다.
 const HIDDEN_GAMES = new Set(['mafia', 'ghost']);
 
@@ -85,25 +96,39 @@ const DEFAULT_PREVIEW = {
   title: '놀게더 - 링크 하나로 다 같이 하는 파티게임',
   description: '초성 배틀, 라이어 게임, 나는 누구게?, 밸런스 게임, 대세를 따르라, 이미지 게임, 눈치 게임, 비밀결사, 텔레파시, 우리 얼마나 알까. 앱 설치 없이 링크로 바로 시작해요.',
 };
+const VRMR_PREVIEW = {
+  title: 'VRMR Games - VR and MR games. Nothing to install',
+  description: 'Type the address in your VR browser and play. Also on mobile and PC.',
+};
 
 function escapeAttr(text) {
   return String(text).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 }
 
-function previewFor(reqPath, code) {
+function previewFor(site, reqPath, code) {
   const room = code && rooms.get(code);
   const host = room && room.players.find(p => p.id === room.hostId && !p.left);
-  if (!host) return { ...DEFAULT_PREVIEW, url: `${PUBLIC_URL}${reqPath}` };
+  const url = `${site.url}${reqPath}`;
+  if (!host) return { ...(site.vrmr ? VRMR_PREVIEW : DEFAULT_PREVIEW), url };
+  if (site.vrmr) {
+    return {
+      title: `${host.name} invited you to play`,
+      description: `Room code ${code}. Open the link and join. Nothing to install.`,
+      image: `/covers/${GAMES[room.game ? room.game.key : room.gameKey].info.key}.webp`,
+      url,
+    };
+  }
   return {
     title: `${host.name}님이 놀게더에 초대했어요`,
     description: `방 코드 ${code} · 링크를 누르면 설치 없이 바로 참여해요. 지금 함께 놀아요!`,
-    url: `${PUBLIC_URL}${reqPath}`,
+    url,
   };
 }
 
-function metaTags(p) {
+function metaTags(site, p) {
+  if (site.vrmr) return metaHtml(vrmrTags(site, p));
   const image = `${PUBLIC_URL}/og-image.png?v=2`; // 그림을 바꾸면 v도 올린다: 메신저가 예전 그림을 기억한다
-  return [
+  return metaHtml([
     ['property', 'og:type', 'website'],
     ['property', 'og:site_name', '놀게더'],
     ['property', 'og:locale', 'ko_KR'],
@@ -119,12 +144,32 @@ function metaTags(p) {
     ['name', 'twitter:title', p.title],
     ['name', 'twitter:description', p.description],
     ['name', 'twitter:image', image],
-  ].map(([attr, key, value]) => `<meta ${attr}="${key}" content="${escapeAttr(value)}">`).join('\n  ');
+  ]);
+}
+
+// 그림은 그 게임의 표지. 사이트의 그림은 첫 화면을 붙일 때 함께 넣는다
+function vrmrTags(site, p) {
+  return [
+    ['property', 'og:type', 'website'],
+    ['property', 'og:site_name', site.name],
+    ['property', 'og:locale', 'en_US'],
+    ['property', 'og:title', p.title],
+    ['property', 'og:description', p.description],
+    ['property', 'og:url', p.url],
+    ...(p.image ? [['property', 'og:image', `${site.url}${p.image}`]] : []),
+    ['name', 'description', p.description],
+    ['name', 'twitter:card', p.image ? 'summary_large_image' : 'summary'],
+  ];
+}
+
+function metaHtml(tags) {
+  return tags.map(([attr, key, value]) => `<meta ${attr}="${key}" content="${escapeAttr(value)}">`).join('\n  ');
 }
 
 function renderIndex(req, res) {
   const code = /^\d{4}$/.test(req.params.code || '') ? req.params.code : null;
-  const tags = metaTags(previewFor(code ? `/r/${code}` : '/', code));
+  const site = siteOf(req.headers.host);
+  const tags = metaTags(site, previewFor(site, code ? `/r/${code}` : '/', code));
   res.set('Cache-Control', 'no-cache');
   // 홈페이지가 연결을 기다리지 않고 바로 게임을 보여줄 수 있게, 보이는 게임 목록을 함께 넣는다.
   const list = `<script type="application/json" id="game-list">${JSON.stringify(CATALOG.games).replace(/</g, '\\u003c')}</script>`;
@@ -145,26 +190,32 @@ app.get('/api/room/:code', (req, res) => {
     exists: true,
     hostName: host ? host.name : null,
     count: activePlayers(room).length,
+    gameKey: game.info.key,
     gameTitle: game.info.title,
     playing: Boolean(room.game),
   });
 });
 // 자기 화면이 있는 게임(혼합현실·폰·PC). 저마다 자기 폴더에서 따로 만들어 public/ 에 넣어 둔 화면을 그대로 내보낸다.
-const sendPage = (res, template, preview) => {
+const sendPage = (res, template, site, preview) => {
   res.set('Cache-Control', 'no-cache');
-  res.type('html').send(template.replace('<!--META-->', () => metaTags(preview)));
+  res.type('html').send(template.replace('<!--META-->', () => metaTags(site, preview)));
 };
 const readPage = file => fs.readFileSync(path.join(PUBLIC_DIR, file), 'utf8');
 const OWN_PAGES = {
-  alkkagi: { title: '알까기 - 놀게더', description: '돌을 튕겨 상대 돌을 모두 떨어뜨려요. 친구와 넷까지, 컴퓨터와도. VR·폰·PC에서 설치 없이 바로.' },
-  puzzle: { title: '동물 퍼즐 깨기 - 놀게더', description: '동물을 셋씩 모아 서른 단계를 깨요. 백호, 용, 불사조, 구미호가 도와줘요. 친구와 1:1, 컴퓨터와도. VR·폰·PC에서 설치 없이 바로.' },
-  nap: { title: '동물 쌓기 - 놀게더', description: '졸린 동물을 바구니에 눕히고, 같은 동물끼리 모아 더 큰 동물로 키워요. 혼자 바로 하고, 친구와 3분 대결도. VR·폰·PC에서 설치 없이 바로.' },
+  alkkagi: { title: '알까기 - 놀게더', description: '돌을 튕겨 상대 돌을 모두 떨어뜨려요. 친구와 넷까지, 컴퓨터와도. VR·폰·PC에서 설치 없이 바로.', en: ['Alkkagi', 'Flick your stones and knock the others off the board. Up to 4 players, or play the computer.'] },
+  puzzle: { title: '동물 퍼즐 깨기 - 놀게더', description: '동물을 셋씩 모아 서른 단계를 깨요. 백호, 용, 불사조, 구미호가 도와줘요. 친구와 1:1, 컴퓨터와도. VR·폰·PC에서 설치 없이 바로.', en: ['Animal Match', 'Match three animals and clear 30 levels with the tiger, dragon, phoenix and fox. Duel a friend or the computer.'] },
+  nap: { title: '동물 쌓기 - 놀게더', description: '졸린 동물을 바구니에 눕히고, 같은 동물끼리 모아 더 큰 동물로 키워요. 혼자 바로 하고, 친구와 3분 대결도. VR·폰·PC에서 설치 없이 바로.', en: ['Animal Stack', 'Tuck sleepy animals into a basket and join two of a kind into a bigger one. Solo, or 3 minutes with friends.'] },
 };
 for (const [key, page] of Object.entries(OWN_PAGES)) {
   const template = readPage(`${key}/index.html`);
   app.get([`/${key}`, `/${key}/index.html`], (req, res) => {
     if (req.path === `/${key}`) return res.redirect(302, `/${key}/`); // 끝의 / 가 없으면 화면 속 파일을 못 찾는다
-    sendPage(res, template, { ...page, url: `${PUBLIC_URL}/${key}/` });
+    const site = siteOf(req.headers.host);
+    const [title, line] = page.en;
+    sendPage(res, template, site, {
+      ...(site.vrmr ? { title: `${title} - ${site.name}`, description: `${line} In MR, on mobile and PC. Nothing to install.`, image: `/covers/${key}.webp` } : page),
+      url: `${site.url}/${key}/`,
+    });
   });
   // 방에서 그 게임을 하는 동안의 판. 하고 있지 않은 방이면(예전 초대 링크도) 대기실로 보낸다.
   app.get(`/${key}/r/:code`, (req, res) => {
@@ -173,11 +224,12 @@ for (const [key, page] of Object.entries(OWN_PAGES)) {
     if (!room || !room.game || room.game.key !== key) {
       return res.redirect(302, `/r/${encodeURIComponent(code)}${new URL(req.url, 'http://x').search}`);
     }
-    sendPage(res, template, previewFor(`/r/${code}`, code));
+    const site = siteOf(req.headers.host);
+    sendPage(res, template, site, previewFor(site, `/r/${code}`, code));
   });
 }
 const DRAGON_TEMPLATE = readPage('puzzle/dragon.html');
-app.get('/puzzle/dragon.html', (req, res) => sendPage(res, DRAGON_TEMPLATE, {
+app.get('/puzzle/dragon.html', (req, res) => sendPage(res, DRAGON_TEMPLATE, NOLGETHER, {
   title: '용 미리보기 - 놀게더',
   description: '책상 위로 솟아오르는 용. 폰·PC로 보고, Quest에서는 내 책상 위에서.',
   url: `${PUBLIC_URL}/puzzle/dragon.html`,
@@ -185,7 +237,7 @@ app.get('/puzzle/dragon.html', (req, res) => sendPage(res, DRAGON_TEMPLATE, {
 app.use(express.static(PUBLIC_DIR, { index: false }));
 app.get('/qr/:code.svg', async (req, res) => {
   if (!/^\d{4}$/.test(req.params.code)) return res.sendStatus(404);
-  const svg = await QRCode.toString(joinUrl(req.params.code), {
+  const svg = await QRCode.toString(joinUrl(siteOf(req.headers.host), req.params.code), {
     type: 'svg',
     margin: 1,
     color: { dark: '#2B2118', light: '#FFFFFF' },
@@ -219,8 +271,8 @@ function allowCreate(ip) {
   return allowed;
 }
 
-function joinUrl(code) {
-  return `${PUBLIC_URL}/r/${code}`;
+function joinUrl(site, code) {
+  return `${site.url}/r/${code}`;
 }
 
 function newCode() {
@@ -417,13 +469,13 @@ function ctxFor(room) {
   };
 }
 
-function viewFor(room, playerId) {
+function viewFor(room, playerId, site) {
   const me = playerId ? room.players.find(p => p.id === playerId) : null;
   return {
     now: Date.now(),
     code: room.code,
-    joinUrl: joinUrl(room.code),
-    screenUrl: `${PUBLIC_URL}/screen/${room.code}`,
+    joinUrl: joinUrl(site, room.code),
+    screenUrl: `${site.url}/screen/${room.code}`,
     me: me ? { id: me.id, name: me.name, isHost: room.hostId === me.id } : null,
     hostId: room.hostId,
     kind: room.kind,
@@ -442,11 +494,10 @@ function sync(room) {
   if (!rooms.has(room.code)) return;
   room.lastActive = Date.now();
   for (const p of room.players) {
-    if (p.connected && p.socketId) io.to(p.socketId).emit('state', viewFor(room, p.id));
+    if (p.connected && p.socketId) io.to(p.socketId).emit('state', viewFor(room, p.id, siteOfSocket(io.sockets.sockets.get(p.socketId))));
   }
   if (room.screens.size) {
-    const screenView = viewFor(room, null);
-    for (const id of room.screens) io.to(id).emit('state', screenView);
+    for (const id of room.screens) io.to(id).emit('state', viewFor(room, null, siteOfSocket(io.sockets.sockets.get(id))));
   }
 }
 
@@ -539,7 +590,7 @@ io.on('connection', socket => {
     room.screens.add(socket.id);
     bindings.set(socket.id, { code: room.code, screen: true });
     socket.join(room.code);
-    socket.emit('state', viewFor(room, null));
+    socket.emit('state', viewFor(room, null, siteOfSocket(socket)));
     return { ok: true };
   });
 

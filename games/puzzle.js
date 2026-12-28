@@ -18,6 +18,8 @@ module.exports = versus({
     minutes: '3분',
     kinds: ['meet', 'online', 'vr'],
     page: '/puzzle/',
+    // VRMR Games에서 보일 영어
+    en: { title: 'Animal Match', tagline: 'Match three and pull the rope to your side!', recommended: '2 players', minutes: '3 min' },
     scores: true, // 자리가 없는 사람은 대기실에서 점수를 본다
   },
   by: 'sum',

@@ -14,6 +14,8 @@ const info = {
   minutes: '5분',
   kinds: ['meet', 'online', 'vr'],
   page: '/alkkagi/',
+  // VRMR Games에서 보일 영어
+  en: { title: 'Alkkagi', tagline: 'Flick your stones and knock the others off!', recommended: '1 vs 1 or 2 vs 2', minutes: '5 min' },
 };
 
 const catalog = {};

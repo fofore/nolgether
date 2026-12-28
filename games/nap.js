@@ -18,6 +18,8 @@ module.exports = versus({
     minutes: '4분',
     kinds: ['meet', 'online', 'vr'],
     page: '/nap/',
+    // VRMR Games에서 보일 영어
+    en: { title: 'Animal Stack', tagline: 'Tuck in matching animals and score the most!', recommended: '2–10 players', minutes: '4 min' },
     scores: true, // 자리가 없는 사람은 대기실에서 점수를 본다
   },
   by: 'score',

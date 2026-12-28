@@ -6,7 +6,7 @@
   const ok = v => (v === 'en' || v === 'ko' ? v : '');
   // 저장이 막힌 브라우저에서도 화면은 열려야 한다
   const read = box => { try { return ok(window[box].getItem('lang')); } catch { return ''; } };
-  const vrmr = /(^|\.)vrmrgames\./.test(location.hostname);
+  const vrmr = /^((www\.)?vrmrgames\.com|vrmrgames\.localhost)$/.test(location.hostname);
   const asked = ok(new URLSearchParams(location.search).get('lang'));
   if (asked) try { sessionStorage.setItem('lang', asked); } catch { /* 저장이 막힌 브라우저 */ }
   const lang = asked || read('sessionStorage') || (vrmr ? read('localStorage') || 'en' : 'ko');

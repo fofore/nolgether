@@ -1,6 +1,12 @@
 (() => {
   'use strict';
 
+  // 화면의 말과 사이트 이름은 lang.js가 정한다. 영어는 VR·MR 게임을 하는 길(방 만들기, 초대, 대기실, 구경)에만 있다.
+  const { lang, vrmr, brand, dress } = window.LANG;
+  const EN = lang === 'en';
+  const tr = (ko, en) => (EN ? en : ko);
+  dress();
+
   const socket = io();
   const root = document.getElementById('app');
   const dock = document.getElementById('dock');
@@ -53,7 +59,8 @@
     { key: 'online', name: '멀리서 놀기', line: '온라인으로' },
     { key: 'vr', name: 'VR·MR', line: 'VR 기기, PC, 모바일' },
   ];
-  const kindOr = key => (KINDS.some(k => k.key === key) ? key : 'meet');
+  // VRMR Games에는 VR·MR 방만 있다
+  const kindOr = key => (vrmr ? 'vr' : KINDS.some(k => k.key === key) ? key : 'meet');
   const ARROW = d => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
 
   function tabOfHash() {
@@ -109,7 +116,7 @@
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const isHost = () => Boolean(state && state.me && state.me.isHost);
   const meId = () => (state && state.me ? state.me.id : null);
-  const person = id => (state.roster && state.roster[id]) || { name: '(나간 사람)', color: '#ccc' };
+  const person = id => (state.roster && state.roster[id]) || { name: tr('(나간 사람)', '(left)'), color: '#ccc' };
   const pchip = (id, extra = '') => {
     const p = person(id);
     return `<span class="pchip ${extra}"><span class="dot" style="background:${esc(p.color)}"></span>${esc(p.name)}</span>`;
@@ -118,7 +125,24 @@
   const timer = deadline => (deadline ? `<div class="timer" data-deadline="${deadline}"></div>` : '');
   const hostBtn = (label, attrs, cls = 'primary big') => (isHost() ? `<button class="btn ${cls}" ${attrs}>${label}</button>` : '');
   const gameAct = (type, extra = '') => `data-act="game" data-type="${type}" ${extra}`;
-  const waitingHost = text => (isHost() || !state.me ? '' : `<div class="waiting">${text || '방장이 진행하길 기다리는 중...'}</div>`);
+  const waitingHost = text => (isHost() || !state.me ? '' : `<div class="waiting">${text || tr('방장이 진행하길 기다리는 중...', 'Waiting for the host...')}</div>`);
+
+  // 서버가 보낸 까닭. 서버는 한국어로만 말한다
+  const SERVER_SAYS = {
+    '방장만 할 수 있어요.': 'Only the host can do that',
+    '지금은 방을 더 만들 수 없어요. 잠시 후 다시 시도해 주세요.': 'No more rooms right now. Try again soon',
+    '방을 너무 많이 만들었어요. 잠시 후 다시 시도해 주세요.': 'Too many rooms. Try again in a while',
+    '방을 찾을 수 없어요. 코드를 확인해 주세요.': 'Room not found. Check the code',
+    '방을 찾을 수 없어요.': 'Room not found',
+    '방이 가득 찼어요.': 'This room is full',
+    '이미 게임이 진행 중이에요.': 'A game is already on',
+    '닉네임을 입력해 주세요.': 'Enter a nickname',
+    '사용할 수 없는 닉네임이에요.': 'Please pick another nickname',
+    '이미 같은 닉네임이 있어요.': 'That nickname is taken',
+    '지금은 할 수 없어요. 잠시 후 다시 해 주세요.': 'Not ready yet. Try again soon',
+    '2:2는 최소 3명이 필요해요.': '2 vs 2 needs at least 3 players',
+  };
+  const said = text => (EN && /[가-힣]/.test(text) ? SERVER_SAYS[text] || 'Something went wrong. Try again' : text);
 
   function toast(message) {
     toastEl.textContent = message;
@@ -130,7 +154,7 @@
   function emit(event, payload = {}) {
     return new Promise(resolve => {
       socket.timeout(8000).emit(event, payload, (err, res) => {
-        if (err) resolve({ ok: false, error: '서버 응답이 없어요. 연결을 확인해 주세요.' });
+        if (err) resolve({ ok: false, error: tr('서버 응답이 없어요. 연결을 확인해 주세요.', 'No answer. Check your connection') });
         else resolve(res || { ok: true });
       });
     });
@@ -138,7 +162,7 @@
 
   async function request(event, payload) {
     const res = await emit(event, payload);
-    if (!res.ok && res.error) toast(res.error);
+    if (!res.ok && res.error) toast(said(res.error));
     return res;
   }
 
@@ -192,7 +216,7 @@
     if (navigator.share) {
       try {
         // 글(text)을 같이 보내면 카카오톡이 미리보기 카드 없이 주소만 보여줘서, 주소만 보낸다.
-        await navigator.share({ title: '놀게더', url });
+        await navigator.share({ title: brand, url });
         return;
       } catch (err) {
         if (err && err.name === 'AbortError') return;
@@ -202,7 +226,7 @@
   }
 
   function copyText(text) {
-    const done = () => toast('링크를 복사했어요. 단톡방에 붙여넣으세요!');
+    const done = () => toast(tr('링크를 복사했어요. 단톡방에 붙여넣으세요!', 'Link copied. Send it to your friends'));
     if (navigator.clipboard && window.isSecureContext) {
       navigator.clipboard.writeText(text).then(done, () => legacyCopy(text) && done());
     } else if (legacyCopy(text)) {
@@ -258,12 +282,12 @@
     switch (act) {
       case 'create': {
         // 게임을 골라 왔으면 바로, 아니면 종류 단추를 눌러야 만든다 (이름을 쓰고 엔터만 치면 자판만 닫는다).
-        const kind = data.kind || (homeGame(ui.homeGame) && ui.homeKind);
+        const kind = data.kind || (homeGame(ui.homeGame) && ui.homeKind) || (vrmr && 'vr');
         if (!kind) return document.activeElement.blur();
         const name = (ui.values.name || '').trim();
         if (!name) {
           document.getElementById('name').focus();
-          return toast('닉네임을 입력해 주세요.');
+          return toast(tr('닉네임을 입력해 주세요.', 'Enter a nickname'));
         }
         if (ui.creating) return;
         store.set(KEY.name, name);
@@ -278,8 +302,8 @@
       case 'join': {
         const code = route.code || (ui.values.code || '').trim();
         const name = (ui.values.name || '').trim();
-        if (!/^\d{4}$/.test(code)) return toast('4자리 방 코드를 입력해 주세요.');
-        if (!name) return toast('닉네임을 입력해 주세요.');
+        if (!/^\d{4}$/.test(code)) return toast(tr('4자리 방 코드를 입력해 주세요.', 'Enter the 4-digit code'));
+        if (!name) return toast(tr('닉네임을 입력해 주세요.', 'Enter a nickname'));
         store.set(KEY.name, name);
         const res = await request('room:join', { code, name, token });
         if (res.ok) enterRoom(res.code);
@@ -305,7 +329,7 @@
       // 방 코드만 먼저 받고, 초대 링크로 온 것과 같은 화면(방 정보 + 닉네임)으로 간다.
       case 'home-code': {
         const code = (ui.values.code || '').trim();
-        if (!/^\d{4}$/.test(code)) return toast('4자리 방 코드를 입력해 주세요.');
+        if (!/^\d{4}$/.test(code)) return toast(tr('4자리 방 코드를 입력해 주세요.', 'Enter the 4-digit code'));
         ui.values.code = '';
         ui.roomInfo = null;
         history.replaceState(null, '', `/r/${code}${location.search}`);
@@ -335,8 +359,8 @@
         return render();
       case 'leave':
         return askConfirm(
-          state.game ? '게임 중에 나가면 지금까지의 점수가 사라져요. 나갈까요?' : '방에서 나갈까요?',
-          '나가기',
+          state.game ? tr('게임 중에 나가면 지금까지의 점수가 사라져요. 나갈까요?', 'Leave now and lose your score?') : tr('방에서 나갈까요?', 'Leave the room?'),
+          tr('나가기', 'Leave'),
           async () => {
             await emit('room:leave');
             leaveRoom();
@@ -367,12 +391,12 @@
       case 'restart':
         return request('game:restart');
       case 'end':
-        return askConfirm('게임을 끝내고 모두 대기실로 돌아갈까요?', '게임 끝내기', () => request('game:end'));
+        return askConfirm(tr('게임을 끝내고 모두 대기실로 돌아갈까요?', 'End the game and bring everyone back to the lobby?'), tr('게임 끝내기', 'End game'), () => request('game:end'));
       case 'to-lobby':
         return request('game:end');
       case 'kick': {
         const id = data.id;
-        return askConfirm(`${person(id).name}님을 내보낼까요?`, '내보내기', () => request('player:kick', { playerId: id }));
+        return askConfirm(tr(`${person(id).name}님을 내보낼까요?`, `Remove ${person(id).name}?`), tr('내보내기', 'Remove'), () => request('player:kick', { playerId: id }));
       }
       case 'game': {
         const payload = { type: data.type };
@@ -547,7 +571,7 @@
     offline = false;
     if (route.view === 'screen') {
       const res = await emit('room:screen', { code: route.code });
-      ui.error = res.ok ? '' : res.error || '방을 찾을 수 없어요.';
+      ui.error = res.ok ? '' : said(res.error || '방을 찾을 수 없어요.');
     } else {
       const code = route.code || store.get(KEY.room);
       if (code) {
@@ -573,6 +597,7 @@
   socket.on('state', next => {
     const before = state;
     state = next;
+    state.catalog.games = state.catalog.games.map(inLang);
     clockOffset = next.now - Date.now();
     goToBoard(before);
     render();
@@ -588,19 +613,19 @@
   });
 
   socket.on('kicked', () => {
-    toast('방장이 방에서 내보냈어요.');
+    toast(tr('방장이 방에서 내보냈어요.', 'The host removed you from the room'));
     leaveRoom();
   });
 
   socket.on('replaced', () => {
     state = null;
-    ui.error = '다른 창에서 같은 참가자로 접속했어요.';
+    ui.error = tr('다른 창에서 같은 참가자로 접속했어요.', 'You opened this room in another window');
     render();
   });
 
   // ------------------------------------------------------------ render
 
-  const wholeHtml = () => (offline ? '<div class="offline">연결이 끊겼어요. 다시 연결하는 중...</div>' : '') + page() + confirmDialog();
+  const wholeHtml = () => (offline ? `<div class="offline">${tr('연결이 끊겼어요. 다시 연결하는 중...', 'Connection lost. Reconnecting...')}</div>` : '') + page() + confirmDialog();
 
   function render() {
     const active = document.activeElement;
@@ -694,12 +719,12 @@
     const now = Date.now() + clockOffset;
     for (const el of root.querySelectorAll('[data-deadline]')) {
       const left = Math.max(0, Math.ceil((Number(el.dataset.deadline) - now) / 1000));
-      el.textContent = `${left}초`;
+      el.textContent = `${left}${tr('초', 's')}`;
       el.classList.toggle('urgent', left <= 5);
     }
     for (const el of root.querySelectorAll('[data-from]')) {
       const left = Math.max(0, Math.ceil((Number(el.dataset.to) - now) / 1000));
-      el.textContent = now < Number(el.dataset.from) ? '곧 시작해요' : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+      el.textContent = now < Number(el.dataset.from) ? tr('곧 시작해요', 'Starting soon') : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
     }
   }
   setInterval(tick, 250);
@@ -725,7 +750,7 @@
         <div class="modal" role="dialog" aria-modal="true" data-act="none">
           <p class="modal-text">${esc(ui.confirm.message)}</p>
           <div class="modal-actions">
-            <button class="btn" data-act="confirm-cancel">취소</button>
+            <button class="btn" data-act="confirm-cancel">${tr('취소', 'Cancel')}</button>
             <button class="btn primary" data-act="confirm-ok">${esc(ui.confirm.okLabel)}</button>
           </div>
         </div>
@@ -740,17 +765,21 @@
 
   function page() {
     if (route.view === 'screen') {
-      if (!state) return `<main class="page"><div class="card center"><p class="big-text">큰 화면 연결 중...</p>${ui.error ? `<p class="error">${esc(ui.error)}</p>` : ''}</div></main>`;
+      if (!state) return `<main class="page"><div class="card center"><p class="big-text">${tr('큰 화면 연결 중...', 'Connecting...')}</p>${ui.error ? `<p class="error">${esc(ui.error)}</p>` : ''}</div></main>`;
       return state.game ? gamePage() : screenLobby();
     }
     // 홈페이지는 연결을 기다리지 않고 바로 보여준다 (들어가 있던 방이 있으면 그 방으로 돌아가는 중).
-    if (connecting && (route.view !== 'home' || store.get(KEY.room))) return '<main class="page"><div class="waiting">연결 중...</div></main>';
+    if (connecting && (route.view !== 'home' || store.get(KEY.room))) return `<main class="page"><div class="waiting">${tr('연결 중...', 'Connecting...')}</div></main>`;
     if (!state || !state.me) return route.view === 'join' ? joinPage() : homePage();
-    if (going || seatedAt(state.game)) return '<main class="page"><div class="waiting">판으로 가는 중...</div></main>';
+    if (going || seatedAt(state.game)) return `<main class="page"><div class="waiting">${tr('판으로 가는 중...', 'Going to the game...')}</div></main>`;
     return state.game ? gamePage() : lobbyPage();
   }
 
   // 자기 화면(info.page)이 있는 게임은 거기서 한다 (예: /alkkagi/r/코드). 자리가 있는 사람은 그리로 가고, 끝나면 그 화면이 이리로 돌려보낸다.
+  // 게임의 이름과 소개를 이 화면의 말로 (영어가 있는 게임만, games/*.js의 info.en)
+  function inLang(g) {
+    return EN && g.en ? { ...g, ...g.en } : g;
+  }
   const infoOf = g => (g && state.catalog.games.find(x => x.key === g.key)) || {};
   const seatedAt = g => Boolean(g && g.me && infoOf(g).page);
   let going = false;
@@ -769,7 +798,7 @@
 
   const GAME_LIST = (() => {
     try { return JSON.parse(document.getElementById('game-list').textContent); } catch { return []; }
-  })();
+  })().map(inLang);
 
   // 홈페이지에 보일 한 줄 소개. 그림은 public/covers/<key>.webp (1200x675)와 작은 <key>-s.webp (600x338).
   const HOME_LINE = {
@@ -798,8 +827,11 @@
   const SLIDE_MS = 7000;
 
   // 인원수는 홈페이지와 대기실이 같게: 실제로 시작할 수 있는 인원. 추천 인원은 다를 때만 '추천'을 붙여 따로 보여준다.
-  const peopleText = g => (g.minPlayers === g.maxPlayers ? `${g.minPlayers}명` : g.maxPlayers ? `${g.minPlayers}~${g.maxPlayers}명` : `${g.minPlayers}명부터`);
-  const adviceText = g => (g.maxPlayers || g.recommended === `${g.minPlayers}명 이상` ? '' : `추천 ${g.recommended}`);
+  const peopleText = g => {
+    if (EN) return `${g.minPlayers === g.maxPlayers ? g.minPlayers : g.maxPlayers ? `${g.minPlayers}–${g.maxPlayers}` : `${g.minPlayers}+`} players`;
+    return g.minPlayers === g.maxPlayers ? `${g.minPlayers}명` : g.maxPlayers ? `${g.minPlayers}~${g.maxPlayers}명` : `${g.minPlayers}명부터`;
+  };
+  const adviceText = g => (g.maxPlayers || g.recommended === `${g.minPlayers}명 이상` ? '' : tr(`추천 ${g.recommended}`, `Best with ${g.recommended}`));
 
   // 홈페이지의 게임 모두. 추천 게임(FEATURED)이 그 순서대로 먼저 오고, 그다음이 혼자서도 할 수 있는 게임(info.page, 방 만들기가 아니라 자기 시작 화면으로 간다)이다.
   const ALONE = { alkkagi: ['1~4명', '컴퓨터와도'], puzzle: ['1~2명', '혼자서도'], nap: ['1~10명', '혼자서도'] };
@@ -816,9 +848,9 @@
   const gamesOf = (list, kind) => list.filter(g => g.kinds.includes(kind));
 
   const deviceText = g => g.devices.map(d => (d === 'VR' ? '<b>VR</b>' : d)).join(' · ');
-  const wordmark = tag => `<${tag} class="hm-logo">놀게더</${tag}>`;
+  const wordmark = tag => `<${tag} class="hm-logo">${brand}</${tag}>`;
   // 나가는 단추는 어느 화면에서나 오른쪽 위 (대기실, 게임, 알까기도 같다).
-  const topWithExit = attrs => `<header class="hm-top">${wordmark('div')}<button type="button" class="hm-exit" ${attrs}>나가기</button></header>`;
+  const topWithExit = attrs => `<header class="hm-top">${wordmark('div')}<button type="button" class="hm-exit" ${attrs}>${tr('나가기', 'Exit')}</button></header>`;
   // 게임을 여는 단추: 자기 화면이 있으면 링크, 나머지는 그 게임이 골라진 방 만들기. kind = 만들 방의 종류 (링크는 주소 끝에 달아 보낸다)
   const gameOpen = (g, cls, inner, kind = 'meet') => (g.page
     ? `<a class="${cls}" href="${g.page}${esc(location.search)}${kind === 'meet' ? '' : `#${kind}`}">${inner}</a>`
@@ -1001,12 +1033,12 @@
               <h1>${esc(g.title)}</h1>
               <p class="meta">${[peopleText(g), g.minutes].map(esc).join(' · ')}</p>
               <p class="about">${esc(g.tagline)}</p>
-            </div>` : '<div class="head"><h1>방 만들기</h1></div>'}
-            <label for="name">내 닉네임</label>
-            <input class="hm-input" id="name" maxlength="10" placeholder="예) 김대리" autocomplete="off" enterkeyhint="${g ? 'go' : 'done'}">
-            ${g ? `
-            <button class="hm-btn accent" type="submit">이 게임으로 방 만들기</button>
-            <p class="hint">게임은 방에서도 바꿀 수 있어요</p>` : `
+            </div>` : `<div class="head"><h1>${tr('방 만들기', 'Create room')}</h1></div>`}
+            <label for="name">${tr('내 닉네임', 'Your nickname')}</label>
+            <input class="hm-input" id="name" maxlength="10" placeholder="${tr('예) 김대리', 'e.g. Alex')}" autocomplete="off" enterkeyhint="${g || vrmr ? 'go' : 'done'}">
+            ${g || vrmr ? `
+            <button class="hm-btn accent" type="submit">${g ? tr('이 게임으로 방 만들기', 'Create room') : tr('방 만들기', 'Create room')}</button>
+            <p class="hint">${g ? tr('게임은 방에서도 바꿀 수 있어요', 'You can change the game later') : tr('게임은 방에서 골라요', 'Pick the game in the room')}</p>` : `
             <div class="hm-kinds" role="group" aria-labelledby="kind-ask">
               <p class="ask" id="kind-ask">어떻게 놀까요?</p>
               ${KINDS.map(k => `<button type="button" class="hm-kind" data-act="create" data-kind="${k.key}"><span><b>${k.name}</b><small>${k.line}</small></span>${ARROW('M9 5l7 7-7 7')}</button>`).join('')}
@@ -1034,31 +1066,31 @@
       return shell(`
           <section class="hm-form">
             <div class="head">
-              <h1>방을 찾을 수 없어요</h1>
-              <p class="about">방이 끝났거나 링크가 틀렸어요<br>방 코드 ${esc(route.code)}</p>
+              <h1>${tr('방을 찾을 수 없어요', 'Room not found')}</h1>
+              <p class="about">${tr('방이 끝났거나 링크가 틀렸어요', 'It has ended, or the link is wrong')}<br>${tr('방 코드', 'Room code')} ${esc(route.code)}</p>
             </div>
-            <button type="button" class="hm-btn accent" data-act="go-home">처음 화면으로</button>
+            <button type="button" class="hm-btn accent" data-act="go-home">${tr('처음 화면으로', 'Go to home')}</button>
           </section>`);
     }
     let about = '';
-    if (info.status === 'loading') about = '방 정보를 불러오는 중...';
+    if (info.status === 'loading') about = tr('방 정보를 불러오는 중...', 'Loading the room...');
     if (info.status === 'ok') {
       const d = info.data;
       about = [
-        d.hostName ? `<b>${esc(d.hostName)}</b>님의 방` : `방 ${esc(route.code)}`,
-        `지금 ${Number(d.count) || 0}명`,
-        `${d.playing ? '하는 게임' : '고른 게임'}: ${esc(d.gameTitle)}`,
+        d.hostName ? `<b>${esc(d.hostName)}</b>${tr('님의 방', '’s room')}` : `${tr('방', 'Room')} ${esc(route.code)}`,
+        tr(`지금 ${Number(d.count) || 0}명`, `${Number(d.count) || 0} here`),
+        `${d.playing ? tr('하는 게임', 'Playing') : tr('고른 게임', 'Game')}: ${esc((homeGame(d.gameKey) || {}).title || d.gameTitle)}`,
       ].join(' · ');
     }
     return shell(`
           <form class="hm-form" data-act="join">
             <div class="head">
-              <h1>방 <b>${esc(route.code)}</b>에 초대받았어요</h1>
+              <h1>${tr(`방 <b>${esc(route.code)}</b>에 초대받았어요`, `You’re invited to room <b>${esc(route.code)}</b>`)}</h1>
               ${about ? `<p class="about">${about}</p>` : ''}
             </div>
-            <label for="name">내 닉네임</label>
-            <input class="hm-input" id="name" maxlength="10" placeholder="다른 사람에게 보일 이름" autocomplete="off" enterkeyhint="go">
-            <button class="hm-btn accent" type="submit">들어가기</button>
+            <label for="name">${tr('내 닉네임', 'Your nickname')}</label>
+            <input class="hm-input" id="name" maxlength="10" placeholder="${tr('다른 사람에게 보일 이름', 'Shown to other players')}" autocomplete="off" enterkeyhint="go">
+            <button class="hm-btn accent" type="submit">${tr('들어가기', 'Join')}</button>
           </form>`);
   }
 
@@ -1066,8 +1098,8 @@
     return `<div class="players">${state.players.map(p => `
       <span class="pchip ${p.connected ? '' : 'off'}">
         <span class="dot" style="background:${esc(p.color)}"></span>${esc(p.name)}
-        ${p.id === state.hostId ? '<span class="crown" title="방장">👑</span>' : ''}
-        ${allowKick && p.id !== meId() ? `<button class="kick" data-act="kick" data-id="${p.id}" aria-label="${esc(p.name)} 내보내기">×</button>` : ''}
+        ${p.id === state.hostId ? `<span class="crown" title="${tr('방장', 'Host')}">👑</span>` : ''}
+        ${allowKick && p.id !== meId() ? `<button class="kick" data-act="kick" data-id="${p.id}" aria-label="${esc(tr(`${p.name} 내보내기`, `Remove ${p.name}`))}">×</button>` : ''}
       </span>`).join('')}</div>`;
   }
 
@@ -1075,13 +1107,13 @@
     const selected = state.catalog.games.find(g => g.key === state.gameKey);
     const topbar = `
         <div class="topbar">
-          <div><div class="title">대기실</div><div class="sub">${esc(state.me.name)}님으로 참여 중</div></div>
-          <button class="btn ghost small" data-act="leave">나가기</button>
+          <div><div class="title">${tr('대기실', 'Lobby')}</div><div class="sub">${esc(tr(`${state.me.name}님으로 참여 중`, `Joined as ${state.me.name}`))}</div></div>
+          <button class="btn ghost small" data-act="leave">${tr('나가기', 'Leave')}</button>
         </div>`;
     const gameAbout = `
           <div class="picked-name">${esc(selected.title)}</div>
           <p class="hint">${esc(selected.tagline)}</p>
-          <div class="picked-meta">${[peopleText(selected), adviceText(selected), `약 ${selected.minutes}`].filter(Boolean).map(esc).join(' · ')}</div>`;
+          <div class="picked-meta">${[peopleText(selected), adviceText(selected), tr(`약 ${selected.minutes}`, `About ${selected.minutes}`)].filter(Boolean).map(esc).join(' · ')}</div>`;
 
     // 참가자: 방장이 고른 게임, 참가자, 기다리는 중. 게임 목록은 보여주지 않는다.
     if (!isHost()) {
@@ -1094,17 +1126,17 @@
         ${topbar}
         <section class="card picked">
           ${smallCover(selected.key, 'picked-pic')}
-          <div class="label">방장이 고른 게임</div>
+          <div class="label">${tr('방장이 고른 게임', 'The host picked')}</div>
           ${gameAbout}
           ${penaltyNote}
           ${seatingBlock(false)}
         </section>
         <section class="card">
-          <div class="label">참가자 ${state.players.length}명</div>
+          <div class="label">${tr(`참가자 ${state.players.length}명`, `Players ${state.players.length}`)}</div>
           ${playersBlock(false)}
-          <button class="btn ghost small invite-more" data-act="share">친구 더 부르기</button>
+          <button class="btn ghost small invite-more" data-act="share">${tr('친구 더 부르기', 'Invite more friends')}</button>
         </section>
-        <div class="waiting">방장이 게임을 시작하길 기다리는 중...</div>
+        <div class="waiting">${tr('방장이 게임을 시작하길 기다리는 중...', 'Waiting for the host to start...')}</div>
       </main>`;
     }
 
@@ -1116,10 +1148,10 @@
     const tooFew = connected < least;
     const tooMany = Boolean(selected.maxPlayers) && !selected.watch && connected > selected.maxPlayers;
     const enough = !tooFew && !tooMany;
-    let startLabel = '게임 시작';
-    if (tooFew) startLabel = `${least - connected}명 더 필요해요`;
-    else if (pairs && connected === 3) startLabel = '2:1로 시작';
-    else if (tooMany) startLabel = `${selected.maxPlayers}명까지 할 수 있어요`;
+    let startLabel = tr('게임 시작', 'Start game');
+    if (tooFew) startLabel = tr(`${least - connected}명 더 필요해요`, `Need ${least - connected} more`);
+    else if (pairs && connected === 3) startLabel = tr('2:1로 시작', 'Start 2 vs 1');
+    else if (tooMany) startLabel = tr(`${selected.maxPlayers}명까지 할 수 있어요`, `Up to ${selected.maxPlayers} players`);
     let notice = '';
     if (state.gameKey === 'balance' && connected === 2) notice = '2명이면 텔레파시가 더 재밌어요!';
     if (state.gameKey === 'image' && connected === 3) notice = '4명 이상이면 더 재밌어요!';
@@ -1137,33 +1169,33 @@
       <main class="page has-startbar">
         ${topbar}
 
-        <nav class="steps" aria-label="진행 순서">
-          ${step(1, '친구 부르기', 'invite')}<span class="arrow">→</span>${step(2, '게임 고르기', 'games')}<span class="arrow">→</span>${step(3, '시작')}
+        <nav class="steps" aria-label="${tr('진행 순서', 'Steps')}">
+          ${step(1, tr('친구 부르기', 'Invite'), 'invite')}<span class="arrow">→</span>${step(2, tr('게임 고르기', 'Pick a game'), 'games')}<span class="arrow">→</span>${step(3, tr('시작', 'Start'))}
         </nav>
 
         <section class="card center invite" id="invite">
-          <div class="invite-code"><span class="label">방 코드</span><span class="room-code">${esc(state.code)}</span></div>
+          <div class="invite-code"><span class="label">${tr('방 코드', 'Room code')}</span><span class="room-code">${esc(state.code)}</span></div>
           <div class="row" style="width:100%">
-            <button class="btn primary" style="flex:1" data-act="share">초대 링크 보내기</button>
-            <button class="btn" data-act="copy">복사</button>
+            <button class="btn primary" style="flex:1" data-act="share">${tr('초대 링크 보내기', 'Send invite link')}</button>
+            <button class="btn" data-act="copy">${tr('복사', 'Copy')}</button>
           </div>
           ${ui.showQr ? `
-          <img class="qr" src="/qr/${esc(state.code)}.svg" alt="입장 QR 코드">
+          <img class="qr" src="/qr/${esc(state.code)}.svg" alt="${tr('입장 QR 코드', 'QR code to join')}">
           <div class="link-text">${esc(state.joinUrl)}</div>` : ''}
           <div class="invite-links">
-            <button class="btn ghost small" data-act="toggle-qr">${ui.showQr ? 'QR 접기' : 'QR 크게 보기'}</button>
-            <a class="hint" href="${esc(state.screenUrl)}" target="_blank" rel="noopener">📺 TV 화면</a>
+            <button class="btn ghost small" data-act="toggle-qr">${ui.showQr ? tr('QR 접기', 'Hide QR') : tr('QR 크게 보기', 'Show QR')}</button>
+            <a class="hint" href="${esc(state.screenUrl)}" target="_blank" rel="noopener">📺 ${tr('TV 화면', 'TV screen')}</a>
           </div>
         </section>
 
         <section class="card">
-          <div class="label">참가자 ${state.players.length}명</div>
+          <div class="label">${tr(`참가자 ${state.players.length}명`, `Players ${state.players.length}`)}</div>
           ${playersBlock(true)}
-          ${state.players.length === 1 ? '<p class="hint">초대 링크를 보내면 친구가 바로 들어와요.</p>' : ''}
+          ${state.players.length === 1 ? `<p class="hint">${tr('초대 링크를 보내면 친구가 바로 들어와요.', 'Friends join right from the link')}</p>` : ''}
         </section>
 
         <section class="card" id="games">
-          <div class="label">게임 고르기</div>
+          <div class="label">${tr('게임 고르기', 'Pick a game')}</div>
           <div class="games">${gamesOf(state.catalog.games, state.kind).map(g => `
             <button class="game-tile ${g.key === state.gameKey ? 'on' : ''}" data-act="select-game" data-game="${g.key}" aria-pressed="${g.key === state.gameKey}">
               ${smallCover(g.key)}
@@ -1214,17 +1246,17 @@
     const playing = order.slice(0, seats);
     return `
       <div class="setting">
-        <div class="setting-label">자리</div>
+        <div class="setting-label">${tr('자리', 'Seats')}</div>
         ${state.gameKey === 'alkkagi'
-          ? row('<i class="ak-dot"></i>검은 돌', playing.filter((id, i) => i % 2 === 0)) + row('<i class="ak-dot white"></i>흰 돌', playing.filter((id, i) => i % 2 === 1))
-          : row('대결', playing)}
-        ${row('구경', order.slice(seats))}
-        ${enabled ? '<p class="hint">두 사람을 차례로 누르면 자리를 바꿔요.</p>' : ''}
+          ? row(`<i class="ak-dot"></i>${tr('검은 돌', 'Black')}`, playing.filter((id, i) => i % 2 === 0)) + row(`<i class="ak-dot white"></i>${tr('흰 돌', 'White')}`, playing.filter((id, i) => i % 2 === 1))
+          : row(tr('대결', 'Duel'), playing)}
+        ${row(tr('구경', 'Watching'), order.slice(seats))}
+        ${enabled ? `<p class="hint">${tr('두 사람을 차례로 누르면 자리를 바꿔요.', 'Tap two players to swap seats')}</p>` : ''}
       </div>`;
   }
 
   function settingsBlock(key, s, enabled) {
-    if (key === 'alkkagi') return chips('mode', '인원', [['one', '1:1'], ['two', '2:2']], s.mode, enabled);
+    if (key === 'alkkagi') return chips('mode', tr('인원', 'Teams'), [['one', tr('1:1', '1 vs 1')], ['two', tr('2:2', '2 vs 2')]], s.mode, enabled);
     if (key === 'whoami') {
       return [
         chips('category', '주제', [['random', '랜덤 (사람마다 다른 주제)'], ...state.catalog.whoami.categories.map(c => [c, c])], s.category, enabled, '랜덤이면 내 단어의 주제만 힌트로 보여줘요.'),
@@ -1314,10 +1346,10 @@
       <main class="page">
         <section class="card">
           <div class="screen-lobby">
-            <img class="qr" src="/qr/${esc(state.code)}.svg" alt="입장 QR 코드">
+            <img class="qr" src="/qr/${esc(state.code)}.svg" alt="${tr('입장 QR 코드', 'QR code to join')}">
             <div>
               ${wordmark('div')}
-              <p class="join-hint">폰 카메라로 QR을 찍거나, 아래 코드로 들어오세요</p>
+              <p class="join-hint">${tr('폰 카메라로 QR을 찍거나, 아래 코드로 들어오세요', 'Scan the QR with your phone, or enter the code')}</p>
               <div class="room-code">${esc(state.code)}</div>
               <p class="link-text" style="font-size:18px">${esc(state.joinUrl)}</p>
             </div>
@@ -1325,8 +1357,8 @@
         </section>
         <section class="card screen-next">
           <div>
-            <div class="label" style="font-size:20px">참가자 ${state.players.length}명 · 다음 게임: ${esc(selected.title)}</div>
-            ${state.players.length ? seatingBlock(false) || playersBlock(false) : '<p class="hint" style="font-size:20px">아직 아무도 없어요.</p>'}
+            <div class="label" style="font-size:20px">${tr(`참가자 ${state.players.length}명 · 다음 게임`, `Players ${state.players.length} · Next game`)}: ${esc(selected.title)}</div>
+            ${state.players.length ? seatingBlock(false) || playersBlock(false) : `<p class="hint" style="font-size:20px">${tr('아직 아무도 없어요.', 'No one here yet')}</p>`}
           </div>
           ${smallCover(selected.key)}
         </section>
@@ -1342,9 +1374,9 @@
     return `
       <main class="page">
         <div class="topbar">
-          <div><div class="title">${esc(info.title)}</div><div class="sub">${screen ? `방 코드 ${esc(state.code)}` : `${esc(state.me.name)}님`}</div></div>
-          ${isHost() ? '<button class="btn ghost small" data-act="end">게임 끝내기</button>' : ''}
-          ${state.me && !isHost() ? '<button class="btn ghost small" data-act="leave">나가기</button>' : ''}
+          <div><div class="title">${esc(info.title)}</div><div class="sub">${screen ? `${tr('방 코드', 'Room code')} ${esc(state.code)}` : `${esc(state.me.name)}${tr('님', '')}`}</div></div>
+          ${isHost() ? `<button class="btn ghost small" data-act="end">${tr('게임 끝내기', 'End game')}</button>` : ''}
+          ${state.me && !isHost() ? `<button class="btn ghost small" data-act="leave">${tr('나가기', 'Leave')}</button>` : ''}
         </div>
         ${body}
       </main>`;
@@ -2630,18 +2662,19 @@
     const { winner } = g.match;
     const all = g.match.stones.length / 2;
     const at = side => g.seats.filter(s => s.side === side);
-    const won = side => (g.team ? `${side ? '흰' : '검은'} 돌이` : `${esc(person(at(side)[0].id).name)}님이`);
-    const title = winner === null ? `${esc(person(g.up).name)}님 차례` : winner === 'draw' ? '무승부!' : `${won(winner)} 이겼어요!`;
+    const nameAt = side => esc(person(at(side)[0].id).name);
+    const won = side => (EN ? `${g.team ? ['Black', 'White'][side] : nameAt(side)} wins!` : `${g.team ? `${side ? '흰' : '검은'} 돌이` : `${nameAt(side)}님이`} 이겼어요!`);
+    const title = winner === null ? tr(`${esc(person(g.up).name)}님 차례`, `${esc(person(g.up).name)}’s turn`) : winner === 'draw' ? tr('무승부!', 'Draw!') : won(winner);
     const row = side => `
         <div class="line">
           ${at(side).map(s => pchip(s.id, s.away === null ? '' : 'off')).join('')}
-          <span class="ak-stones ${side ? 'white' : ''}" role="img" aria-label="남은 돌 ${g.left[side]}개">${Array.from({ length: all }, (_, i) => `<i class="${i < g.left[side] ? '' : 'gone'}"></i>`).join('')}</span>
+          <span class="ak-stones ${side ? 'white' : ''}" role="img" aria-label="${tr(`남은 돌 ${g.left[side]}개`, `Stones left: ${g.left[side]}`)}">${Array.from({ length: all }, (_, i) => `<i class="${i < g.left[side] ? '' : 'gone'}"></i>`).join('')}</span>
         </div>`;
     return `
-      <div class="phase-head"><div class="step">${winner === null ? '두는 중이에요' : '한 판이 끝났어요'}</div><h2>${title}</h2></div>
+      <div class="phase-head"><div class="step">${winner === null ? tr('두는 중이에요', 'Playing now') : tr('한 판이 끝났어요', 'Round over')}</div><h2>${title}</h2></div>
       <section class="card">${[0, 1].map(row).join('')}</section>
-      ${state.me ? `<a class="btn primary big" href="/alkkagi/r/${esc(state.code)}${esc(location.search)}">판 보기</a>
-      <div class="waiting">끝나면 대기실에서 같이 골라요</div>` : ''}`;
+      ${state.me ? `<a class="btn primary big" href="/alkkagi/r/${esc(state.code)}${esc(location.search)}">${tr('판 보기', 'Watch the board')}</a>
+      <div class="waiting">${tr('끝나면 대기실에서 같이 골라요', 'Pick the next game together after this')}</div>` : ''}`;
   }
 
   // ------------------------------------------------------------ 겨루기 (동물 쌓기, 동물 퍼즐 깨기)
@@ -2651,11 +2684,11 @@
   function versusPage(g) {
     const rope = g.key === 'puzzle';
     const [step, title] = {
-      gather: ['곧 겨뤄요', '모이는 중이에요'],
-      play: ['남은 시간', `<span class="vs-clock" data-from="${g.startAt}" data-to="${g.endAt}"></span>`],
-      result: ['한 판이 끝났어요', g.result && versusWinner(g, rope)],
+      gather: [tr('곧 겨뤄요', 'Starting soon'), tr('모이는 중이에요', 'Gathering players')],
+      play: [tr('남은 시간', 'Time left'), `<span class="vs-clock" data-from="${g.startAt}" data-to="${g.endAt}"></span>`],
+      result: [tr('한 판이 끝났어요', 'Round over'), g.result && versusWinner(g, rope)],
     }[g.phase];
-    const tag = s => (g.phase !== 'gather' ? '<b></b>' : `<b class="vs-tag">${s.ready && s.here ? '준비됐어요' : s.here ? '준비하는 중' : '오고 있어요'}</b>`);
+    const tag = s => (g.phase !== 'gather' ? '<b></b>' : `<b class="vs-tag">${s.ready && s.here ? tr('준비됐어요', 'Ready') : s.here ? tr('준비하는 중', 'Getting ready') : tr('오고 있어요', 'On the way')}</b>`);
     const who = s => `<span class="dot" style="background:${esc(person(s.id).color)}"></span><span class="vs-name">${esc(person(s.id).name)}</span>`;
     return `
       <div class="phase-head"><div class="step">${step}</div><h2>${title}</h2></div>
@@ -2667,13 +2700,13 @@
           <li data-seat="${s.id}" style="--i:${i}"><span class="pos"></span>${who(s)}<small></small>${tag(s)}</li>`).join('')}
         </ol>`}
       </section>
-      ${state.me ? '<div class="waiting">끝나면 대기실에서 같이 골라요</div>' : ''}`;
+      ${state.me ? `<div class="waiting">${tr('끝나면 대기실에서 같이 골라요', 'Pick the next game together after this')}</div>` : ''}`;
   }
 
   function versusWinner(g, rope) {
     const first = g.result.places.filter(p => p.place === 1);
-    if (first.length === 1) return `${esc(person(first[0].id).name)}님이 ${rope ? '이겼어요!' : '1등이에요!'}`;
-    return rope ? '비겼어요!' : '공동 1등이에요!';
+    if (first.length === 1) return tr(`${esc(person(first[0].id).name)}님이 ${rope ? '이겼어요!' : '1등이에요!'}`, `${esc(person(first[0].id).name)} wins!`);
+    return rope ? tr('비겼어요!', 'Draw!') : tr('공동 1등이에요!', 'Tied for 1st!');
   }
 
   function versusLive() {
@@ -2694,8 +2727,8 @@
       li.style.setProperty('--i', i);
       li.classList.toggle('first', place === 1 && s.score > 0);
       li.querySelector('.pos').textContent = place;
-      li.querySelector('b').textContent = `${s.score.toLocaleString('ko-KR')}점`;
-      li.querySelector('small').textContent = s.out && g.phase === 'play' ? '끝' : '';
+      li.querySelector('b').textContent = tr(`${s.score.toLocaleString('ko-KR')}점`, s.score.toLocaleString('en-US'));
+      li.querySelector('small').textContent = s.out && g.phase === 'play' ? tr('끝', 'Done') : '';
     });
   }
 

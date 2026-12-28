@@ -1291,6 +1291,8 @@ body.screen .tally-row .who { width: 180px; font-size: 22px; }
 
 .hm-top { height: 56px; display: flex; align-items: center; }
 .hm-logo { font-family: var(--display); font-size: 27px; font-weight: 400; line-height: 1; letter-spacing: -0.5px; white-space: nowrap; }
+/* VRMR Games에서는 영어 글씨로 (html.vrmr은 lang.js가 단다) */
+.vrmr .hm-logo { font-family: inherit; font-size: 21px; font-weight: 800; letter-spacing: -0.02em; }
 .hm-logo::after { content: ''; display: inline-block; width: 7px; height: 7px; margin-left: 4px; border-radius: 50%; background: var(--accent); }
 
 /* 단추와 입력칸 */

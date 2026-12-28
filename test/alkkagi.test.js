@@ -154,7 +154,7 @@ async function main() {
     async '대기실에서 시작, 링크와 코드'() {
       const host = person('만든이');
       const { code } = await host.create({ gameKey: 'alkkagi' });
-      assert.deepEqual(await info(code), { exists: true, hostName: '만든이', count: 1, gameTitle: '알까기', playing: false });
+      assert.deepEqual(await info(code), { exists: true, hostName: '만든이', count: 1, gameKey: 'alkkagi', gameTitle: '알까기', playing: false });
       assert.ok((await host.call('game:start')).error.includes('최소 2명'));
       assert.deepEqual(await visit(`/alkkagi/r/${code}?p=2`), [302, `/r/${code}?p=2`], '두기 전에는 알까기 주소로 와도 대기실로');
       assert.deepEqual(await visit('/alkkagi/r/0000'), [302, '/r/0000']);
