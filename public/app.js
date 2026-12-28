@@ -1069,7 +1069,7 @@
               <h1>${tr('방을 찾을 수 없어요', 'Room not found')}</h1>
               <p class="about">${tr('방이 끝났거나 링크가 틀렸어요', 'It has ended, or the link is wrong')}<br>${tr('방 코드', 'Room code')} ${esc(route.code)}</p>
             </div>
-            <button type="button" class="hm-btn accent" data-act="go-home">${tr('처음 화면으로', 'Go to home')}</button>
+            <button type="button" class="hm-btn accent" data-act="go-home">${tr('처음 화면으로', 'Go home')}</button>
           </section>`);
     }
     let about = '';
@@ -1085,7 +1085,7 @@
     return shell(`
           <form class="hm-form" data-act="join">
             <div class="head">
-              <h1>${tr(`방 <b>${esc(route.code)}</b>에 초대받았어요`, `You’re invited to room <b>${esc(route.code)}</b>`)}</h1>
+              <h1>${tr(`방 <b>${esc(route.code)}</b>에 초대받았어요`, `Invited to room <b>${esc(route.code)}</b>`)}</h1>
               ${about ? `<p class="about">${about}</p>` : ''}
             </div>
             <label for="name">${tr('내 닉네임', 'Your nickname')}</label>
@@ -2674,7 +2674,7 @@
       <div class="phase-head"><div class="step">${winner === null ? tr('두는 중이에요', 'Playing now') : tr('한 판이 끝났어요', 'Round over')}</div><h2>${title}</h2></div>
       <section class="card">${[0, 1].map(row).join('')}</section>
       ${state.me ? `<a class="btn primary big" href="/alkkagi/r/${esc(state.code)}${esc(location.search)}">${tr('판 보기', 'Watch the board')}</a>
-      <div class="waiting">${tr('끝나면 대기실에서 같이 골라요', 'Pick the next game together after this')}</div>` : ''}`;
+      <div class="waiting">${tr('끝나면 대기실에서 같이 골라요', 'Next game: pick it in the lobby')}</div>` : ''}`;
   }
 
   // ------------------------------------------------------------ 겨루기 (동물 쌓기, 동물 퍼즐 깨기)
@@ -2700,7 +2700,7 @@
           <li data-seat="${s.id}" style="--i:${i}"><span class="pos"></span>${who(s)}<small></small>${tag(s)}</li>`).join('')}
         </ol>`}
       </section>
-      ${state.me ? `<div class="waiting">${tr('끝나면 대기실에서 같이 골라요', 'Pick the next game together after this')}</div>` : ''}`;
+      ${state.me ? `<div class="waiting">${tr('끝나면 대기실에서 같이 골라요', 'Next game: pick it in the lobby')}</div>` : ''}`;
   }
 
   function versusWinner(g, rope) {
