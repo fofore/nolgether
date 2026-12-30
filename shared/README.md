@@ -1,13 +1,13 @@
 # shared: 놀이들이 함께 쓰는 것
 
 - `room/` 방에서 겨루기, 시작·모이는 중·결과 화면. `table/` 판을 두 손으로 옮기고 키우기.
-- `lang.js` 화면의 말. 놀게더는 한국어, VRMR Games(vrmrgames.com)는 영어.
+- `lang.js` 화면의 말. 놀게더는 한국어, VRMR Games(vrmrgames.com, `../vrmrgames` 폴더)는 영어. 그 사이트는 여기서 만든 놀이를 가져가 쓴다.
 
 ## 한국어와 영어
-- 어느 말인지는 `public/lang.js`가 정한다: 사이트 주소, 그다음 주소 끝의 `?lang=en` / `?lang=ko` (그 탭에서만).
+- 어느 말인지는 `public/lang.js`가 정한다: 사이트, 그다음 주소 끝의 `?lang=en` / `?lang=ko` (그 탭에서만).
 - 코드의 글은 둘을 나란히 적는다: `tr('내 차례', 'Your turn')`. 새 글을 넣을 때도 언제나 둘 다.
 - HTML의 글: `<button data-en="Exit">나가기</button>`. aria-label은 `data-en-label`, placeholder는 `data-en-hint`, 사이트 이름은 `data-brand`.
-- 컴퓨터에서 보기: `http://localhost:3000/alkkagi/?lang=en`, VRMR Games로 보기: `http://vrmrgames.localhost:3000/alkkagi/`
+- 컴퓨터에서 보기: `http://localhost:3000/alkkagi/?lang=en`, VRMR Games로 보기: `../vrmrgames`에서 `npm run dev`
 
 ## 영어로 쓰는 법
 - 짧게 한 줄. 첫 글자만 대문자 (`Play again`). 마침표는 안 쓴다. 이름은 Alkkagi, Animal Match, Animal Stack.

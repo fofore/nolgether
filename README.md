@@ -201,7 +201,9 @@ npm start
 
 | 경로 | 내용 |
 |---|---|
-| `server.js` | 웹 서버, 방 관리(생성·입장·재접속·방장 위임·강퇴), 실시간 동기화 |
+| `server.js` | 놀게더의 웹 서버: 화면, 링크 미리보기, 게임 주소 |
+| `rooms.js` | 방 관리(생성·입장·재접속·방장 위임·강퇴), 실시간 동기화. 놀게더와 VRMR Games의 방 서버가 함께 쓴다 |
+| `vrmr-rooms.js` | VRMR Games(vrmrgames.com, `../vrmrgames` 폴더)의 방 서버. 놀게더와 따로 돌고 방도 섞이지 않는다. 실행: `node vrmr-rooms.js` |
 | `games/*.js` | 게임별 규칙과 화면에 보낼 상태 (chosung, liar, mafia, whoami, balance, majority, image, nunchi, society, ghost, telepathy, weknow, alkkagi, nap, puzzle). `versus.js`는 nap과 puzzle이 같이 쓰는 심판 |
 | `data/chosung.json` | 초성 배틀 13개 주제 495단어 |
 | `data/whoami.json` | 나는 누구게? 전용 쉬운 단어 12개 주제 360단어 |
@@ -209,13 +211,13 @@ npm start
 | `data/weknow.json` | 우리 얼마나 알까 4개 주제 80문제 |
 | `data/image.json` | 이미지 게임 질문 순한맛 125개, 매운맛 67개 |
 | `public/` | 폰 화면과 큰 화면 (한 페이지 앱) |
-| `public/vrmr/` | VRMR Games(vrmrgames.com)의 첫 화면. 게임을 올릴 때는 `home.js`의 `GAMES`에 한 줄. 컴퓨터에서 보기: `http://vrmrgames.localhost:3000/`, 인터넷에서 미리 보기: `/vrmr/` |
 | `alkkagi/` | 알까기의 화면(판, 조작, 컴퓨터)과 물리. 만든 파일은 `public/alkkagi/` |
 | `nap/`, `puzzle/` | 동물 쌓기와 동물 퍼즐 깨기의 화면. 만든 파일은 `public/nap/`, `public/puzzle/` |
 | `shared/room/` | 두 게임이 같이 쓰는 겨루기 방: 연결, 시작·모임·결과 화면, 가짜 판으로 해 보기(`dev/`) |
 | `test/flow.test.js` | 가상 참가자로 열두 게임을 끝까지 진행하는 테스트 (`npm test`) |
 | `test/alkkagi.test.js` | 방의 종류, 알까기를 대기실에서 시작해 돌아오기까지 (`npm test`) |
 | `test/versus.test.js` | 동물 쌓기와 동물 퍼즐 깨기의 겨루기: 모이기, 점수, 결과, 다시 하기, 나가기, 끊김, 열 사람 (`npm test`) |
+| `test/vrmr-rooms.test.js` | VRMR Games의 방 서버: 받아 주는 사이트, 초대 링크, 게임 셋 (`npm test`) |
 | `render.yaml` | Render 배포 설정 |
 
 같은 브라우저에서 여러 참가자로 테스트하려면 주소 뒤에 `?p=2`, `?p=3`처럼 붙이면 됩니다.

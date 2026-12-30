@@ -2,12 +2,12 @@
   'use strict';
 
   // 화면의 말과 사이트 이름은 lang.js가 정한다. 영어는 VR·MR 게임을 하는 길(방 만들기, 초대, 대기실, 구경)에만 있다.
-  const { lang, vrmr, brand, dress } = window.LANG;
+  const { lang, vrmr, brand, rooms, dress } = window.LANG;
   const EN = lang === 'en';
   const tr = (ko, en) => (EN ? en : ko);
   dress();
 
-  const socket = io();
+  const socket = io(rooms || undefined);
   const root = document.getElementById('app');
   const dock = document.getElementById('dock');
   const toastEl = document.getElementById('toast');
@@ -73,6 +73,7 @@
   let clockOffset = 0;
   let offline = false;
   let connecting = true;
+  let waking = false; // 방 서버가 쉬다가 깨는 중
   const ui = {
     values: { name: store.get(KEY.name) || '', code: '' },
     holding: false,
@@ -98,7 +99,7 @@
     ui.homeKind = kindOr(making[2]);
     if (!vrmr) history.replaceState(null, '', `/${location.search}`);
   }
-  // VRMR Games의 첫 화면은 다른 페이지다 (public/vrmr). 할 말이 있으면 남겨서 거기서 보여준다.
+  // VRMR Games의 첫 화면은 다른 페이지다 (../vrmrgames). 할 말이 있으면 남겨서 거기서 보여준다.
   function goVrmrHome(note) {
     if (note) try { sessionStorage.setItem('nolgether.note', note); } catch { /* 저장 불가 환경 */ }
     location.replace(`/${location.search}`);
@@ -156,7 +157,26 @@
     toast.timer = setTimeout(() => { toastEl.hidden = true; }, 2600);
   }
 
-  function emit(event, payload = {}) {
+  // 방 서버가 따로 있는 사이트(VRMR Games)에서는 쉬던 서버가 깨는 데 1분쯤 걸린다. 이어질 때까지 기다렸다가 보낸다.
+  const WAKE_MS = 90000;
+  const linked = () => new Promise(resolve => {
+    if (socket.connected) return resolve();
+    const done = () => {
+      clearTimeout(late);
+      socket.off('connect', done);
+      resolve();
+    };
+    const late = setTimeout(done, WAKE_MS);
+    socket.on('connect', done);
+  });
+  if (rooms) setTimeout(() => {
+    if (socket.connected || !connecting) return;
+    waking = true;
+    render();
+  }, 2500);
+
+  async function emit(event, payload = {}) {
+    if (rooms) await linked();
     return new Promise(resolve => {
       socket.timeout(8000).emit(event, payload, (err, res) => {
         if (err) resolve({ ok: false, error: tr('서버 응답이 없어요. 연결을 확인해 주세요.', 'No answer. Check your connection') });
@@ -195,7 +215,7 @@
   // 초대 링크 화면에서 보여줄 방 정보(방장 이름, 인원, 고른 게임)를 서버에서 한 번 받아 온다.
   function loadRoomInfo(code) {
     ui.roomInfo = { code, status: 'loading', data: null };
-    fetch(`/api/room/${code}`, { cache: 'no-store' })
+    fetch(`${rooms}/api/room/${code}`, { cache: 'no-store' })
       .then(async res => {
         if (res.status === 404) return { status: 'missing', data: null };
         if (!res.ok) throw new Error(String(res.status));
@@ -576,6 +596,7 @@
 
   socket.on('connect', async () => {
     offline = false;
+    waking = false;
     if (route.view === 'screen') {
       const res = await emit('room:screen', { code: route.code });
       ui.error = res.ok ? '' : said(res.error || '방을 찾을 수 없어요.');
@@ -633,7 +654,7 @@
 
   // ------------------------------------------------------------ render
 
-  const wholeHtml = () => (offline ? `<div class="offline">${tr('연결이 끊겼어요. 다시 연결하는 중...', 'Connection lost. Reconnecting...')}</div>` : '') + page() + confirmDialog();
+  const wholeHtml = () => (offline ? `<div class="offline">${tr('연결이 끊겼어요. 다시 연결하는 중...', 'Connection lost. Reconnecting...')}</div>` : '') + (waking ? `<div class="offline waking">${tr('방 서버를 여는 중이에요. 1분까지 걸려요', 'Opening the room server. Up to a minute')}</div>` : '') + page() + confirmDialog();
 
   function render() {
     const active = document.activeElement;
@@ -1188,7 +1209,7 @@
             <button class="btn" data-act="copy">${tr('복사', 'Copy')}</button>
           </div>
           ${ui.showQr ? `
-          <img class="qr" src="/qr/${esc(state.code)}.svg" alt="${tr('입장 QR 코드', 'QR code to join')}">
+          <img class="qr" src="${rooms}/qr/${esc(state.code)}.svg" alt="${tr('입장 QR 코드', 'QR code to join')}">
           <div class="link-text">${esc(state.joinUrl)}</div>` : ''}
           <div class="invite-links">
             <button class="btn ghost small" data-act="toggle-qr">${ui.showQr ? tr('QR 접기', 'Hide QR') : tr('QR 크게 보기', 'Show QR')}</button>
@@ -1354,7 +1375,7 @@
       <main class="page">
         <section class="card">
           <div class="screen-lobby">
-            <img class="qr" src="/qr/${esc(state.code)}.svg" alt="${tr('입장 QR 코드', 'QR code to join')}">
+            <img class="qr" src="${rooms}/qr/${esc(state.code)}.svg" alt="${tr('입장 QR 코드', 'QR code to join')}">
             <div>
               ${wordmark('div')}
               <p class="join-hint">${tr('폰 카메라로 QR을 찍거나, 아래 코드로 들어오세요', 'Scan the QR with your phone, or enter the code')}</p>

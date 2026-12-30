@@ -832,6 +832,8 @@ body.screen .big-score { font-size: 120px; }
   font-weight: 700;
   z-index: 10;
 }
+/* 오류가 아니라 방 서버가 깨어나는 중 */
+.offline.waking { background: #2b3438; color: #eef2f1; }
 
 .modal-backdrop {
   position: fixed;

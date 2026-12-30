@@ -1,6 +1,6 @@
 // 방에서 겨루는 동안 서버와 이야기하는 쪽. 끊겼다 돌아오고 새로 잇는 법은 알까기(alkkagi/src/online.ts)에서 가져왔다.
 // 서버는 언제나 판 전체의 모습(Table)을 보내고, 그 사이의 점수는 signal로 온다. 둘 다 table에 넣어 두므로 화면은 table만 보면 된다.
-import { tr } from '../lang.js';
+import { ROOMS, tr } from '../lang.js';
 
 interface Socket {
   readonly connected: boolean;
@@ -12,7 +12,7 @@ interface Socket {
 }
 declare global {
   interface Window {
-    io?: (o: object) => Socket;
+    io?: (url: string | undefined, o: object) => Socket;
   }
 }
 
@@ -94,7 +94,7 @@ export function roomCode(): string | null {
 }
 
 let library: Promise<void> | null = null;
-/** 서버와 이야기하는 도구는 서버가 내주는 것을 그대로 쓴다 (판이 언제나 맞는다). 혼자 할 때는 받지 않는다 */
+/** 방 서버와 이야기하는 도구는 사이트에 있는 것을 쓴다 (서버의 것과 판이 같다). 혼자 할 때는 받지 않는다 */
 function load(): Promise<void> {
   return (library ??= new Promise<void>((done, fail) => {
     const s = document.createElement('script');
@@ -194,7 +194,7 @@ export class RoomLink {
       setTimeout(() => void this.enter(), 2000);
       return;
     }
-    const s = window.io!({ forceNew: true, reconnectionDelay: 400, reconnectionDelayMax: 3000 });
+    const s = window.io!(ROOMS, { forceNew: true, reconnectionDelay: 400, reconnectionDelayMax: 3000 });
     this.socket = s;
     const on = (event: string, f: (msg: never) => void): void => s.on(event, (msg) => s === this.socket && f(msg));
     on('connect', () => void this.back());

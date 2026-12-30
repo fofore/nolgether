@@ -3,7 +3,7 @@
 // 서버는 언제나 판 전체의 모습을 보낸다. 화면의 판이 그보다 한 수 뒤면 그 수를 굴려 보여 주고, 더 다르면 그대로 옮긴다.
 // 판의 자리는 두 편이 마주 앉은 모양이라, 흰 돌 편(side 1)은 반 바퀴 돌려 받는다: 우리 돌이 언제나 내 앞이다.
 // 자리가 없는 사람이 이 주소로 오면 구경한다 (table.me가 없다). 검은 돌 쪽에서 본다.
-import { tr } from '../../shared/lang.js';
+import { ROOMS, tr } from '../../shared/lang.js';
 import type { Flow, Rival } from './flow.ts';
 import { CLASSIC, createMatch, type Match, type Shot } from './sim/index.js';
 
@@ -17,7 +17,7 @@ interface Socket {
 }
 declare global {
   interface Window {
-    io?: (o: object) => Socket;
+    io?: (url: string | undefined, o: object) => Socket;
   }
 }
 
@@ -82,7 +82,7 @@ const AIM = { gap: 70, still: 900, gone: 2600 } as const;
 const NEWS_MS = 4000;
 
 let library: Promise<void> | null = null;
-/** 서버와 이야기하는 도구는 서버가 내주는 것을 그대로 쓴다 (판이 언제나 맞는다). 컴퓨터와 둘 때는 받지 않는다 */
+/** 방 서버와 이야기하는 도구는 사이트에 있는 것을 쓴다 (서버의 것과 판이 같다). 컴퓨터와 둘 때는 받지 않는다 */
 function load(): Promise<void> {
   return (library ??= new Promise<void>((done, fail) => {
     const s = document.createElement('script');
@@ -178,7 +178,7 @@ export class Online implements Rival {
       setTimeout(() => void this.enter(), 2000);
       return;
     }
-    const s = window.io!({ forceNew: true });
+    const s = window.io!(ROOMS, { forceNew: true });
     this.socket = s;
     const on = (event: string, f: (msg: never) => void): void => s.on(event, (msg) => s === this.socket && f(msg));
     on('connect', () => void this.back());
