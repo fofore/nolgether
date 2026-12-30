@@ -209,6 +209,7 @@ npm start
 | `data/weknow.json` | 우리 얼마나 알까 4개 주제 80문제 |
 | `data/image.json` | 이미지 게임 질문 순한맛 125개, 매운맛 67개 |
 | `public/` | 폰 화면과 큰 화면 (한 페이지 앱) |
+| `public/vrmr/` | VRMR Games(vrmrgames.com)의 첫 화면. 게임을 올릴 때는 `home.js`의 `GAMES`에 한 줄. 컴퓨터에서 보기: `http://vrmrgames.localhost:3000/`, 인터넷에서 미리 보기: `/vrmr/` |
 | `alkkagi/` | 알까기의 화면(판, 조작, 컴퓨터)과 물리. 만든 파일은 `public/alkkagi/` |
 | `nap/`, `puzzle/` | 동물 쌓기와 동물 퍼즐 깨기의 화면. 만든 파일은 `public/nap/`, `public/puzzle/` |
 | `shared/room/` | 두 게임이 같이 쓰는 겨루기 방: 연결, 시작·모임·결과 화면, 가짜 판으로 해 보기(`dev/`) |

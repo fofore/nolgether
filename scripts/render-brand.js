@@ -1,7 +1,7 @@
 'use strict';
 
 // brand/*.html 을 헤드리스 Edge(또는 Chrome)로 찍어서 public/ 의 미리보기 이미지와 아이콘을 만든다.
-// 사용: npm run brand   (브라우저 경로를 직접 지정하려면 BROWSER 환경변수)
+// 사용: npm run brand   (VRMR Games 것만: npm run brand -- vrmr. 브라우저 경로를 직접 지정하려면 BROWSER 환경변수)
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -33,7 +33,12 @@ const SHOTS = [
   { html: 'icon.html', file: 'icon-192.png', w: 192, h: 192 },
   { html: 'icon.html', file: 'apple-touch-icon.png', w: 180, h: 180 },
   { html: 'icon.html', file: 'favicon-32.png', w: 32, h: 32 },
-];
+  { html: 'vrmr-og.html', file: 'vrmr/og-image.png', w: 1200, h: 630 },
+  { html: 'vrmr-icon.html', file: 'vrmr/icon-512.png', w: 512, h: 512 },
+  { html: 'vrmr-icon.html', file: 'vrmr/icon-192.png', w: 192, h: 192 },
+  { html: 'vrmr-icon.html', file: 'vrmr/apple-touch-icon.png', w: 180, h: 180 },
+  { html: 'vrmr-icon.html', file: 'vrmr/favicon-32.png', w: 32, h: 32 },
+].filter(s => s.file.startsWith(process.argv[2] || ''));
 
 // Windows의 Edge는 실행 파일이 먼저 끝나고 하위 프로세스가 나중에 파일을 쓴다. 파일 크기가 멈출 때까지 기다린다.
 function waitForFile(file, timeoutMs = 30000) {

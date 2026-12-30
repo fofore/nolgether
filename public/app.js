@@ -96,7 +96,12 @@
     ui.homeMode = 'create';
     ui.homeGame = making[1];
     ui.homeKind = kindOr(making[2]);
-    history.replaceState(null, '', `/${location.search}`);
+    if (!vrmr) history.replaceState(null, '', `/${location.search}`);
+  }
+  // VRMR Games의 첫 화면은 다른 페이지다 (public/vrmr). 할 말이 있으면 남겨서 거기서 보여준다.
+  function goVrmrHome(note) {
+    if (note) try { sessionStorage.setItem('nolgether.note', note); } catch { /* 저장 불가 환경 */ }
+    location.replace(`/${location.search}`);
   }
 
   // 카카오톡 인앱 브라우저 등에서는 window.confirm이 막혀 있어서 화면 안에 직접 띄운다.
@@ -174,8 +179,9 @@
     route.code = code;
   }
 
-  function leaveRoom() {
+  function leaveRoom(note) {
     store.del(KEY.room);
+    if (vrmr) return goVrmrHome(note);
     state = null;
     ui.homeMode = null;
     ui.homeGame = null;
@@ -316,6 +322,7 @@
       case 'home-slide':
         return showSlide(data.to === undefined ? ui.slide + Number(data.step) : Number(data.to), true);
       case 'home-mode': {
+        if (vrmr && !data.mode) return goVrmrHome();
         if (data.mode && !ui.homeMode) ui.homeScroll = window.scrollY; // 뒤로 오면 보던 자리로
         ui.homeMode = data.mode || null;
         ui.homeGame = data.game || null;
@@ -613,8 +620,9 @@
   });
 
   socket.on('kicked', () => {
-    toast(tr('방장이 방에서 내보냈어요.', 'The host removed you from the room'));
-    leaveRoom();
+    const note = tr('방장이 방에서 내보냈어요.', 'The host removed you from the room');
+    toast(note);
+    leaveRoom(note);
   });
 
   socket.on('replaced', () => {
@@ -861,7 +869,7 @@
   const smallCover = (key, cls = '') => `<img class="${cls}" src="/covers/${esc(key)}-s.webp" width="600" height="338" alt="" decoding="sync" onerror="this.remove()">`;
 
   function homePage() {
-    if (ui.homeMode === 'create') return createPage();
+    if (ui.homeMode === 'create' || vrmr) return createPage();
     return `
       <main class="hm">
         <header class="hm-top">${wordmark('h1')}</header>

@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0c111b">
+  <meta name="color-scheme" content="dark">
+  <title>VRMR Games</title>
+  <!-- 게임의 [방 만들기]는 /#make/게임 을 연다. 방을 만드는 화면은 대기실(public/app.js)에 있다. -->
+  <script>if (/^#make\//.test(location.hash)) location.replace('/make' + location.search + location.hash);</script>
+  <!-- 화면의 말과 사이트 이름 (public/lang.js) -->
+  <script src="/lang.js"></script>
+  <!--META-->
+  <link rel="icon" type="image/png" sizes="32x32" href="/vrmr/favicon-32.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="/vrmr/icon-192.png">
+  <link rel="apple-touch-icon" href="/vrmr/apple-touch-icon.png">
+  <link rel="manifest" href="/vrmr/manifest.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&family=Gabarito:wght@600;700;800&display=swap">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="/vrmr/home.css">
+</head>
+<!-- 글은 영어로 적고, 한국어는 바로 옆 data-ko에 적는다. 게임 목록과 고르는 단추는 home.js에 있다. -->
+<body>
+  <div class="hero">
+    <picture><source media="(max-width:760px)" srcset="/vrmr/img/hero-tall.webp"><img src="/vrmr/img/hero.webp" alt="" fetchpriority="high"></picture>
+    <header>
+      <a class="mark" href="#"><b>VRMR</b> Games</a>
+      <nav>
+        <a href="#games" data-ko="게임">Games</a>
+        <a href="#how" data-ko="하는 법">How it works</a>
+        <a href="#friends" data-ko="함께 하기">Play together</a>
+      </nav>
+      <div class="lang">
+        <button type="button" data-lang="en" lang="en">English</button>
+        <button type="button" data-lang="ko" lang="ko">한국어</button>
+      </div>
+    </header>
+    <div class="say">
+      <h1 data-ko="<em>설치 없이</em> 바로 하는<br>VR·MR 게임">VR and MR games.<br><em>Nothing to install.</em></h1>
+      <p data-ko="VR 기기 브라우저에 주소만 입력하면 바로 플레이 가능">Type the address in your VR browser and play.</p>
+      <div class="act">
+        <a class="go" href="#games" data-ko="게임 고르기">Browse games</a>
+        <ul class="free">
+          <li><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 10.5l4.3 4.3L16.5 5.5"/></svg><span data-ko="설치 없음">No install</span></li>
+          <li><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 10.5l4.3 4.3L16.5 5.5"/></svg><span data-ko="바로 시작">Instant start</span></li>
+          <li><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 10.5l4.3 4.3L16.5 5.5"/></svg><span data-ko="모바일·PC">Mobile &amp; PC</span></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <main>
+    <section id="games">
+      <h2 data-ko="골라서 바로 하기">Pick one and play</h2>
+      <div class="bar">
+        <div class="row"><b id="by-genre" data-ko="장르">Genre</b><div class="chips" id="genre" role="group" aria-labelledby="by-genre"></div></div>
+        <div class="row"><b id="by-way" data-ko="방식">Play</b><div class="chips" id="ways" role="group" aria-labelledby="by-way"></div></div>
+      </div>
+      <div class="shelf" id="shelf"></div>
+      <p class="more" data-ko="새 게임이 계속 들어와요. 내려받을 것 없이 여기에 바로 나타나요.">New games keep arriving. They just appear here, with no updates to download.</p>
+    </section>
+
+    <section id="how">
+      <div class="easy">
+        <div>
+          <h2 data-ko="주소만 열면 끝">Open the address. That is all.</h2>
+          <p data-ko="스토어에서 찾지 않아도, 내려받고 기다리지 않아도 돼요. VR 기기가 없으면 같은 주소를 폰이나 PC로 열면 돼요.">No store to search and no download to wait for. No headset today? The same address works on a phone or PC.</p>
+          <div class="both">
+            <b>VR</b><span data-ko="다른 세상 속으로 들어가서 해요.">Step inside another world.</span>
+            <b>MR</b><span data-ko="현실 공간에 게임이 나타나요.">The game appears in the real space around you.</span>
+          </div>
+        </div>
+        <div>
+          <div class="addr"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg><span>vrmrgames.com</span></div>
+          <ol>
+            <li data-ko="VR 기기 브라우저를 열어요">Open your VR browser</li>
+            <li data-ko="이 주소를 입력해요">Type this address</li>
+            <li data-ko="게임을 누르면 시작해요">Tap a game and it starts</li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <section id="friends">
+      <div class="with">
+        <div>
+          <h2 data-ko="친구도 설치할 것이 없어요">Friends install nothing either</h2>
+          <p data-ko="방 번호 네 자리만 보내세요. VR 기기와 폰으로 같은 게임을 해요.">Send them the four-digit room code. One in a headset, one on a phone, same game.</p>
+        </div>
+        <form id="join">
+          <input id="code" name="code" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" enterkeyhint="go" required aria-label="Room code" placeholder="Room code">
+          <button class="go" data-ko="들어가기">Join</button>
+        </form>
+      </div>
+    </section>
+  </main>
+  <footer><b>VRMR Games</b><span data-ko="브라우저에서 바로 해요">Play right in your browser</span></footer>
+  <script src="/vrmr/home.js"></script>
+</body>
+</html>

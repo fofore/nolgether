@@ -31,6 +31,8 @@
     }
     // 창 제목: "알까기 - 놀게더"
     if (root === document) document.title = document.title.replace(/놀게더$/, brand);
+    // 놀이마다 적혀 있는 놀게더의 탭 그림도 바꾼다
+    if (root === document && vrmr) for (const e of root.querySelectorAll('link[rel=icon][type="image/svg+xml"]')) { e.type = 'image/png'; e.href = '/vrmr/favicon-32.png'; }
   }
   window.LANG = { lang, vrmr, brand, dress };
 })();

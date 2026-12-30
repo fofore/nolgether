@@ -99,6 +99,7 @@ const DEFAULT_PREVIEW = {
 const VRMR_PREVIEW = {
   title: 'VRMR Games - VR and MR games. Nothing to install',
   description: 'Type the address in your VR browser and play. Also on mobile and PC.',
+  image: '/vrmr/og-image.png',
 };
 
 function escapeAttr(text) {
@@ -147,7 +148,7 @@ function metaTags(site, p) {
   ]);
 }
 
-// 그림은 그 게임의 표지. 사이트의 그림은 첫 화면을 붙일 때 함께 넣는다
+// 그림은 그 게임의 표지, 첫 화면은 사이트의 그림
 function vrmrTags(site, p) {
   return [
     ['property', 'og:type', 'website'],
@@ -178,7 +179,22 @@ function renderIndex(req, res) {
 
 app.disable('x-powered-by');
 app.get('/healthz', (req, res) => res.json({ ok: true, rooms: rooms.size }));
-app.get(['/', '/index.html', '/r/:code', '/screen/:code'], renderIndex);
+// VRMR Games의 첫 화면은 따로 있다 (public/vrmr). 주소를 연결하기 전에는 놀게더 주소의 /vrmr/ 에서 미리 본다: 검색에는 나오지 않게.
+const VRMR_HOME = fs.readFileSync(path.join(PUBLIC_DIR, 'vrmr', 'index.html'), 'utf8');
+const vrmrOnly = fn => (req, res, next) => (siteOf(req.headers.host).vrmr ? fn(req, res) : next());
+app.get(['/', '/index.html'], vrmrOnly((req, res) => {
+  const site = siteOf(req.headers.host);
+  sendPage(res, VRMR_HOME, site, previewFor(site, '/', null));
+}));
+app.get(['/vrmr', '/vrmr/index.html'], vrmrOnly((req, res) => res.redirect(302, '/')), (req, res) => {
+  res.set('X-Robots-Tag', 'noindex');
+  sendPage(res, VRMR_HOME, VRMR, previewFor(VRMR, '/', null));
+});
+// 어느 화면이나 같은 이름으로 부르는 그림을 VRMR Games의 것으로
+app.get(['/favicon-32.png', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png', '/og-image.png', '/manifest.webmanifest'],
+  vrmrOnly((req, res) => res.sendFile(path.join(PUBLIC_DIR, 'vrmr', req.path))));
+// /make 는 방 만들기 (VRMR Games의 / 에는 대기실 화면이 없어서 따로 연다)
+app.get(['/', '/index.html', '/make', '/r/:code', '/screen/:code'], renderIndex);
 // 초대 링크로 들어온 사람에게 보여줄 방 정보. 누구나 볼 수 있는 내용(방장 이름, 인원, 게임)만 준다.
 app.get('/api/room/:code', (req, res) => {
   res.set('Cache-Control', 'no-store');
