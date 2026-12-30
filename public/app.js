@@ -50,7 +50,8 @@
   const HOME_TABS = [
     { key: 'all', name: '전체', lead: '지금 할 수 있는 게임 모두' },
     { key: 'meet', name: '모여서 놀기', lead: '한자리에서 각자 폰으로' },
-    { key: 'online', name: '멀리서 놀기', lead: '혼자 또는 온라인으로' },
+    { key: 'online', name: '멀리서 놀기', lead: '온라인으로 친구와' },
+    { key: 'solo', name: '혼자 놀기', lead: '방 없이 바로 시작' },
     { key: 'vr', name: 'VR·MR', lead: 'VR 기기, PC, 모바일 모두 돼요' },
   ];
   // 방의 종류. 방을 만들 때 고르고, 대기실에는 그 종류의 게임만 보인다 (어느 게임이 어디에 드는지는 games/*.js의 info.kinds).
@@ -81,7 +82,8 @@
     error: '',
     confirm: null, // { message, okLabel, onOk }
     homeMode: null, // 홈페이지: null(둘러보기) | 'create'(방 만들기)
-    homeTab: tabOfHash() || 'all', // 홈페이지 탭: 'all' | 'meet' | 'online' | 'vr'
+    homeTab: tabOfHash() || 'all', // 홈페이지 탭: 'all' | 'meet' | 'online' | 'solo' | 'vr'
+    homeGenre: '', // 고른 장르. 비어 있으면 모든 장르
     slide: 0, // 홈페이지 맨 위 큰 그림: 몇 번째
     slideHeld: false, // 직접 넘겼으면 true: 더는 저절로 넘기지 않는다
     homeGame: null, // 홈페이지에서 고른 게임 (방을 만들면 그 게임이 골라져 있다)
@@ -338,6 +340,9 @@
       case 'home-tab':
         showTab(data.tab);
         history.replaceState(null, '', `/${location.search}#${ui.homeTab}`);
+        return;
+      case 'home-genre':
+        showGenre(data.genre);
         return;
       case 'home-slide':
         return showSlide(data.to === undefined ? ui.slide + Number(data.step) : Number(data.to), true);
@@ -846,6 +851,25 @@
     nap: '같은 동물끼리 모아 재우기',
   };
 
+  // 장르로 고르기. 보이는 순서이고, 그 탭에 게임이 있는 장르만 보인다. 게임 하나에 여러 개를 달 수 있다.
+  const GENRES = ['추리', '단어', '심리', '친해지기', '보드게임', '퍼즐', '모험'];
+  const HOME_GENRE = {
+    liar: ['추리'],
+    chosung: ['단어'],
+    whoami: ['추리', '단어'],
+    society: ['추리'],
+    balance: ['심리'],
+    majority: ['심리'],
+    nunchi: ['심리'],
+    telepathy: ['심리', '친해지기'],
+    image: ['친해지기'],
+    weknow: ['친해지기'],
+    alkkagi: ['보드게임'],
+    puzzle: ['퍼즐'],
+    nap: ['퍼즐'],
+    palm: ['모험'],
+  };
+
   // 맨 위 큰 그림에 차례로 나오는 게임 (앞 셋의 순서는 사용자가 정함). 아래 게임 목록도 이 순서로 시작한다. tint = 그림이 스며드는 바탕색, pc·phone = 그림에서 보일 자리(object-position).
   const FEATURED = [
     { key: 'liar', tint: '#160f1e', pc: '50% 40%', phone: '100% 50%' },
@@ -868,10 +892,18 @@
     const i = FEATURED.findIndex(f => f.key === g.key);
     return i >= 0 ? i : FEATURED.length + (g.page ? 0 : 1);
   };
-  const HOME_GAMES = GAME_LIST.map(g => ({
+  // 다른 곳에 올라가 있는 게임: 방이 없고, 누르면 그 주소로 간다. (VRMR Games는 자기 첫 화면에 따로 적는다)
+  const ELSEWHERE = vrmr ? [] : [
+    { key: 'palm', title: '손바닥 용병단', line: '내 탁자 위의 작은 모험', kinds: ['vr'], page: 'https://palm-mercs.web.app/', away: true, devices: ['폰', 'PC', 'VR'], meta: ['1명', '이야기 모험'] },
+  ];
+  const HOME_GAMES = [...GAME_LIST.map(g => ({
     ...g,
     line: HOME_LINE[g.key] || g.tagline,
     ...(g.page ? { devices: ['폰', 'PC', 'VR'], meta: ALONE[g.key] } : { devices: ['폰', 'PC'], meta: [peopleText(g), g.minutes] }),
+  })), ...ELSEWHERE].map(g => ({
+    ...g,
+    kinds: g.page ? [...g.kinds, 'solo'] : g.kinds, // 자기 화면이 있는 게임은 모두 혼자서도 한다
+    genres: HOME_GENRE[g.key] || [],
   })).sort((a, b) => homeRank(a) - homeRank(b));
   const homeGame = key => HOME_GAMES.find(g => g.key === key);
   const gamesOf = (list, kind) => list.filter(g => g.kinds.includes(kind));
@@ -882,7 +914,7 @@
   const topWithExit = attrs => `<header class="hm-top">${wordmark('div')}<button type="button" class="hm-exit" ${attrs}>${tr('나가기', 'Exit')}</button></header>`;
   // 게임을 여는 단추: 자기 화면이 있으면 링크, 나머지는 그 게임이 골라진 방 만들기. kind = 만들 방의 종류 (링크는 주소 끝에 달아 보낸다)
   const gameOpen = (g, cls, inner, kind = 'meet') => (g.page
-    ? `<a class="${cls}" href="${g.page}${esc(location.search)}${kind === 'meet' ? '' : `#${kind}`}">${inner}</a>`
+    ? `<a class="${cls}" href="${g.page}${g.away ? '' : esc(location.search) + (kind === 'meet' ? '' : `#${kind}`)}">${inner}</a>`
     : `<button type="button" class="${cls}" data-act="home-mode" data-mode="create" data-game="${esc(g.key)}" data-kind="${kind}">${inner}</button>`);
   const cover = (key, sizes, attrs = '') => `<img src="/covers/${esc(key)}-s.webp" srcset="/covers/${esc(key)}-s.webp 600w, /covers/${esc(key)}.webp 1200w" sizes="${sizes}" width="1200" height="675" alt="" decoding="async" ${attrs}>`;
 
@@ -992,8 +1024,21 @@
     return `aria-selected="${on}" tabindex="${on ? 0 : -1}"`;
   };
 
+  const tabGames = () => (ui.homeTab === 'all' ? HOME_GAMES : gamesOf(HOME_GAMES, ui.homeTab));
+  const tabGenres = () => GENRES.filter(name => tabGames().some(g => g.genres.includes(name)));
+
+  // 장르 단추와 게임만 바꾼다: 옆으로 밀어 둔 장르 줄이 제자리에 있게.
+  function showGenre(name) {
+    ui.homeGenre = name === ui.homeGenre ? '' : name;
+    for (const el of root.querySelectorAll('.hm-genre')) el.setAttribute('aria-pressed', String(el.dataset.genre === ui.homeGenre));
+    document.getElementById('hm-games').innerHTML = homeGames();
+    root.querySelector('.hm-genre[aria-pressed=true]').scrollIntoView({ block: 'nearest', inline: 'center', behavior: calm.matches ? 'auto' : 'smooth' });
+    drawn = wholeHtml();
+  }
+
   function showTab(key) {
     ui.homeTab = key;
+    if (!tabGenres().includes(ui.homeGenre)) ui.homeGenre = ''; // 이 탭에 없는 장르였으면 모두 보인다
     const panel = document.getElementById('hm-panel');
     if (!panel) return;
     for (const t of HOME_TABS) {
@@ -1034,18 +1079,19 @@
   const gameGrid = games => `<div class="hm-grid">${games.map(gameCard).join('')}</div>`;
 
   function homePanel() {
-    const tab = HOME_TABS.find(t => t.key === ui.homeTab) || HOME_TABS[0];
-    const lead = `<p class="hm-lead">${tab.lead}</p>`;
-    if (tab.key === 'meet' || tab.key === 'vr') return lead + gameGrid(gamesOf(HOME_GAMES, tab.key));
-    if (tab.key === 'online') {
-      const games = gamesOf(HOME_GAMES, 'online');
-      return `${lead}
-        <h2 class="hm-h">바로 하는 게임</h2>
-        ${gameGrid(games.filter(g => !g.call))}
-        <h2 class="hm-h">통화하며 하는 게임<small>카톡이나 디스코드 통화를 켜고</small></h2>
-        ${gameGrid(games.filter(g => g.call))}`;
-    }
-    return lead + gameGrid(HOME_GAMES);
+    const genre = (name, text) => `<button type="button" class="hm-genre" aria-pressed="${name === ui.homeGenre}" data-act="home-genre" data-genre="${name}">${text}</button>`;
+    return `
+      <div class="hm-genres" role="group" aria-label="장르로 고르기">${genre('', '모든 장르')}${tabGenres().map(name => genre(name, name)).join('')}</div>
+      <p class="hm-lead">${HOME_TABS.find(t => t.key === ui.homeTab).lead}</p>
+      <div id="hm-games">${homeGames()}</div>`;
+  }
+
+  function homeGames() {
+    const games = tabGames().filter(g => !ui.homeGenre || g.genres.includes(ui.homeGenre));
+    if (ui.homeTab !== 'online') return gameGrid(games);
+    const part = (list, title) => (list.length ? `<h2 class="hm-h">${title}</h2>${gameGrid(list)}` : '');
+    return part(games.filter(g => !g.call), '바로 하는 게임')
+      + part(games.filter(g => g.call), '통화하며 하는 게임<small>카톡이나 디스코드 통화를 켜고</small>');
   }
 
   // 방 만들기. 게임을 골라 왔으면 그 게임을 보여주고 바로 만들고, 아니면 어떻게 놀지 고르는 것이 곧 만들기다.

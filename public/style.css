@@ -1367,6 +1367,12 @@ body.screen .tally-row .who { width: 180px; font-size: 22px; }
 .hm-tab[aria-selected=true] { color: var(--ink); font-weight: 700; }
 .hm-tab[aria-selected=true]::after { content: ''; position: absolute; left: 6px; right: 6px; bottom: -1px; height: 2px; border-radius: 1px; background: var(--accent); }
 .hm .hm-tab:focus-visible { outline-offset: -3px; border-radius: 10px; }
+/* 장르: 좁은 화면에서는 옆으로 민다. 화면 끝까지 닿게 해서 더 있는 것이 보인다 */
+.hm-genres { display: flex; gap: 8px; margin: 14px -16px 0; padding: 0 16px; overflow-x: auto; scrollbar-width: none; }
+.hm-genres::-webkit-scrollbar { display: none; }
+.hm-genre { flex: none; min-height: 40px; padding: 0 14px; border: 0; border-radius: 20px; background: var(--field); color: var(--soft); font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.hm-genre[aria-pressed=true] { background: var(--accent); color: var(--accent-ink); font-weight: 700; }
+.hm .hm-genre:focus-visible { outline-offset: -3px; }
 .hm .hm-lead { margin: 16px 0; color: var(--muted); font-size: 15px; line-height: 1.4; }
 .hm .hm-h { margin: 0 0 14px; font-size: 18px; font-weight: 700; line-height: 1.3; }
 .hm-h small { display: block; margin-top: 4px; font-size: 14px; font-weight: 400; color: var(--muted); }
@@ -1404,9 +1410,13 @@ body.screen .tally-row .who { width: 180px; font-size: 22px; }
 .hm-form .head + .hm-btn { margin-top: 20px; }
 .hm .hm-form .hint { margin-top: 12px; font-size: 14px; color: var(--muted); text-align: center; }
 
-@media (max-width: 359px) {
+@media (max-width: 429px) {
   .hm-tab { padding: 0 3px; font-size: 14px; letter-spacing: -0.02em; }
   .hm-tab[aria-selected=true]::after { left: 3px; right: 3px; }
+}
+@media (max-width: 359px) {
+  .hm-tab { min-width: 36px; padding: 0 2px; font-size: 13px; letter-spacing: -0.03em; }
+  .hm-tab[aria-selected=true]::after { left: 2px; right: 2px; }
   .hm-card .hm-line, .hm-card .meta { font-size: 12.5px; letter-spacing: -0.04em; }
   .hm-say .hm-btn { padding: 0 16px; }
 }
@@ -1417,6 +1427,8 @@ body.screen .tally-row .who { width: 180px; font-size: 22px; }
   .hm-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px 20px; }
   .hm-tabs { margin-top: 28px; justify-content: flex-start; gap: 20px; }
   .hm-tab { font-size: 17px; min-height: 52px; }
+  .hm-genres { margin: 18px 0 0; padding: 0; flex-wrap: wrap; }
+  .hm-genre { font-size: 15px; padding: 0 16px; }
   .hm .hm-lead { margin: 18px 0 20px; }
   .hm .hm-h { font-size: 20px; margin-bottom: 16px; }
   .hm-h small { display: inline; margin: 0 0 0 12px; }
