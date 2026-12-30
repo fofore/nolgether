@@ -14,3 +14,16 @@ services:
       # 초대 링크와 QR에 쓸 주소
       - key: PUBLIC_URL
         value: https://nolgether.com
+
+  # VRMR Games(vrmrgames.com)의 방 서버. 화면은 Firebase에 있고(../vrmrgames), 친구와 하는 방만 여기서 맡는다.
+  - type: web
+    name: vrmrgames-rooms
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci --omit=dev
+    startCommand: node vrmr-rooms.js
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
