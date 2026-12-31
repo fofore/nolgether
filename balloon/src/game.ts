@@ -13,7 +13,7 @@ import type { Disc, StrokeSink } from './input/strokes.ts';
 import { XrInput } from './input/xr-source.ts';
 import { FINGER, HAND, HAPTIC, PICK, PLACE, PUNCH, TIME, type InputKind } from './numbers.ts';
 import { me } from './saved.ts';
-import { BALL, COURT, Cpu, LEVELS, REST, ballAt, landing, makeRng, ready, speedAt, type Event, type Hit, type Level, type Touch, type Vec } from './sim/index.js';
+import { BALL, COURT, Cpu, LEVELS, REST, SPIN, ballAt, makeRng, ready, seems, speedAt, type Event, type Hit, type Level, type Touch, type Vec } from './sim/index.js';
 import { BalloonView } from './view/balloon.ts';
 import { Confetti } from './view/confetti.ts';
 import { CourtView, FRAME, HIGH, TOP } from './view/court.ts';
@@ -33,11 +33,12 @@ interface Last {
   t: number;
 }
 const ORDER: readonly Level[] = ['easy', 'normal', 'hard'];
-/** 처음 하는 사람에게 차례로: 띄우기, 넘기기, 내리치기. 해 본 것은 넘어간다 */
-export const HOW: Record<InputKind, readonly [string, string, string]> = {
-  mouse: [tr('풍선을 톡 누르면 떠올라요', 'Tap the balloon to pop it up'), tr('앞으로 밀면 넘어가요', 'Push it forward over the net'), tr('빛날 때 세게 밀면 내리쳐요', 'When it glows, push hard to smash')],
-  hand: [tr('손으로 풍선을 쳐 보세요', 'Hit the balloon with your hand'), tr('앞으로 치면 넘어가요', 'Hit it forward over the net'), tr('빛날 때 세게 치면 내리쳐요', 'When it glows, hit hard to smash')],
-  controller: [tr('장갑으로 풍선을 쳐 보세요', 'Hit the balloon with your glove'), tr('앞으로 치면 넘어가요', 'Hit it forward over the net'), tr('빛날 때 세게 치면 내리쳐요', 'When it glows, hit hard to smash')],
+const SPINS = [tr('오른쪽을 치면 왼쪽으로 휘어요', 'Hit its right side to curve left'), tr('위쪽을 치면 뚝 떨어져요', 'Hit its top to make it drop')] as const;
+/** 처음 하는 사람에게 차례로: 띄우기, 넘기기, 내리치기, 옆을 쳐서 휘기, 위를 쳐서 뚝 떨어뜨리기. 해 본 것은 넘어간다 */
+export const HOW: Record<InputKind, readonly [string, string, string, string, string]> = {
+  mouse: [tr('풍선을 톡 누르면 떠올라요', 'Tap the balloon to pop it up'), tr('앞으로 밀면 넘어가요', 'Push it forward over the net'), tr('빛날 때 세게 밀면 내리쳐요', 'When it glows, push hard to smash'), tr('오른쪽을 밀면 왼쪽으로 휘어요', 'Push its right side to curve left'), tr('위쪽을 밀면 뚝 떨어져요', 'Push its top to make it drop')],
+  hand: [tr('손으로 풍선을 쳐 보세요', 'Hit the balloon with your hand'), tr('앞으로 치면 넘어가요', 'Hit it forward over the net'), tr('빛날 때 세게 치면 내리쳐요', 'When it glows, hit hard to smash'), ...SPINS],
+  controller: [tr('장갑으로 풍선을 쳐 보세요', 'Hit the balloon with your glove'), tr('앞으로 치면 넘어가요', 'Hit it forward over the net'), tr('빛날 때 세게 치면 내리쳐요', 'When it glows, hit hard to smash'), ...SPINS],
 };
 export const NAMES = [tr('나', 'You'), tr('컴퓨터', 'Computer')] as const;
 
@@ -106,6 +107,7 @@ export class Game implements PinchSink, StrokeSink, FlowSink {
   private readonly from: Vec = { x: 0, y: 0, z: 0 };
   private readonly next: Vec = { x: 0, y: 0, z: 0 };
   private readonly vel: Vec = { x: 0, y: 0, z: 0 };
+  private readonly face: Vec = { x: 0, y: 0, z: -1 };
   private readonly met: Meet = { k: 2, i: 0, n: { x: 0, y: 1, z: 0 } };
   private readonly best: Meet = { k: 2, i: 0, n: { x: 0, y: 1, z: 0 } };
   private readonly circle: Disc = { x: 0, y: 0, r: 0 };
@@ -117,8 +119,8 @@ export class Game implements PinchSink, StrokeSink, FlowSink {
   /** 멈췄다가 다시 갈 때 0에서 1로 */
   private thaw = 1;
   private using: InputKind = 'mouse';
-  /** 해 본 것: 띄우기, 넘기기, 내리치기 */
-  private readonly done = [false, false, false];
+  /** 해 본 것: HOW의 차례대로 */
+  private readonly done = [false, false, false, false, false];
   private sure: { id: string; until: number } = { id: '', until: 0 };
   private text!: SignText;
   private textKey = 0;
@@ -410,17 +412,19 @@ export class Game implements PinchSink, StrokeSink, FlowSink {
   }
 
   private onHit(hit: Hit): void {
-    const { by, kind, power } = hit;
+    const { by, kind, power, dive = 0 } = hit;
     const smash = kind === 'smash';
     const { leg } = this.flow.match.flight;
+    const bend = (hit.bend ?? 0) / SPIN.bend;
     const dir = this.w.set(leg.vx, leg.vy, leg.vz).normalize();
     const at = this.v.set(hit.x, hit.y, hit.z);
     const k = smash ? 0.6 + 0.4 * power : kind === 'tap' ? 0.12 : 0.15 + 0.5 * power;
     this.balloon.touch(null);
     this.balloon.hit(dir, k);
+    this.balloon.roll(leg.vx, leg.vz, bend, dive);
     this.fx.burst(at, k, smash);
     const mine = by === 0;
-    if (!(mine && this.state === 'xr')) this.gloves[by][this.flow.hand].hit(at, dir, k);
+    if (!(mine && this.state === 'xr')) this.gloves[by][this.flow.hand].hit(at, dir, k, -bend, dive);
     this.stall = smash ? PUNCH.stall : 0;
     if (smash && this.state !== 'xr' && !this.calm) {
       this.kickT = 0;
@@ -433,6 +437,8 @@ export class Game implements PinchSink, StrokeSink, FlowSink {
     if (this.state === 'demo') return;
     this.done[kind === 'smash' ? 2 : kind === 'over' ? 1 : 0] = true;
     if (kind === 'over' || kind === 'smash') this.done[0] = this.done[1] = true;
+    if (abs(bend) > 0.5) this.done[3] = true;
+    if (dive > 0.35) this.done[4] = true;
   }
   private get loud(): boolean {
     return this.state === 'screen' || this.state === 'xr';
@@ -522,7 +528,7 @@ export class Game implements PinchSink, StrokeSink, FlowSink {
   tap(side: number): void {
     this.send({ kind: 'tap', dx: -side, dz: 0, power: 0 });
   }
-  push(vx: number, vy: number): void {
+  push(vx: number, vy: number, side = 0, top = 0): void {
     const { ball, v, w } = this;
     const fast = hypot(vx, vy);
     // 손가락이 간 쪽을 풍선 높이의 수평면에서 본 방향으로
@@ -536,7 +542,7 @@ export class Game implements PinchSink, StrokeSink, FlowSink {
     plane(sx, sy, v);
     plane(sx + (vx / fast) * 6, sy + (vy / fast) * 6, w).sub(v).setY(0).normalize();
     const speed = fast * (this.screen.mouse ? 0.8 : 1);
-    this.send({ kind: 'push', dx: w.x, dz: w.z, power: clamp((speed - FINGER.slow) / (FINGER.fast - FINGER.slow), 0, 1) });
+    this.send({ kind: 'push', dx: w.x, dz: w.z, power: clamp((speed - FINGER.slow) / (FINGER.fast - FINGER.slow), 0, 1), side, top });
   }
   private send(touch: Touch): void {
     this.balloon.touch(null);
@@ -689,7 +695,8 @@ export class Game implements PinchSink, StrokeSink, FlowSink {
       return;
     }
     // 스치듯 지나간 손은 덜 세다. 풍선에서 멀어지던 손에 풍선이 와서 닿으면 가만히 있던 손과 같다
-    this.swung(p, swing(vel, n, push <= 0 ? 0 : fast * (0.55 + (0.45 * push) / fast)), pincher);
+    p.faces(best.k, ballAt(flow.match, flow.match.t, this.from), scale, this.face);
+    this.swung(p, swing(vel, n, push <= 0 ? 0 : fast * (0.55 + (0.45 * push) / fast), this.face), pincher);
   }
 
   /** 얹힌 풍선은 손을 따라다니다가, 손이 빨라지면 그쪽으로 날아간다 */
@@ -829,15 +836,19 @@ export class Game implements PinchSink, StrokeSink, FlowSink {
       if (m.phase === 'point') shown = clamp((m.until - m.t - 0.12) / 0.22, 0, 1);
     }
     if (m.phase === 'over') this.ending(ball);
-    const glow = this.state !== 'demo' && flow.mine && ready(m) ? 1 : 0;
+    // 그물에서 조금 멀어 위를 쳐야만 내리칠 수 있으면 위쪽만 빛난다 (한 번 내리쳐 본 사람에게만)
+    const lit = this.state !== 'demo' && flow.mine;
+    const half = lit && !ready(m);
+    const glow = lit && (!half || (this.done[2] && ready(m, 1))) ? 1 : 0;
     balloon.group.position.copy(ball);
-    balloon.update(dt * slow, glow, fly);
+    balloon.update(dt * slow, glow, half, fly);
     if (!rally) {
       balloon.group.position.y -= balloon.sink * exp(-this.down * 3);
       balloon.group.scale.multiplyScalar(shown);
     }
     const there = balloon.group.visible ? balloon.group.scale.x : 0;
-    const spot = landing(m);
+    if (this.loud) this.sound.whirl(this.at(ball.x, ball.y, ball.z), rally && !m.held && !this.paused ? balloon.turns : 0);
+    const spot = seems(m, seen);
     const ring = rally && !m.held && !f.hover && f.kind !== 'drop' ? m.turn : -1;
     court.update(dt, ball, there, spot, ring, (spot.t - m.t) / 1.5);
     this.drawGloves(dt, run);
@@ -888,7 +899,7 @@ export class Game implements PinchSink, StrokeSink, FlowSink {
       }
       if (this.state === 'xr') continue;
       // 내 장갑: 떨어질 곳 가까이에서 기다린다. 풍선을 누르면 그 뒤에 가 붙는다
-      const l = landing(m);
+      const l = seems(m, m.t);
       const near = m.held ? this.finger : l.x < 0 ? 0 : 1;
       const go = flow.mine && !flow.waiting && m.phase === 'rally' && run >= 0;
       for (const i of [0, 1] as const) {

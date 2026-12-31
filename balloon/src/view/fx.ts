@@ -1,10 +1,15 @@
-// 친 순간을 크게 보이게: 닿은 자리에서 터지는 빛살, 내리친 풍선의 꼬리.
+// 친 순간을 크게 보이게: 닿은 자리에서 터지는 빛살, 내리친 풍선의 꼬리, 세게 도는 풍선이 지나간 휜 길.
 import * as THREE from 'three';
-import { BALL, ballAt, type Match } from '../sim/index.js';
+import { BALL, SPIN, ballAt, type Match } from '../sim/index.js';
 
 const LINKS = 14;
 /** 꼬리의 길이 (초) */
 const LONG = 0.2; // 임시값
+/** 세게 도는 풍선의 꼬리: 휜 길이 보일 만큼 길다. 이만큼보다 세게 돌 때만 */
+const CURL = 0.65; // 임시값
+/** 앞으로 구르며 뚝 떨어지는 것은 길이 접혀 보이지 않게 짧다 */
+const DROP = 0.35; // 임시값
+const STRONG = 0.45; // 임시값
 const { max, min } = Math;
 
 export class Fx {
@@ -18,6 +23,7 @@ export class Fx {
   private readonly b = new THREE.Vector3();
   private readonly side = new THREE.Vector3();
   private readonly eye = new THREE.Vector3();
+  private readonly flat = new THREE.Vector3();
 
   constructor() {
     this.star = new THREE.Mesh(
@@ -94,30 +100,45 @@ export class Fx {
 
     const f = m.flight;
     const since = t - f.start;
-    const show = m.phase === 'rally' && !m.held && f.kind === 'smash' && since > 0 && since < 0.6;
+    const bend = Math.abs(f.bend ?? 0) / SPIN.bend;
+    const dive = f.dive ?? 0;
+    const curl = (f.kind === 'smash' || f.kind === 'over') && max(bend, dive) > (f.kind === 'smash' ? STRONG : STRONG * 0.75);
+    const end = curl ? f.leg.time / f.pace : 0.6;
+    const show = m.phase === 'rally' && !m.held && (curl || f.kind === 'smash') && since > 0 && since < end;
     this.tail.visible = show;
     if (!show) return;
     this.eye.copy(eye);
-    const fade = min(1, (0.6 - since) / 0.25);
+    const fade = min(1, (end - since) / 0.25) * (f.kind === 'smash' ? (curl ? 0.95 : 0.75) : 0.6);
+    // 아직 얼마 안 날았으면 친 자리에서 뾰족하게 시작한다
+    const long = min(since, !curl ? LONG : bend > dive ? CURL : DROP);
+    // 띠의 넓은 쪽: 처음은 꼬리 전체를 옆에서 본 쪽, 그다음부터는 앞의 것을 조금씩 따라간다 (눈앞에서 곧장 멀어질 때 꼬이지 않게)
+    ballAt(m, t, this.a);
+    ballAt(m, max(f.start, t - long), this.b).sub(this.a).negate();
+    this.side.subVectors(this.eye, this.a).cross(this.b).normalize();
     for (let i = 0; i < LINKS; i++) {
       const k = i / (LINKS - 1);
-      const at = max(f.start, t - k * LONG);
+      const at = max(f.start, t - k * long);
       ballAt(m, at, this.a);
-      ballAt(m, at + 0.01, this.b).sub(this.a);
-      this.side.subVectors(this.eye, this.a).cross(this.b).normalize().multiplyScalar(BALL.r * 0.86 * (1 - k * 0.75));
+      ballAt(m, at + 0.01, this.b).sub(this.a).normalize();
+      // 길을 옆에서 보는 정도: 끝에서 보면 0
+      this.flat.subVectors(this.eye, this.a).normalize().cross(this.b);
+      const wide = this.flat.length();
+      this.side.multiplyScalar(0.5).addScaledVector(this.flat, this.flat.dot(this.side) < 0 ? -1 : 1).normalize();
+      const { x, y, z } = this.side;
+      const half = BALL.r * 0.86 * (1 - k * 0.75);
       const o = i * 6;
-      this.pos[o] = this.a.x + this.side.x;
-      this.pos[o + 1] = this.a.y + this.side.y;
-      this.pos[o + 2] = this.a.z + this.side.z;
-      this.pos[o + 3] = this.a.x - this.side.x;
-      this.pos[o + 4] = this.a.y - this.side.y;
-      this.pos[o + 5] = this.a.z - this.side.z;
+      this.pos[o] = this.a.x + x * half;
+      this.pos[o + 1] = this.a.y + y * half;
+      this.pos[o + 2] = this.a.z + z * half;
+      this.pos[o + 3] = this.a.x - x * half;
+      this.pos[o + 4] = this.a.y - y * half;
+      this.pos[o + 5] = this.a.z - z * half;
       for (let j = 0; j < 2; j++) {
         const c = (i * 2 + j) * 4;
         this.col[c] = 1;
         this.col[c + 1] = 0.72;
         this.col[c + 2] = 0.5;
-        this.col[c + 3] = 0.75 * (1 - k) * fade;
+        this.col[c + 3] = (1 - k) * fade * min(1, wide * 2.2);
       }
     }
     this.tail.geometry.getAttribute('position').needsUpdate = true;

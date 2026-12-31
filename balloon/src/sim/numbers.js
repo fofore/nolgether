@@ -52,13 +52,40 @@ export const SHOT = {
 };
 
 /**
+ * 회전: 풍선의 옆을 치면 돌면서 반대쪽으로 휘고, 위를 치면 뚝 떨어진다. 손짓의 side와 top(0~1)을 이 숫자로 길에 옮긴다.
+ * 처음에는 언제나 "민 쪽으로 곧게 갈 자리"로 날아가 보이고, 휜 만큼 다른 곳에 떨어진다.
+ */
+export const SPIN = {
+  /** 살살 민 것은 안 돈다: 세기가 soft보다 작으면 0, firm부터 다 */
+  soft: 0.12, // 임시값
+  firm: 0.42, // 임시값
+  /** 옆: 다 걸면 이만큼 휜다(m). wide = 처음 보이는 자리가 가운데에서 가장 멀리 */
+  bend: 0.2, // 임시값
+  wide: 0.34,
+  /** 위: 다 걸면 떨어지는 힘이 이만큼(AIR.g 대신), 떨어질 곳은 곧은 것보다 이만큼 얕게 */
+  dive: 3.6, // 임시값
+  short: 0.12, // 임시값
+  /** 위를 친 넘기기는 이 높이까지 뜰 수 있다: 높이 떴다가 뚝 */
+  ceiling: 0.8, // 임시값
+  /** 위를 치면 그물에서 이만큼 떨어져 있어도 내리칠 수 있다 */
+  reach: 0.42, // 임시값
+  /** 내리치기가 느려지는 시간: 옆을 다 걸었을 때, 위를 다 걸었을 때 */
+  slow: 0.16, // 임시값
+  heavy: 0.2, // 임시값
+  /** 도는 풍선을 받으면 도는 쪽으로 이만큼 튀고, 떨어지던 풍선을 받은 톡은 이만큼 낮다 */
+  kick: 0.1, // 임시값
+  low: 0.1, // 임시값
+};
+
+/**
  * 컴퓨터의 솜씨. 쉬움은 처음 하는 사람이 셋에 둘은 이기는 상대, 보통과 어려움은 몇 판 해 본 사람의 상대.
  * see = 알아채는 데 걸리는 시간과 그 흩어짐, speed = 장갑의 가장 빠른 움직임(m/s), miss = 풍선 자리를 잘못 짚는 정도(m: 빠른 풍선일수록 더),
  * set = 받은 뒤 바로 넘기지 않고 띄우는 비율, smash = 내리칠 수 있을 때 내리치는 비율, power = 내리치는 세기,
- * corner = 구석과 빈 곳을 노리는 정도 0~1, aim = 노린 곳에서 빗나가는 정도(m)
+ * corner = 구석과 빈 곳을 노리는 정도 0~1, aim = 노린 곳에서 빗나가는 정도(m),
+ * spin = 돌려서 넘기는 비율, look = 도는 풍선을 이 시간마다 다시 보고 짐작을 고친다(초), read = 다시 볼 때마다 남은 회전을 알아채는 비율
  */
 export const LEVELS = {
-  easy: { name: tr('쉬움', 'Easy'), see: 0.65, seeMore: 0.1, speed: 0.62, miss: 0.4, set: 0.25, smash: 0.06, power: 0.42, corner: 0, aim: 0.09 }, // 임시값
-  normal: { name: tr('보통', 'Normal'), see: 0.42, seeMore: 0.07, speed: 1, miss: 0.24, set: 0.6, smash: 0.45, power: 0.75, corner: 0.5, aim: 0.06 }, // 임시값
-  hard: { name: tr('어려움', 'Hard'), see: 0.34, seeMore: 0.05, speed: 1.3, miss: 0.32, set: 0.85, smash: 0.45, power: 0.88, corner: 0.85, aim: 0.035 }, // 임시값
+  easy: { name: tr('쉬움', 'Easy'), see: 0.65, seeMore: 0.1, speed: 0.62, miss: 0.4, set: 0.25, smash: 0.06, power: 0.42, corner: 0, aim: 0.09, spin: 0, look: 0.34, read: 0.3 }, // 임시값
+  normal: { name: tr('보통', 'Normal'), see: 0.42, seeMore: 0.07, speed: 1, miss: 0.24, set: 0.6, smash: 0.45, power: 0.75, corner: 0.5, aim: 0.06, spin: 0.3, look: 0.24, read: 0.45 }, // 임시값
+  hard: { name: tr('어려움', 'Hard'), see: 0.34, seeMore: 0.05, speed: 1.3, miss: 0.32, set: 0.85, smash: 0.55, power: 0.88, corner: 0.85, aim: 0.035, spin: 0.5, look: 0.18, read: 0.6 }, // 임시값
 };

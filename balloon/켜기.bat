@@ -8,4 +8,4 @@ if not exist node_modules (
 start "Balloon volley (close to stop)" cmd /k npm.cmd run dev
 start "Balloon volley QUEST (close to stop)" cmd /k npm.cmd run quest
 timeout /t 4 /nobreak >nul
-start "" "http://localhost:5250/balloon/"
+start "" "http://localhost:5254/balloon/"

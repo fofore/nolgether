@@ -1,9 +1,14 @@
 // 풍선: 반들거리고 살짝 비치는 고무. 맞으면 눌렸다 펴지며 출렁이고, 손끝이 닿은 곳은 옴폭 들어간다.
+// 옅은 줄무늬 네 가닥이 꼭대기에서 매듭으로 내려온다: 어느 쪽으로 얼마나 도는지 보인다.
 // 모양은 꼭짓점 셰이더가 그때그때 만든다: 아래로 갸름한 공 + 납작해짐 + 물결 + 눌린 자국. 매듭도 한 덩어리라 한 번에 그린다.
 import * as THREE from 'three';
 import { BALL } from '../sim/index.js';
 
 export const CORAL = 0xff5638;
+/** 줄무늬 */
+const PALE = 0xffbf9c; // 임시값
+/** 회전을 다 걸었을 때 도는 빠르기 (1초에 몇 라디안). 이보다 빠르면 줄무늬가 거꾸로 도는 것처럼 보인다 */
+const WHIRL = 17; // 임시값
 
 const BEND = `
 	attribute float knot;
@@ -14,6 +19,7 @@ const BEND = `
 	uniform float uWave;
 	uniform float uPhase;
 	uniform float uSize;
+	varying vec3 vRub;
 	vec3 bend( vec3 n ) {
 		vec3 p = n;
 		float low = smoothstep( 0.25, -1.0, n.y );
@@ -62,6 +68,8 @@ export class BalloonView {
     uPhase: { value: 0 },
     uSize: { value: BALL.r },
     uGlow: { value: 0 },
+    uHalf: { value: 0 },
+    uPale: { value: new THREE.Color(PALE) },
   };
   /** 누르기와 출렁임의 용수철: 크기와 빠르기 */
   private squash = 0;
@@ -75,8 +83,13 @@ export class BalloonView {
   private readonly lean = new THREE.Vector3();
   private readonly q = new THREE.Quaternion();
   private readonly e = new THREE.Euler();
-  private spin = 0;
-  private turning = 0.5;
+  /** 고무가 돌아간 모습과, 도는 축 곱하기 빠르기 (코트에서 본 것) */
+  private readonly turned = new THREE.Quaternion();
+  private readonly whirl = new THREE.Vector3();
+  /** 회전을 걸고 날아가는 중. 받거나 떨어지면 서서히 멎고 바로 선다 */
+  private whirling = false;
+  private twirl = 0.35;
+  private readonly up = new THREE.Vector3();
   private glow = 0;
   private time = 0;
   private size = 1;
@@ -92,7 +105,9 @@ export class BalloonView {
           `
 	vec3 bent;
 	vec3 objectNormal;
+	vRub = position;
 	if ( knot > 0.5 ) {
+		vRub = vec3( 0.0, -1.0, 0.0 );
 		bent = bend( vec3( 0.0, -1.0, 0.0 ) ) + position;
 		objectNormal = normal;
 	} else {
@@ -107,7 +122,22 @@ export class BalloonView {
         )
         .replace('#include <begin_vertex>', 'vec3 transformed = bent * uSize;');
       s.fragmentShader = s.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform float uGlow;')
+        .replace('#include <common>', '#include <common>\nuniform float uGlow;\nuniform float uHalf;\nuniform vec3 uPale;\nvarying vec3 vRub;')
+        .replace(
+          '#include <color_fragment>',
+          `
+	{
+		// 줄무늬: 배에서 넓고 꼭대기와 매듭으로 가며 모인다
+		vec3 n = normalize( vRub );
+		float wide = max( 0.0001, 1.0 - n.y * n.y );
+		float cc = n.x * n.x / wide;
+		float four = 8.0 * cc * cc - 8.0 * cc + 1.0;
+		float soft = clamp( fwidth( four ), 0.03, 0.5 );
+		float line = smoothstep( 0.55 - soft, 0.55 + soft, four );
+		line *= smoothstep( 0.012, 0.05, wide );
+		diffuseColor.rgb = mix( diffuseColor.rgb, uPale, line * 0.72 );
+	}`,
+        )
         .replace(
           '#include <opaque_fragment>',
           `
@@ -135,7 +165,7 @@ export class BalloonView {
 		outgoingLight += vec3( 1.0, 0.95, 0.88 ) * pane * 0.82;
 		// 반대쪽에는 책상에서 올라온 옅은 빛
 		outgoingLight += vec3( 1.0, 0.62, 0.42 ) * smoothstep( 0.72, 0.95, edge ) * smoothstep( 0.0, -0.8, shade ) * 0.28;
-		outgoingLight += vec3( 1.0, 0.72, 0.30 ) * uGlow * ( 0.16 + 0.75 * pow( edge, 2.2 ) );
+		outgoingLight += vec3( 1.0, 0.72, 0.30 ) * uGlow * ( 0.16 + 0.75 * pow( edge, 2.2 ) ) * mix( 1.0, smoothstep( 0.1, 0.75, dot( normal, up ) ), uHalf );
 		diffuseColor.a = mix( 0.94, 0.99, smoothstep( 0.2, 0.9, edge ) );
 	}
 	#include <opaque_fragment>`,
@@ -150,7 +180,7 @@ export class BalloonView {
       new THREE.ShaderMaterial({
         transparent: true,
         depthWrite: false,
-        uniforms: { uGlow: { value: 0 }, uTime: { value: 0 }, uR: { value: BALL.r } },
+        uniforms: { uGlow: { value: 0 }, uHalf: { value: 0 }, uTime: { value: 0 }, uR: { value: BALL.r } },
         vertexShader: `
 	uniform float uR;
 	varying vec2 vAt;
@@ -165,6 +195,7 @@ export class BalloonView {
 	}`,
         fragmentShader: `
 	uniform float uGlow;
+	uniform float uHalf;
 	uniform float uTime;
 	varying vec2 vAt;
 	void main() {
@@ -172,6 +203,7 @@ export class BalloonView {
 		float a = smoothstep( 1.0, 0.56, r );
 		float ray = 0.82 + 0.18 * sin( atan( vAt.y, vAt.x ) * 12.0 + uTime * 2.4 );
 		a = a * a * uGlow * mix( ray, 1.0, smoothstep( 0.9, 0.6, r ) );
+		a *= mix( 1.0, smoothstep( 0.05, 0.6, vAt.y ), uHalf );
 		if ( a < 0.004 ) discard;
 		gl_FragColor = vec4( mix( vec3( 1.0, 0.55, 0.12 ), vec3( 1.0, 0.92, 0.62 ), a ), a * 0.95 );
 		#include <colorspace_fragment>
@@ -187,7 +219,9 @@ export class BalloonView {
   fresh(): void {
     this.squash = this.rate = this.wave = this.dent = this.press = this.glow = 0;
     this.size = 0;
-    this.spin = Math.random() * 6;
+    this.whirling = false;
+    this.whirl.set(0, 0, 0);
+    this.turned.setFromAxisAngle(Y, Math.random() * 6);
     this.group.visible = true;
   }
 
@@ -207,6 +241,18 @@ export class BalloonView {
     this.press = at ? k : 0;
   }
 
+  /** (vx, vz) 쪽으로 날아가며 돈다. bend = 휘는 쪽과 정도 -1~1 (코트의 x), dive = 윗 회전 0~1: 앞으로 구른다 */
+  roll(vx: number, vz: number, bend: number, dive: number): void {
+    const v = Math.hypot(vx, vz) || 1;
+    if (Math.abs(bend) + dive < 0.02) return;
+    this.whirling = true;
+    this.whirl.set((vz / v) * dive, bend * (vz < 0 ? -1 : 1), (-vx / v) * dive).multiplyScalar(WHIRL);
+  }
+  /** 도는 정도 0~1 */
+  get turns(): number {
+    return min(1, this.whirl.length() / WHIRL);
+  }
+
   /** (x, y, z) 쪽으로 세게 k만큼 맞았다 */
   hit(dir: THREE.Vector3, k: number): void {
     this.axis.copy(dir).normalize();
@@ -214,7 +260,8 @@ export class BalloonView {
     this.rate = 0;
     this.wave = 0.018 + 0.05 * k;
     this.u.uPhase.value = 0;
-    this.turning = 0.5 + k * 5 * (dir.x >= 0 ? 1 : -1);
+    this.whirling = false;
+    this.twirl = dir.x >= 0 ? 0.35 : -0.35;
   }
 
   /** 바닥에 떨어졌다 */
@@ -223,10 +270,11 @@ export class BalloonView {
     this.squash = 0.2 + 0.22 * k;
     this.rate = 0;
     this.wave = 0.02 + 0.03 * k;
+    this.whirling = false;
   }
 
-  /** 팽팽하게 눌린 채 멈춰 있는 동안의 모습은 그대로 두려고 dt를 줄여 부른다. glow = 칠 수 있으면 1, v = 풍선의 빠르기 */
-  update(dt: number, glow: number, v: THREE.Vector3): void {
+  /** 팽팽하게 눌린 채 멈춰 있는 동안의 모습은 그대로 두려고 dt를 줄여 부른다. glow = 내리칠 수 있으면 1, half = 위를 쳐야만 내리칠 수 있으면 (위쪽만 빛난다), v = 풍선의 빠르기 */
+  update(dt: number, glow: number, half: boolean, v: THREE.Vector3): void {
     this.time += dt;
     const { u } = this;
     // 고무의 용수철: 한 번 납작해졌다가 길쭉해지며 잦아든다
@@ -241,13 +289,13 @@ export class BalloonView {
     this.dent += (0.36 * this.press - this.dent) * (1 - exp(-dt * (this.press ? 40 : 16)));
     this.glow += (glow - this.glow) * (1 - exp(-dt * 14));
     this.size = min(1, this.size + dt * 4);
-    this.turning += (0.35 - this.turning) * (1 - exp(-dt * 1.2));
-    this.spin += this.turning * dt;
+    if (glow) u.uHalf.value += ((half ? 1 : 0) - u.uHalf.value) * (this.glow < 0.05 ? 1 : 1 - exp(-dt * 14));
+    this.turn(dt);
     // 매듭이 움직임에 끌려온다: 날아가는 쪽으로 머리가 기운다
     this.lean.lerp(v, 1 - exp(-dt * 7));
     this.e.set(max(-0.7, min(0.7, this.lean.z * 0.34)), 0, max(-0.7, min(0.7, -this.lean.x * 0.34)));
     this.q.setFromEuler(this.e);
-    this.mesh.quaternion.copy(this.q).multiply(SPIN.setFromAxisAngle(Y, this.spin));
+    this.mesh.quaternion.copy(this.q).multiply(this.turned);
     this.q.copy(this.mesh.quaternion).invert();
     u.uAxis.value.copy(this.axis).applyQuaternion(this.q);
     u.uPress.value.copy(this.poke).applyQuaternion(this.q);
@@ -258,9 +306,27 @@ export class BalloonView {
     u.uGlow.value = this.glow * beat;
     this.halo.visible = this.glow > 0.02;
     this.halo.material.uniforms['uGlow']!.value = this.glow * beat;
+    this.halo.material.uniforms['uHalf']!.value = u.uHalf.value;
     this.halo.material.uniforms['uTime']!.value = this.time;
     const s = this.size;
     this.group.scale.setScalar(s < 1 ? s * (2 - s) * (1 + 0.12 * sin(s * Math.PI)) : 1);
+  }
+
+  private turn(dt: number): void {
+    const { turned, whirl, up } = this;
+    whirl.multiplyScalar(exp(-dt * (this.whirling ? 0.15 : 4)));
+    const fast = whirl.length();
+    if (fast > 0.01) turned.premultiply(STEP.setFromAxisAngle(AXIS.copy(whirl).divideScalar(fast), fast * dt));
+    turned.premultiply(STEP.setFromAxisAngle(Y, this.twirl * dt));
+    // 매듭이 무거워서 바로 선다. 구르는 동안에는 빼고
+    up.copy(Y).applyQuaternion(turned);
+    const tilt = Math.acos(max(-1, min(1, up.y)));
+    if (tilt > 0.001 && Math.hypot(whirl.x, whirl.z) < 5) {
+      AXIS.crossVectors(up, Y);
+      if (AXIS.lengthSq() < 1e-6) AXIS.set(1, 0, 0);
+      turned.premultiply(STEP.setFromAxisAngle(AXIS.normalize(), tilt * (1 - exp(-dt * 3.5))));
+    }
+    turned.normalize();
   }
 
   /** 납작해진 만큼 가운데가 바닥으로 내려온다 */
@@ -273,5 +339,6 @@ export class BalloonView {
     return { squash: this.squash, dent: this.dent, glow: this.glow };
   }
 }
-const SPIN = new THREE.Quaternion();
+const STEP = new THREE.Quaternion();
+const AXIS = new THREE.Vector3();
 const Y = new THREE.Vector3(0, 1, 0);

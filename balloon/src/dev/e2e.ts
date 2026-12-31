@@ -81,10 +81,20 @@ export async function emuTest(emu: Emu, find: () => Game | null, xrButton: HTMLB
       emu.run(0.3);
       hits.length = 0;
     };
-    /** 풍선을 dir 쪽으로 speed(m/s)로 지나가며 친다. 풍선 앞뒤로 long미터씩 */
+    /** 앞을 가리킨 손의 한가운데(가운뎃손가락 뿌리)가 꼬집는 점에서 벗어난 만큼: 손 가운데로 풍선을 치게 */
+    const heart: Record<Side, V> = { left: [0, 0, 0], right: [0, 0, 0] };
+    for (const [i, side] of (['left', 'right'] as const).entries()) {
+      const at: V = [i ? 0.5 : -0.5, 0.6, 0.2];
+      put(side, at, plus(at, [0, 0, -1]));
+      emu.run(0.05);
+      const m = g.xr.pinchers[i]!.joints!.mats;
+      heart[side] = plus([m[11 * 16 + 12]!, m[11 * 16 + 13]!, m[11 * 16 + 14]!], at, -1);
+    }
+    /** 풍선을 dir 쪽으로 speed(m/s)로 지나가며 친다. 풍선 앞뒤로 long미터씩, off만큼 비켜서 */
     const whack = (side: Side, dir: Spot, speed: number, long = 0.4, off: Spot = [0, 0, 0]): Hit[] => {
       const d = unit(dir);
-      let b = plus(ball(), off);
+      const aim = pads ? off : plus(off, heart[side], -1);
+      let b = plus(ball(), aim);
       const n = hits.length;
       // 치러 가는 동안 풍선을 건드리지 않게 손을 잠깐 감췄다가
       const set = (on: boolean): void => {
@@ -98,7 +108,7 @@ export async function emuTest(emu: Emu, find: () => Game | null, xrButton: HTMLB
       emu.run(1 / 24);
       emu.run((long * 2) / speed, (k) => {
         // 떠 있거나 떨어지는 풍선을 눈으로 따라가며 친다
-        if (hits.length === n) b = plus(ball(), off);
+        if (hits.length === n) b = plus(ball(), aim);
         put(side, plus(b, d, long * (2 * k - 1)));
       });
       emu.run(0.25);
@@ -119,6 +129,7 @@ export async function emuTest(emu: Emu, find: () => Game | null, xrButton: HTMLB
     ];
     const all = (what: string): void => {
       const wrong: string[] = [];
+      const spun: string[] = [];
       const power: Record<string, number[]> = {};
       let n = 0;
       for (const [name, dir, right] of ways)
@@ -127,14 +138,55 @@ export async function emuTest(emu: Emu, find: () => Game | null, xrButton: HTMLB
             fresh();
             const h = whack(side, dir, speed);
             n++;
+            for (const x of h) if (x.bend || x.dive) spun.push(`${name} ${side} ${speed}m/s: 휨 ${n2(x.bend ?? 0)} 위 ${n2(x.dive ?? 0)}`);
             if (h.length !== 1 || !right(h[0]!)) wrong.push(`${name} ${side} ${speed}m/s: ${h.length}번 ${h.map((x) => `${x.kind} ${n2(x.lx)},${n2(x.lz)}`).join('/')}`);
             else if (name === '앞으로') (power[side] ??= []).push(n2(h[0]!.power));
           }
       ok(`${what}: 아홉 쪽, 0.7~9m/s, 언제나 딱 한 번`, wrong.length === 0, wrong.length ? wrong.slice(0, 12) : { 해본것: n, 앞으로친세기: power });
+      ok(`${what}: 가운데를 친 것은 어느 쪽으로 어떻게 쳐도 안 돈다`, spun.length === 0, spun.slice(0, 12));
       const grows = Object.values(power).every((p) => p.every((v, i) => !i || v >= p[i - 1]!) && p[0]! < 0.35 && p.at(-1) === 1);
       ok(`${what}: 빠를수록 세고, 아주 빨라도 1까지`, grows, power);
     };
+    // ── 회전: 풍선의 오른쪽, 왼쪽, 위를 일부러 친다 ──
+    // 손을 옆으로 조금씩 더 비켜 가며, 풍선에 닿는 끝자리까지
+    const spins = (what: string): void => {
+      const seen: Record<string, string[]> = {};
+      const wrong: string[] = [];
+      for (const side of ['left', 'right'] as const)
+        for (const [name, way] of [['오른쪽', [1, 0, 0]], ['왼쪽', [-1, 0, 0]], ['위', [0, 1, 0]]] as const) {
+          const got: number[] = [];
+          let edge = 0;
+          for (let off = 0; off <= 0.24; off += 0.01) {
+            fresh();
+            if (name === '위') {
+              // 윗 회전은 내리칠 때 다 걸린다: 한 번 띄운 풍선이 그물 앞에 높이 떠 있는 것으로
+              const { match: m } = flow;
+              m.touches = 1;
+              Object.assign(m.flight, { hover: 0.42 });
+              m.flight.leg.z = 0.2;
+              emu.run(0.05);
+            }
+            const [h] = whack(side, [0, 0, -1], name === '위' ? 3.4 : 2.4, 0.3, plus([0, 0, 0], way, off));
+            if (!h) {
+              if (off > 0.09) break;
+              continue;
+            }
+            edge = off;
+            const turn = name === '위' ? (h.dive ?? 0) : (h.bend ?? 0) / -way[0];
+            got.push(turn);
+            if (off <= 0.03 && (h.bend || h.dive)) wrong.push(`${side} ${name} ${n2(off)}: 가운데인데 돈다 ${n2(h.bend ?? 0)} ${n2(h.dive ?? 0)}`);
+            if (turn < 0) wrong.push(`${side} ${name} ${n2(off)}: 거꾸로 휜다`);
+          }
+          // 닿는 끝자리 3cm 안에서는 언제나 넉넉히
+          const last = got.slice(-3);
+          if (!last.every((v) => v > (name === '위' ? 0.4 : 0.1))) wrong.push(`${side} ${name} 끝자리 ${last.map(n2)}`);
+          seen[`${side} ${name}`] = [`끝 ${n2(edge)}m`, ...got.map((v) => String(n2(v)))];
+        }
+      ok(`${what}: 옆과 위를 치면 언제나 돈다`, wrong.length === 0, wrong.length ? { 틀린것: wrong, 본것: seen } : seen);
+    };
+
     all('손');
+    spins('손');
 
     // ── 옆으로 비켜 간 손 ──
     fresh();
@@ -327,6 +379,7 @@ export async function emuTest(emu: Emu, find: () => Game | null, xrButton: HTMLB
     aside();
     emu.run(0.3);
     all('컨트롤러');
+    spins('컨트롤러');
     buttons('컨트롤러');
     pads = false;
     emu.device.primaryInputMode = 'hand';

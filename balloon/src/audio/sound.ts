@@ -78,6 +78,8 @@ class Clay {
 }
 
 const drop = (p: number) => (k: number) => exp(-k * p);
+/** 고무가 바람을 한 번 때린다: 빨리 붙고 천천히 풀린다 */
+const flap = (k: number): number => sin(min(1, k * 2.6) * PI * 0.5) * (1 - k) ** 1.6;
 const swell = (k: number): number => sin(min(1, k * 1.4) * PI * 0.5) * (1 - k) ** 1.4 * 1.6;
 
 /** 이름마다 만드는 법. 같은 것을 두세 가지로 만들어 번갈아 낸다 */
@@ -96,6 +98,20 @@ const MAKE = {
   },
   /** 장갑이 바람을 가른다 */
   whoosh: (r: number) => new Clay(r, 0.24).brush(0, 0.24, 1, 350, 1500, swell),
+  /**
+   * 도는 풍선이 바람을 가르는 휘리릭: 얇은 고무와 매듭이 한 바퀴에 몇 번씩 바람을 때린다. 1초짜리를 이어서 되풀이한다.
+   * 한 번 한 번이 조금씩 다르고, 끝을 넘어가는 것은 없어서 이은 자리가 들리지 않는다
+   */
+  whirl: (r: number) => {
+    const c = new Clay(r, 1);
+    const n = 19;
+    for (let i = 0; i < n; i++) {
+      const at = (i + 0.12 * random()) / n;
+      const k = 0.7 + 0.5 * random();
+      c.brush(at, 0.047, 1.5 * k, 420, 2300, flap).brush(at, 0.05, 1.7 * k, 130, 420, flap).brush(at + 0.012, 0.018, 0.5 * k, 2200, 6000, flap);
+    }
+    return c;
+  },
   /** 풍선이 펑 */
   pop: (r: number) => new Clay(r, 0.6).brush(0, 0.007, 9, 900, 9000, drop(2)).brush(0.0015, 0.1, 4.5, 250, 4200, drop(8)).ring([[88, 1.1, 0.05], [143, 0.6, 0.035]], 0, 0.6).brush(0.02, 0.4, 0.5, 200, 1500, drop(6)).room(1), // prettier-ignore
   /** 색종이가 바스락바스락 내려앉는다 */
@@ -112,7 +128,7 @@ const MAKE = {
   knock: (r: number) => new Clay(r, 0.16).ring([[236, 1, 0.024], [408, 0.6, 0.016], [905, 0.2, 0.007]]).brush(0, 0.012, 0.7, 300, 2000, drop(5)).room(0.25),
 } satisfies Record<string, (rate: number, v: number) => Clay>;
 type Name = keyof typeof MAKE;
-const LOUD: Record<Name, number> = { tong: 0.62, pang: 1, tung: 0.72, net: 0.4, whoosh: 0.26, pop: 1, paper: 0.34, clap: 0.42, wood: 0.4, knock: 0.42 }; // 임시값
+const LOUD: Record<Name, number> = { tong: 0.62, pang: 1, tung: 0.72, net: 0.4, whoosh: 0.26, whirl: 0.5, pop: 1, paper: 0.34, clap: 0.42, wood: 0.4, knock: 0.42 }; // 임시값
 const KINDS: Partial<Record<Name, number>> = { tong: 3, pang: 3, tung: 2, clap: 3 };
 const RATE = 48000;
 
@@ -122,6 +138,9 @@ export class Sound {
   private readonly all = new Map<Name, AudioBuffer[]>();
   private readonly last = new Map<Name, number>();
   private turn = 0;
+  /** 도는 풍선의 소리: 켜 둔 채 크기만 바꾼다 */
+  private air: { source: AudioBufferSourceNode; gain: GainNode; pan: PannerNode } | null = null;
+  private airy = 0;
   /** 두 귀로 듣는 안경에서는 앞뒤까지 */
   deep = false;
   /** 시험할 때 어떤 소리가 났는지 보려고 (최근 것만) */
@@ -159,6 +178,10 @@ export class Sound {
   }
 
   sleep(on: boolean): void {
+    if (on && this.air) {
+      this.air.gain.gain.cancelScheduledValues(0);
+      this.air.gain.gain.value = this.airy = 0;
+    }
     if (this.ctx) void (on ? this.ctx.suspend() : this.ctx.resume()).catch(() => {});
   }
 
@@ -211,6 +234,39 @@ export class Sound {
       g.connect(p).connect(this.out);
     } else g.connect(this.out);
     s.start(c.currentTime + wait);
+  }
+
+  /** 도는 풍선을 따라다니는 휘리릭. 장면마다 부른다. k = 도는 정도 0~1, 0이면 조용 */
+  whirl(at: At, k: number): void {
+    if (k > 0 && !this.airy) {
+      this.log.push('whirl');
+      if (this.log.length > 80) this.log.shift();
+    }
+    if (!k && !this.airy) return;
+    const was = this.airy;
+    this.airy = k;
+    const c = this.ctx;
+    if (!c || c.state !== 'running') return;
+    if (!this.air) {
+      const [source, gain, pan] = [c.createBufferSource(), c.createGain(), c.createPanner()];
+      source.buffer = this.all.get('whirl')![0]!;
+      source.loop = true;
+      gain.gain.value = 0;
+      pan.distanceModel = 'inverse';
+      pan.refDistance = 0.9;
+      pan.rolloffFactor = 0.6;
+      source.connect(gain).connect(pan).connect(this.out);
+      source.start();
+      this.air = { source, gain, pan };
+    }
+    const { source, gain, pan } = this.air;
+    pan.panningModel = this.deep ? 'HRTF' : 'equalpower';
+    pan.positionX.value = at.x;
+    pan.positionY.value = at.y;
+    pan.positionZ.value = at.z;
+    if (abs(k - was) < 0.004 && k) return;
+    gain.gain.setTargetAtTime(k * k * (3 - 2 * k), c.currentTime, k > was ? 0.03 : 0.07);
+    source.playbackRate.setTargetAtTime(0.62 + 0.55 * k, c.currentTime, 0.05);
   }
 
   /** 풍선을 쳤다. k = 세기 0~1 */

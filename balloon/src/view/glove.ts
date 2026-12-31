@@ -74,6 +74,9 @@ export class Glove {
   private readonly face: 1 | -1;
   private readonly at = new THREE.Vector3();
   private readonly swingDir = new THREE.Vector3();
+  /** 풍선 가운데에서 손이 닿은 쪽 */
+  private readonly touchDir = new THREE.Vector3();
+  private press = 0;
   private readonly hitAt = new THREE.Vector3();
   private readonly reach = new THREE.Vector3();
   private swingT = 9;
@@ -102,13 +105,17 @@ export class Glove {
     this.swingT = 9;
   }
 
-  /** (x, y, z)에 있는 풍선을 (dx, dy, dz)로 친다. power 0~1 */
-  hit(at: THREE.Vector3, dir: THREE.Vector3, power: number): void {
+  /** (x, y, z)에 있는 풍선을 (dx, dy, dz)로 친다. power 0~1. beside = 휘게 하려고 옆(코트의 x)을 친 정도 -1~1, above = 위를 친 정도 */
+  hit(at: THREE.Vector3, dir: THREE.Vector3, power: number, beside = 0, above = 0): void {
     this.swingT = 0;
     this.power = power;
     this.swingDir.copy(dir).normalize();
-    // 풍선의 뒤쪽 겉에 손바닥이 닿게
-    this.hitAt.copy(at).addScaledVector(this.swingDir, -0.098);
+    // 풍선의 뒤쪽 겉에 손바닥이 닿게. 돌릴 때는 친 옆이나 위에
+    const t = this.touchDir.copy(this.swingDir).negate();
+    t.x += beside * 1.1;
+    t.y += above * 1.1;
+    this.hitAt.copy(at).addScaledVector(t.normalize(), 0.098);
+    this.press = above;
     this.lift = max(0, this.swingDir.y);
   }
 
@@ -137,13 +144,13 @@ export class Glove {
     const idle = 1 - min(1, k + wind);
     mesh.position.y += sin(this.clock * 2.1) * 0.004 * idle + joy * (0.05 + 0.02 * sin(this.clock * 13)) - sad * 0.05;
     // 손바닥: 그물 쪽 → 위. 젖히면 뒤로, 따라 나가면 앞으로
-    const nod = this.lift * -1.25 + wind * 0.75 * (1 - this.lift) - (k > 0 ? out * 9 * (1 - this.lift) * k : 0) - sad * 1.1;
+    const nod = this.lift * -1.25 + this.press * 0.7 * k + wind * 0.75 * (1 - this.lift) - (k > 0 ? out * 9 * (1 - this.lift) * k : 0) - sad * 1.1;
     const side = mesh.scale.x;
     this.e.set(nod, side * 0.12 * idle, side * (-0.12 + joy * 0.45 * sin(this.clock * 13)), 'YXZ');
     this.q.setFromEuler(this.e);
     if (k > 0) {
       // 친 쪽으로 손바닥을 돌린다
-      const turn = Math.atan2(-this.swingDir.x, -this.swingDir.z * this.face) * this.face;
+      const turn = Math.atan2(this.touchDir.x, this.touchDir.z * this.face) * this.face;
       this.r.setFromAxisAngle(UP, max(-0.9, min(0.9, turn)) * k * (1 - this.lift));
       this.q.premultiply(this.r);
     }

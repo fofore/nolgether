@@ -103,3 +103,84 @@ test('손이 사라졌다가 나타나면 그사이의 길로는 치지 않는�
   p.pad(grip(0, 0.3, -0.3), 0.1, same, 1);
   assert.equal(p.meets(V(0, 0.3, 0.3), V(0, 0.3, 0.3), meet()), false);
 });
+
+// ── 회전: 손 전체가 풍선의 어디에 닿았는지 ──
+/** 편 오른손의 마디 스물다섯: 가운뎃손가락 뿌리에서 본 자리와 반지름 (cm). 손가락은 앞(-z)의 조금 위 */
+const HAND_CM = [[2.7, -4.4, 8.1, 2.1], [-1.1, -4.5, 5.1, 1.9], [-3.7, -4.6, 3.2, 1.2], [-6.5, -4.2, 1.3, 1], [-8.4, -4.2, -0.3, 0.9], [-0.2, -3.7, 5.1, 2.1], [-2.1, -0.7, 0.3, 1], [-3.8, 0.9, -2.7, 0.9], [-4.8, 1.4, -4.9, 0.8], [-5.5, 1.8, -7, 0.7], [1.5, -3.4, 4.9, 2.1], [0, 0, 0, 1.1], [-0.7, 2.2, -3.6, 0.8], [-1.1, 2.8, -6.2, 0.8], [-1.5, 3.4, -8.6, 0.7], [3.2, -3, 4.5, 1.9], [2, -0.4, 0, 1], [1.8, 1.9, -3.2, 0.8], [1.6, 2.8, -5.7, 0.7], [1.3, 3.4, -8, 0.6], [4, -3.2, 4.2, 1.8], [4, -1.3, 0.1, 0.8], [4.4, 0.4, -2.4, 0.7], [4.7, 0.9, -4.4, 0.6], [4.8, 1.6, -6.5, 0.5]] as const; // prettier-ignore
+type How = '편 손' | '손바닥' | '컨트롤러';
+/** 손 가운데가 풍선 가운데에서 (dx, dy) 비켜서 앞으로 speed로 지나갈 때의 손짓 */
+function whack(how: How, hand: 0 | 1, dx: number, dy: number, speed: number, fps = 72) {
+  const ball = V(0, 0.3, 0.3);
+  const p = new Paddle(hand);
+  const out = meet();
+  const mats = new Float32Array(25 * 16);
+  const radii = new Float32Array(HAND_CM.map((j) => j[3] / 100));
+  const mirror = hand ? 1 : -1;
+  // 손바닥: 손을 세워서 손바닥이 앞을 보게 (손가락이 위)
+  const c = Math.cos(how === '손바닥' ? 1.15 : 0);
+  const s = Math.sin(how === '손바닥' ? 1.15 : 0);
+  for (let i = 0; i < 400; i++) {
+    const z = ball.z + 0.35 - (speed / fps) * i;
+    if (how === '컨트롤러') p.pad(grip(ball.x + dx, ball.y + dy, z), i / fps, same, 1);
+    else {
+      HAND_CM.forEach(([x, y, w], j) => {
+        mats[j * 16 + 12] = ball.x + dx + (x * mirror) / 100;
+        mats[j * 16 + 13] = ball.y + dy + (y * c - w * s) / 100;
+        mats[j * 16 + 14] = z + (y * s + w * c) / 100;
+      });
+      p.joints({ valid: true, mats, radii } as never, i / fps, same, 1);
+    }
+    if (!p.meets(ball, ball, out)) continue;
+    const v = V(0, 0, 0);
+    const fast = p.speed(out.i, 1, v);
+    const face = V(0, 0, 0);
+    p.faces(out.k, ball, 1, face);
+    return swing(v, out.n, fast, face);
+  }
+  return null;
+}
+const HOWS: readonly How[] = ['편 손', '손바닥', '컨트롤러'];
+
+test('손바닥이나 장갑의 가운데로 똑바로 치면 언제나 곧다: 양손, 맨손과 컨트롤러, 3cm쯤 비켜도', () => {
+  for (const how of HOWS)
+    for (const hand of [0, 1] as const)
+      for (const speed of [1, 1.8, 3, 6])
+        for (const dx of [-0.03, -0.015, 0, 0.015, 0.03])
+          for (const dy of [-0.02, 0, 0.02]) {
+            const t = whack(how, hand, dx, dy, speed)!;
+            assert.ok(t && t.kind === 'push');
+            assert.deepEqual([Math.abs(t.side ?? 0), t.top ?? 0], [0, 0], `${how} ${hand} ${speed}m/s (${dx}, ${dy})`);
+          }
+});
+
+test('일부러 옆을 치면 언제나 돈다: 양손, 맨손과 컨트롤러', () => {
+  for (const how of HOWS)
+    for (const hand of [0, 1] as const)
+      for (const speed of [1.2, 2.4, 4])
+        for (const s of [-1, 1]) {
+          const got: number[] = [];
+          for (let off = 0.04; off < 0.25; off += 0.01) {
+            const t = whack(how, hand, off * s, 0, speed);
+            if (!t) break;
+            got.push((t.side ?? 0) * s);
+          }
+          const what = `${how} ${hand ? '오른손' : '왼손'} ${s > 0 ? '오른쪽' : '왼쪽'} ${speed}m/s: ${got.map((v) => v.toFixed(2))}`;
+          assert.ok(got.every((v) => v >= 0), what);
+          // 닿는 끝자리 3cm는 언제나 절반 넘게
+          assert.ok(got.slice(-3).every((v) => v > 0.5), what);
+        }
+});
+
+test('풍선의 위를 앞으로 치면 윗 회전, 양손이 같다', () => {
+  for (const how of HOWS)
+    for (const hand of [0, 1] as const) {
+      const got: number[] = [];
+      for (let off = 0.04; off < 0.3; off += 0.01) {
+        const t = whack(how, hand, 0, off, 3);
+        if (!t) break;
+        assert.equal(Math.abs(t.side ?? 0), 0);
+        got.push(t.top ?? 0);
+      }
+      assert.ok(got.slice(-3).every((v) => v > 0.5), `${how} ${hand}: ${got.map((v) => v.toFixed(2))}`);
+    }
+});

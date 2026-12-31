@@ -11,7 +11,7 @@ const MOST = JOINTS + BETWEEN.length;
 export const PAD = [[0, 0, 0.012, 0.046], [0, -0.002, -0.036, 0.044], [0, -0.006, -0.078, 0.034]] as const; // 임시값
 const PAST = 8;
 
-const { hypot, max, min, sqrt } = Math;
+const { abs, exp, hypot, max, min, sign, sqrt } = Math;
 
 /** 방의 점을 코트의 점으로 (그 자리에서 바꾼다) */
 export type ToField = (v: Vec) => Vec;
@@ -148,6 +148,35 @@ export class Paddle {
   }
 
   /**
+   * 장면의 k 때에 손 전체가 풍선의 어느 쪽에 있는지: 손에서 풍선 쪽(길이 1)을 마디마다 구해 가까운 것일수록 많이 섞는다.
+   * 넓은 손바닥은 어느 마디가 먼저 닿든 손바닥이 보는 쪽이 되고, 손끝으로 옆을 치면 그 손끝의 쪽이 된다
+   */
+  faces(k: number, b: Vec, scale: number, out: Vec): void {
+    const { now, was, r } = this;
+    const from = this.moving ? was : now;
+    const at = (i: number): number => from[i]! + (now[i]! - from[i]!) * k;
+    out.x = out.y = out.z = 0;
+    let first = Infinity;
+    for (let pass = 0; pass < 2; pass++)
+      for (let i = 0; i < this.n; i++) {
+        const [x, y, z] = [b.x - at(i * 3), b.y - at(i * 3 + 1), b.z - at(i * 3 + 2)];
+        const far = hypot(x, y, z) || 1;
+        const gap = far - r[i]!;
+        if (!pass) first = min(first, gap);
+        else {
+          const w = exp(((first - gap) * scale) / HAND.patch) / far;
+          out.x += x * w;
+          out.y += y * w;
+          out.z += z * w;
+        }
+      }
+    const len = hypot(out.x, out.y, out.z) || 1;
+    out.x /= len;
+    out.y /= len;
+    out.z /= len;
+  }
+
+  /**
    * 풍선이 b0에서 b1로 가는 동안 손이 was에서 now로 움직이며 처음 닿는 곳. 없으면 거짓.
    * k = 장면의 어디쯤인지 0~1, i = 닿은 공, n = 손에서 풍선 쪽
    */
@@ -187,10 +216,14 @@ export interface Meet {
   n: Vec;
 }
 
-/** 손놀림 → 손짓. v = 손의 빠르기(방의 m/s), n = 손에서 풍선 쪽, speed = v의 크기 */
-export function swing(v: Vec, n: Vec, speed: number): Touch {
+const strength = (off: number, [from, full]: readonly [number, number]): number => max(0, min(1, (off - from) / (full - from)));
+
+/** 손놀림 → 손짓. v = 손의 빠르기(방의 m/s), n = 손에서 풍선 쪽, speed = v의 크기, face = 손 전체에서 풍선 쪽 (없으면 가운데를 친 것으로) */
+export function swing(v: Vec, n: Vec, speed: number, face?: Vec): Touch {
   if (speed < HAND.still) return { kind: 'tap', dx: n.x * 0.8, dz: n.z * 0.8, power: 0 };
-  const q = HAND.normal;
+  const { side, top } = face ? twist(v, face) : { side: 0, top: 0 };
+  // 옆을 친 풍선은 손이 간 쪽으로 곧게 떠났다가 휜다: 닿은 자리의 바깥쪽을 덜 섞는다
+  const q = HAND.normal * (1 - max(abs(side), top));
   let [x, y, z] = [(v.x / speed) * (1 - q) + n.x * q, (v.y / speed) * (1 - q) + n.y * q, (v.z / speed) * (1 - q) + n.z * q];
   const len = hypot(x, y, z) || 1;
   x /= len;
@@ -200,6 +233,21 @@ export function swing(v: Vec, n: Vec, speed: number): Touch {
   if (y < -0.5 && speed >= HAND.slow) z = min(z, -0.5);
   const flat = hypot(x, z);
   const power = max(0, min(1, (speed - HAND.slow) / (HAND.fast - HAND.slow)));
-  if (-z >= HAND.forward || (flat >= HAND.flat && speed >= HAND.slow)) return { kind: 'push', dx: x / flat, dz: z / flat, power };
+  if (-z >= HAND.forward || (flat >= HAND.flat && speed >= HAND.slow)) return { kind: 'push', dx: x / flat, dz: z / flat, power, side, top };
   return { kind: 'tap', dx: x, dz: z, power };
+}
+
+/** 손이 가는 쪽에서 볼 때 풍선의 어디를 쳤는지: 오른쪽(+)과 왼쪽(-), 위쪽 */
+function twist(v: Vec, face: Vec): { side: number; top: number } {
+  const speed = hypot(v.x, v.y, v.z) || 1;
+  const [x, y, z] = [v.x / speed, v.y / speed, v.z / speed];
+  // 풍선 가운데에서 손 쪽으로 본 것에서, 손이 가는 쪽의 몫을 뺀다
+  const along = -(face.x * x + face.y * y + face.z * z);
+  const [cx, cy, cz] = [-face.x - along * x, -face.y - along * y, -face.z - along * z];
+  const flat = hypot(x, z);
+  const [fx, fz] = flat > 0.2 ? [x / flat, z / flat] : [0, -1];
+  const beside = cx * -fz + cz * fx;
+  // 가는 쪽에 직각인 위쪽. 곧장 내려찍은 손에는 위쪽이 없다
+  const up = flat > 0.2 ? cy / flat : 0;
+  return { side: sign(beside) * strength(abs(beside), HAND.side), top: strength(up, HAND.top) };
 }

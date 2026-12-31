@@ -17,8 +17,8 @@ export interface StrokeSink {
   grab(x: number, y: number): boolean;
   /** 톡. side = 누른 곳이 가운데에서 옆으로 벗어난 정도 (-1~1) */
   tap(side: number): void;
-  /** (vx, vy) = 민 빠르기 (px/초) */
-  push(vx: number, vy: number): void;
+  /** (vx, vy) = 민 빠르기 (px/초). side = 민 쪽을 보고 오른쪽(+)이나 왼쪽(-) 옆을 친 정도 -1~1, top = 앞쪽을 친 정도 0~1 */
+  push(vx: number, vy: number, side: number, top: number): void;
 }
 
 const KEEP = 12;
@@ -38,10 +38,13 @@ class Stroke {
   at = 0;
   ax = 0;
   ay = 0;
-  /** 닿은 곳이 가운데에서 옆으로 벗어난 정도 */
-  side = 0;
+  /** 닿은 곳이 가운데에서 벗어난 정도 (반지름의 몇 배) */
+  ox = 0;
+  oy = 0;
   /** 이미 움직이며 들어왔다 */
   swept = false;
+  /** 쓸고 지나가며 민 것이다 */
+  through = false;
 
   add(t: number, x: number, y: number): void {
     if (this.n === KEEP) {
@@ -63,7 +66,7 @@ class Stroke {
   }
 }
 
-const { hypot, max, min } = Math;
+const { abs, hypot, max, min, sign } = Math;
 
 /** 점 (x, y)에서 선분까지 가장 가까운 거리 */
 function near(x: number, y: number, x0: number, y0: number, x1: number, y1: number): number {
@@ -71,6 +74,9 @@ function near(x: number, y: number, x0: number, y0: number, x1: number, y1: numb
   const k = max(0, min(1, ((x - x0) * dx + (y - y0) * dy) / (dx * dx + dy * dy || 1)));
   return hypot(x0 + dx * k - x, y0 + dy * k - y);
 }
+
+/** 벗어난 정도(반지름의 몇 배) → 회전의 세기 0~1 */
+const strength = (off: number): number => max(0, min(1, (off - FINGER.spin[0]) / (FINGER.spin[1] - FINGER.spin[0])));
 
 export class Strokes {
   private readonly list = new Map<number, Stroke>();
@@ -156,7 +162,8 @@ export class Strokes {
     s.at = t;
     s.ax = x;
     s.ay = y;
-    s.side = max(-1, min(1, (x - d.x) / d.r));
+    s.ox = (x - d.x) / d.r;
+    s.oy = (y - d.y) / d.r;
   }
 
   private judge(s: Stroke, t: number): void {
@@ -198,15 +205,29 @@ export class Strokes {
   }
 
   private push(s: Stroke, t: number): void {
+    s.through = s.swept;
     s.on = s.swept = false;
     if (this.speed(s, t) < 1) {
       this.v.x = (s.lastX - s.ax) / max(0.05, t - s.at);
       this.v.y = (s.lastY - s.ay) / max(0.05, t - s.at);
     }
-    this.sink.push(this.v.x, this.v.y);
+    const { x, y } = this.v;
+    const fast = hypot(x, y) || 1;
+    this.sink.push(x, y, this.beside(s, x / fast, y / fast), s.through ? 0 : strength(min(s.ox * (x / fast) + s.oy * (y / fast), -s.oy)));
+  }
+
+  /**
+   * (dx, dy) 쪽으로 밀었을 때 옆을 친 정도.
+   * 민 줄이 가운데에서 비켜 간 길이와, 누른 자리가 화면에서 옆으로 벗어난 길이 가운데 작은 것: 아래쪽을 눌러 비스듬히 민 것이나,
+   * 오른쪽 아래에서 왼쪽 위로 가운데를 지나가는 엄지는 돌리려던 것이 아니다
+   */
+  private beside(s: Stroke, dx: number, dy: number): number {
+    const line = s.oy * dx - s.ox * dy;
+    if (s.through) return sign(line) * strength(abs(line));
+    return line * s.ox > 0 ? sign(line) * strength(min(abs(line), abs(s.ox))) : 0;
   }
   private tap(s: Stroke): void {
     s.on = s.swept = false;
-    this.sink.tap(s.side);
+    this.sink.tap(max(-1, min(1, s.ox)));
   }
 }

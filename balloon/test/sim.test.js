@@ -1,16 +1,18 @@
 // 규칙과 풍선이 나는 길
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AIR, BALL, COURT, NET, RULES, SERVE, SHOT, advance, aim, ballAt, brush, canHit, carry, createMatch, hold, landing, launch, makeRng, paceOf, passes, peak, place, play, ready, speed, speedAt, strike, top } from '../src/sim/index.js';
+import { AIR, BALL, COURT, NET, RULES, SERVE, SHOT, SPIN, advance, aim, ballAt, brush, canHit, carry, createMatch, drift, foresee, heavy, hold, landing, launch, makeRng, paceOf, passes, peak, place, play, ready, seems, speed, speedAt, strike, top, tricky } from '../src/sim/index.js';
 import { playOut } from './play.js';
 
 const near = (a, b, e, what) => assert.ok(Math.abs(a - b) <= e, `${what}: ${a} ≠ ${b}`);
 const TAP = { kind: 'tap', dx: 0, dz: 0, power: 0 };
 const go = (power, dx = 0) => ({ kind: 'push', dx, dz: -Math.sqrt(1 - dx * dx), power });
-/** 손짓을 마구 만든다 */
+/** 옆(side)이나 위(top)를 친 밀기 */
+const cut = (power, side, top = 0, dx = 0) => ({ ...go(power, dx), side, top });
+/** 손짓을 마구 만든다. 반은 돌린다 */
 const any = (rng) => {
   const a = rng() * 7;
-  return { kind: rng() < 0.3 ? 'tap' : 'push', dx: Math.cos(a), dz: Math.sin(a), power: rng() };
+  return { kind: rng() < 0.3 ? 'tap' : 'push', dx: Math.cos(a), dz: Math.sin(a), power: rng(), ...(rng() < 0.5 ? { side: rng() * 2 - 1, top: Math.max(0, rng() * 2 - 1) } : {}) };
 };
 /** 풍선을 이 자리에 놓고 turn이 칠 차례로 */
 function at(x, y, z, turn = 0, touches = 0) {
@@ -25,8 +27,10 @@ const until = (m, done, emit) => {
   assert.ok(done(), '끝나지 않는다');
 };
 
-test('식으로 구한 길은 아주 잘게 나눠 셈한 길과 같다', () => {
-  const l = launch({ x: 0.1, y: 0.3, z: 0.25 }, -0.2, BALL.r, -0.4, 1.7);
+test('식으로 구한 길은 아주 잘게 나눠 셈한 길과 같다 (돌아도)', () => {
+  for (const [bend, dive] of [[0, 0], [0.2, 0], [-0.13, 0.6], [0, 1]]) path(launch({ x: 0.1, y: 0.3, z: 0.25 }, -0.2, BALL.r, -0.4, 1.7, drift(bend, 1.7), heavy(dive)));
+});
+function path(l) {
   const p = { x: l.x, y: l.y, z: l.z, vx: l.vx, vy: l.vy, vz: l.vz };
   const dt = 1e-5;
   const a = { x: 0, y: 0, z: 0 };
@@ -42,18 +46,18 @@ test('식으로 구한 길은 아주 잘게 나눠 셈한 길과 같다', () => 
     p.x += p.vx * dt;
     p.y += p.vy * dt;
     p.z += p.vz * dt;
-    p.vx -= AIR.k * p.vx * dt;
-    p.vy -= (AIR.g + AIR.k * p.vy) * dt;
+    p.vx -= AIR.k * (p.vx - l.w) * dt;
+    p.vy -= AIR.k * (l.fall + p.vy) * dt;
     p.vz -= AIR.k * p.vz * dt;
   }
-});
+}
 
 test('시킨 곳에 시킨 때에 떨어지고, 꼭대기와 지나는 때가 맞다', () => {
   const rng = makeRng(3);
   const a = { x: 0, y: 0, z: 0 };
   for (let i = 0; i < 300; i++) {
     const to = [rng() - 0.5, BALL.r, rng() - 0.5];
-    const l = launch({ x: rng() - 0.5, y: 0.1 + rng() * 0.6, z: 0.05 + rng() * 0.5 }, ...to, 0.5 + rng() * 2);
+    const l = launch({ x: rng() - 0.5, y: 0.1 + rng() * 0.6, z: 0.05 + rng() * 0.5 }, ...to, 0.5 + rng() * 2, rng() - 0.5, heavy(rng()));
     place(l, l.time, a);
     [a.x, a.y, a.z].forEach((v, k) => near(v, to[k], 1e-9, '떨어진 곳'));
     const t = peak(l);
@@ -79,10 +83,12 @@ test('어디서 어떻게 쳐도 코트 안에 떨어지고, 넘기면 그물에
     const s = aim(from, used, used === 2, any(rng));
     seen[s.kind] = (seen[s.kind] ?? 0) + 1;
     assert.ok(Math.abs(s.x) <= SHOT.side + 1e-9, `옆으로 나갔다 ${s.x}`);
-    const l = launch(from, s.x, BALL.r, s.z, s.time);
+    const l = launch(from, s.x, BALL.r, s.z, s.time, drift(s.bend, s.time), heavy(s.dive));
+    if (s.bend || s.dive) seen.spun = (seen.spun ?? 0) + 1;
     if (s.kind === 'tap' || s.kind === 'keep') {
       assert.ok(s.z >= SHOT.near && s.z <= SHOT.far, `내 쪽이 아니다 ${s.z}`);
       assert.equal(passes(l, 0), -1);
+      assert.ok(!s.bend && !s.dive, '내 쪽으로 띄운 것은 안 돈다');
       continue;
     }
     assert.ok(s.z < 0 && s.z >= -COURT.d + BALL.r, `상대 쪽이 아니다 ${s.z}`);
@@ -94,7 +100,7 @@ test('어디서 어떻게 쳐도 코트 안에 떨어지고, 넘기면 그물에
     assert.ok(top(l) < 0.95, `너무 높다 ${top(l)}`);
   }
   assert.ok(seen.brush < 1200, `스친 것 ${seen.brush}`);
-  for (const k of ['tap', 'keep', 'over', 'smash']) assert.ok(seen[k] > 200, `${k} ${seen[k]}`);
+  for (const k of ['tap', 'keep', 'over', 'smash', 'spun']) assert.ok(seen[k] > 200, `${k} ${seen[k]}`);
 });
 
 test('민 쪽으로 간다', () => {
@@ -305,4 +311,136 @@ test('컴퓨터끼리 한 판: 같은 씨앗이면 똑같고, 씨앗이 다르�
   assert.deepEqual(a, b);
   assert.notDeepEqual(playOut(['normal', 'hard'], 43), a);
   assert.equal(Math.max(...a.score), RULES.goal);
+});
+
+// ── 회전 ──
+const HIGH = { x: 0, y: 0.6, z: 0.2 };
+
+test('가운데를 치면 곧고, 오른쪽을 치면 왼쪽으로 20cm쯤 휘며 조금 느리다', () => {
+  const [still, right, left] = [0, 1, -1].map((side) => aim(HIGH, 1, false, cut(1, side)));
+  assert.deepEqual([still.x, still.bend, still.dive, still.time], [0, 0, 0, SHOT.smash.fast]);
+  near(right.x, -SPIN.bend, 1e-9, '오른쪽을 친 것');
+  near(left.x, SPIN.bend, 1e-9, '왼쪽을 친 것');
+  assert.ok(SPIN.bend > 0.17 && SPIN.bend < 0.24);
+  assert.ok(right.time > still.time + 0.1 && right.time < 1.05, `${right.time}`);
+  // 두 편 모두 제 눈으로 오른쪽을 치면 제 왼쪽으로
+  for (const turn of [0, 1]) {
+    const s = turn ? -1 : 1;
+    const m = at(0, 0.6, 0.2 * s, turn, 1);
+    const hit = strike(m, turn, { ...cut(1, 1), dz: -s });
+    near(hit.lx * s, -SPIN.bend, 1e-9, `${turn}번 편`);
+  }
+});
+
+test('어떻게 쳐도 0.72초보다 빠른 것은 없다', () => {
+  const rng = makeRng(31);
+  let least = 9;
+  for (let i = 0; i < 20000; i++) {
+    const from = { x: (rng() - 0.5) * 0.5, y: 0.2 + rng() * 0.5, z: 0.05 + rng() * 0.4 };
+    least = Math.min(least, aim(from, 1 + (i % 2), i % 2 === 1, any(rng)).time);
+  }
+  assert.ok(least >= SHOT.smash.fast - 1e-9, `${least}`);
+});
+
+test('위를 치면 조금 멀어도 내리치고, 멀리 갈 듯하다가 얕게 뚝 떨어진다', () => {
+  const far = { x: 0, y: 0.6, z: 0.38 };
+  assert.equal(aim(far, 1, false, cut(1, 0)).kind, 'over');
+  const s = aim(far, 1, false, cut(1, 0, 1));
+  assert.equal(s.kind, 'smash');
+  assert.equal(aim({ ...far, z: 0.5 }, 1, false, cut(1, 0, 1)).kind, 'over', '아주 멀면 안 된다');
+  const m = at(0, 0.6, 0.38, 0, 1);
+  assert.deepEqual([ready(m), ready(m, 1)], [false, true]);
+  strike(m, 0, cut(1, 0, 1));
+  const deep = -seems(m, m.t).z;
+  assert.ok(deep > -s.z + 0.1, `처음 보이는 자리 ${deep}, 진짜 ${-s.z}`);
+  // 가장 세게 떨어질 때는 곧은 것보다 두 배 넘게 빠르다
+  const [a, b] = [speed(launch(HIGH, 0, BALL.r, -0.5, 0.72), 0.72, {}), speed(m.flight.leg, m.flight.leg.time, {})];
+  assert.ok(b.y < a.y * 1.6, `${a.y} ${b.y}`);
+});
+
+test('살살 민 것과 톡은 안 돈다', () => {
+  assert.equal(aim(HIGH, 0, false, cut(0.1, 1)).bend, 0);
+  const t = aim(HIGH, 0, false, { ...TAP, side: 1, top: 1 });
+  assert.deepEqual([t.kind, t.bend, t.dive], ['tap', 0, 0]);
+});
+
+test('떨어질 곳의 표시: 곧게 갈 자리에서 시작해 진짜 자리로 옮겨 가고, 남은 시간은 언제나 정직하다', () => {
+  for (const [power, side, top] of [[1, 1, 0], [1, -0.6, 0], [1, 0, 1], [0.5, 1, 0], [0.5, 0, 1]]) {
+    const m = at(0.05, 0.6, 0.2, 0, 1);
+    strike(m, 0, cut(power, side, top));
+    const { start, leg } = m.flight;
+    const end = { ...landing(m) };
+    const off = (t) => {
+      const l = seems(m, t);
+      assert.equal(l.t, end.t, '떨어지는 때');
+      return Math.hypot(l.x - end.x, l.z - end.z);
+    };
+    // 처음에 보이는 옆자리 = 민 쪽으로 곧게 갔을 자리
+    near(seems(m, start).x, 0.05, 1e-6, '처음 보이는 자리');
+    let last = Infinity;
+    for (let t = start; t <= start + leg.time; t += 0.02) {
+      const d = off(t);
+      assert.ok(d <= last + 1e-6, '진짜 자리로 다가가기만 한다');
+      last = d;
+    }
+    assert.ok(last < 0.004, `끝 ${last}`);
+    // 5cm 안으로 알아챈 다음에 받으러 갈 시간
+    let late = 0;
+    while (off(start + late) > 0.05) late += 0.005;
+    assert.ok(leg.time - late > 0.34, `${power} ${side} ${top}: 남은 ${(leg.time - late).toFixed(2)}초`);
+  }
+});
+
+test('짐작(foresee)은 본 때가 늦을수록 맞고, 안 도는 풍선은 처음부터 맞다', () => {
+  const [p, q] = [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }];
+  const m = at(0, 0.6, 0.2, 0, 1);
+  strike(m, 0, cut(1, 1));
+  assert.ok(tricky(m));
+  const to = m.t + 0.7;
+  ballAt(m, to, q);
+  const miss = [0, 0.2, 0.4, 0.6].map((s) => Math.abs(foresee(m, m.t + s, to, p).x - q.x));
+  assert.ok(miss[0] > 0.08 && miss[1] < miss[0] && miss[2] < miss[1] && miss[3] < 0.01, `${miss}`);
+  near(foresee(m, m.t + 0.2, m.t + 0.2, p).x, ballAt(m, m.t + 0.2, q).x, 1e-9, '지금 자리');
+  const s = at(0, 0.6, 0.2, 0, 1);
+  strike(s, 0, cut(1, 0));
+  assert.equal(tricky(s), false);
+  assert.deepEqual(foresee(s, s.t, s.t + 0.5, p), ballAt(s, s.t + 0.5, q));
+});
+
+test('도는 풍선을 받으면 도는 쪽으로 튀고, 반대쪽을 눌러 받으면 상쇄된다. 두 번째부터는 안 튄다', () => {
+  const from = { x: 0, y: 0.25, z: 0.3 };
+  const got = { bend: SPIN.bend, dive: 0 };
+  const plain = aim(from, 0, false, TAP);
+  const kicked = aim(from, 0, false, TAP, got);
+  near(kicked.x - plain.x, SPIN.kick, 1e-9, '튄 만큼');
+  // 누른 곳의 반대쪽으로 가므로, 도는 쪽을 눌러 되돌린다
+  assert.ok(Math.abs(aim(from, 0, false, { ...TAP, dx: -0.83 }, got).x) < 0.01);
+  assert.ok(aim(from, 0, false, TAP, { bend: 0, dive: 1 }).time < plain.time - 0.05, '떨어지던 것은 낮게 뜬다');
+  const m = at(0, 0.6, 0.2, 0, 1);
+  strike(m, 0, cut(1, 1));
+  until(m, () => canHit(m, 1));
+  const { x } = ballAt(m, m.t, { x: 0, y: 0, z: 0 });
+  assert.ok(strike(m, 1, TAP).lx < x - 0.09, '1번 편이 받은 것도 도는 쪽(-x)으로');
+  advance(m, m.t + 0.2);
+  const now = ballAt(m, m.t, { x: 0, y: 0, z: 0 }).x;
+  near(strike(m, 1, TAP).lx, now, 1e-9, '두 번째');
+});
+
+test('회전 값이 없는 옛 Hit과 적어 둔 옛 판도 그대로 이어진다', () => {
+  const m = createMatch(0);
+  const old = { by: 0, t: 0.5, kind: 'over', power: 0.5, x: 0, y: 0.3, z: 0.3, lx: 0.1, lz: -0.3, time: 1.8 };
+  advance(m, 0.5);
+  play(m, old);
+  const now = JSON.parse(JSON.stringify(m));
+  for (const k of ['w', 'fall']) delete now.flight.leg[k];
+  for (const k of ['bend', 'dive']) delete now.flight[k];
+  const land = [m, now].map((q) => {
+    let end = null;
+    until(q, () => q.phase !== 'rally', (e) => {
+      if (e.type === 'land') end = [e.x, e.z, q.t];
+    });
+    return end;
+  });
+  assert.deepEqual(land[0], land[1]);
+  near(land[0][0], 0.1, 1e-9, 'x');
 });
