@@ -30,6 +30,8 @@
 
 자기 화면이 따로 있는 게임은 `games/*.js`의 `info.page`에 주소를 적습니다: `server.js`가 그 주소와 `…/r/코드`를 열어 주고, 대기실이 시작할 때 그리로 보냅니다. `info.scores`가 있으면 구경하는 사람은 판으로 가지 않고 대기실에서 점수판을 봅니다.
 
+**풍선 배구**(`/balloon/`)는 시험 중입니다. 첫 화면에는 없고 주소로만 열리며, 지금은 컴퓨터와 1:1만 됩니다. `balloon/` 폴더에서 따로 만듭니다 (그 안의 `기획.md`와 README 참고).
+
 **손바닥 용병단**은 다른 곳(https://palm-mercs.web.app)에 올라가 있는 혼자 하는 게임입니다. 놀게더에는 카드만 있고 누르면 그 주소로 갑니다 (`public/app.js`의 `ELSEWHERE`). 전체, 혼자 놀기, VR·MR 탭에 보입니다.
 
 정하지 않아서 이렇게 해 둔 것:
@@ -215,6 +217,7 @@ npm start
 | `public/` | 폰 화면과 큰 화면 (한 페이지 앱) |
 | `alkkagi/` | 알까기의 화면(판, 조작, 컴퓨터)과 물리. 만든 파일은 `public/alkkagi/` |
 | `nap/`, `puzzle/` | 동물 쌓기와 동물 퍼즐 깨기의 화면. 만든 파일은 `public/nap/`, `public/puzzle/` |
+| `balloon/` | 풍선 배구 시험판의 화면. 만든 파일은 `public/balloon/` |
 | `shared/room/` | 두 게임이 같이 쓰는 겨루기 방: 연결, 시작·모임·결과 화면, 가짜 판으로 해 보기(`dev/`) |
 | `test/flow.test.js` | 가상 참가자로 열두 게임을 끝까지 진행하는 테스트 (`npm test`) |
 | `test/alkkagi.test.js` | 방의 종류, 알까기를 대기실에서 시작해 돌아오기까지 (`npm test`) |

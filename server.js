@@ -140,6 +140,12 @@ for (const [key, page] of Object.entries(OWN_PAGES)) {
     sendPage(res, template, previewFor(`/r/${code}`, code));
   });
 }
+// 시험 중인 놀이: 첫 화면에는 안 걸고 주소로만 열린다 (화면에 noindex). 정식으로 걸 때 OWN_PAGES로 옮긴다.
+const BALLOON_TEMPLATE = readPage('balloon/index.html');
+app.get(['/balloon', '/balloon/index.html'], (req, res) => {
+  if (req.path === '/balloon') return res.redirect(302, '/balloon/');
+  sendPage(res, BALLOON_TEMPLATE, {});
+});
 const DRAGON_TEMPLATE = readPage('puzzle/dragon.html');
 app.get('/puzzle/dragon.html', (req, res) => sendPage(res, DRAGON_TEMPLATE, {
   title: '용 미리보기 - 놀게더',
