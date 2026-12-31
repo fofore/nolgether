@@ -112,7 +112,7 @@ function renderIndex(req, res) {
 
 app.disable('x-powered-by');
 // VRMR Games(vrmrgames.com)는 따로 된 사이트다 (../vrmrgames). 미리 보던 주소로 온 사람을 보내 준다.
-app.get('/vrmr', (req, res) => res.redirect(302, 'https://vrmrgames.web.app/'));
+app.get('/vrmr', (req, res) => res.redirect(302, 'https://vrmrgames.com/'));
 app.get(['/', '/index.html', '/r/:code', '/screen/:code'], renderIndex);
 // 자기 화면이 있는 게임(혼합현실·폰·PC). 저마다 자기 폴더에서 따로 만들어 public/ 에 넣어 둔 화면을 그대로 내보낸다.
 const sendPage = (res, template, preview) => {

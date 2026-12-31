@@ -7,7 +7,7 @@ const express = require('express');
 const openRooms = require('./rooms');
 
 const PORT = Number(process.env.PORT) || 3100;
-const HOME = process.env.SITE_URL || 'https://vrmrgames.web.app';
+const HOME = process.env.SITE_URL || 'https://vrmrgames.com';
 const OURS = /^https:\/\/((www\.)?vrmrgames\.com|vrmrgames\.(web\.app|firebaseapp\.com))$/;
 const HERE = /^http:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+)(:\d+)?$/; // 이 컴퓨터에서 시험할 때만
 const allowed = origin => OURS.test(origin) || (!process.env.RENDER && HERE.test(origin));
