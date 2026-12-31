@@ -35,7 +35,7 @@ import { STILL, aim, brush, canSmash, heavy } from './shot.js';
  * @property {{ by: Side, since: number, x: number, y: number, z: number } | null} held 손에 눌렸거나 얹힌 풍선
  */
 /**
- * @typedef {{ type: 'serve', side: Side } | { type: 'hit', hit: Hit, pace: number } | { type: 'graze', x: number, y: number, z: number }
+ * @typedef {{ type: 'serve', side: Side } | { type: 'hit' | 'drop', hit: Hit, pace: number } | { type: 'graze', x: number, y: number, z: number }
  *   | { type: 'cross', to: Side } | { type: 'land', side: Side, x: number, z: number, speed: number } | { type: 'over', winner: Side }} Event
  */
 /** @typedef {(e: Event) => void} Emit */
@@ -217,7 +217,7 @@ export function play(m, hit, emit = quiet) {
     m.touches = 0;
     m.crossings++;
   }
-  if (kind !== 'drop') emit({ type: 'hit', hit, pace });
+  emit({ type: kind === 'drop' ? 'drop' : 'hit', hit, pace });
 }
 
 /** 시계를 t까지 돌리며 그사이 생긴 일을 알린다. 한 번에 멀리 돌려도 (친구의 Hit이 드문드문 와도) 조금씩 돌린 것과 같다 @param {Match} m @param {number} t @param {Emit} [emit] */

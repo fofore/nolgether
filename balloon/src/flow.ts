@@ -1,5 +1,6 @@
 // 규칙(sim)과 화면 사이: 시계를 돌리고, 두 편의 손짓을 넣고, 생긴 일을 화면에 알린다.
-// 상대는 Rival: 지금은 컴퓨터(sim의 Cpu)뿐이다. 다음 단계의 친구는 받은 Hit을 sim의 play로 넣으면 된다.
+// 상대는 컴퓨터(Rival: sim의 Cpu)이거나 친구(online/friend.ts)다. 친구와 할 때는 시계를 친구 쪽이 맡고, 내가 친 것을 알려 준다.
+import type { Friend } from './online/friend.ts';
 import { advance, canHit, carry, createMatch, hold, landing, letGo, strike, type Event, type Hit, type Match, type Side, type Touch, type Vec } from './sim/index.js';
 
 /** 떠 있는 장갑 두 짝을 가진 상대 */
@@ -25,13 +26,16 @@ export class Flow {
   match: Match = createMatch(0);
   /** 방금 친 장갑 (0 왼쪽, 1 오른쪽) */
   hand: 0 | 1 = 1;
-  /** 편마다: 컴퓨터, 또는 나(null) */
+  /** 편마다: 컴퓨터, 또는 사람(null) */
   readonly sides: readonly [Rival | null, Rival | null];
+  /** 1번 편이 친구면 */
+  readonly friend: Friend | null;
   private readonly sink: FlowSink;
 
-  constructor(sides: readonly [Rival | null, Rival | null], sink: FlowSink) {
+  constructor(sides: readonly [Rival | null, Rival | null], sink: FlowSink, friend: Friend | null = null) {
     this.sides = sides;
     this.sink = sink;
+    this.friend = friend;
   }
 
   begin(first: Side = 0): void {
@@ -39,11 +43,16 @@ export class Flow {
     for (const s of this.sides) s?.reset();
     this.sink.fresh();
   }
+  /** 심판이 준 판으로 바꾼다 (친구와) */
+  adopt(m: Match): void {
+    this.match = m;
+    this.sink.fresh();
+  }
 
   /** 한 번이라도 쳤고 아직 안 끝났다 */
   get going(): boolean {
     const { score, flight, phase } = this.match;
-    return phase !== 'over' && (score[0] + score[1] > 0 || flight.hover === 0);
+    return phase !== 'over' && (this.friend !== null || score[0] + score[1] > 0 || flight.hover === 0);
   }
   get over(): boolean {
     return this.match.phase === 'over';
@@ -58,18 +67,24 @@ export class Flow {
   }
   /** 내가 지금 칠 수 있는지 */
   get open(): boolean {
-    return canHit(this.match, 0);
+    return this.friend?.open !== false && canHit(this.match, 0);
   }
 
-  private readonly emit = (e: Event): void => this.sink.event(e);
+  private readonly emit = (e: Event): void => {
+    const { friend } = this;
+    if (friend && e.type === 'hit' && e.hit.by === 1) this.hand = friend.which(e.hit);
+    this.sink.event(e);
+    friend?.mind(e, this.match);
+  };
 
   /** 내가 친다 */
   strike(touch: Touch, hand: 0 | 1): Hit | null {
-    if (this.open) this.hand = hand;
+    if (!this.open) return null;
+    this.hand = hand;
     return strike(this.match, 0, touch, this.emit);
   }
   hold(): boolean {
-    return hold(this.match, 0);
+    return this.open && hold(this.match, 0);
   }
   carry(x: number, y: number, z: number): void {
     carry(this.match, x, y, z);
@@ -88,6 +103,7 @@ export class Flow {
 
   update(dt: number): void {
     const m = this.match;
+    if (this.friend) return this.friend.update(m, dt, this.emit);
     const n = Math.max(1, Math.ceil(dt / STEP - 0.01));
     for (let i = 0; i < n && dt > 0; i++) {
       for (const side of [0, 1] as const) {

@@ -23,6 +23,7 @@ const GAMES = {
   alkkagi: require('./games/alkkagi'),
   puzzle: require('./games/puzzle'),
   nap: require('./games/nap'),
+  balloon: require('./games/balloon'), // 시험 중 (info.test)
 };
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -123,6 +124,8 @@ const OWN_PAGES = {
   alkkagi: { title: '알까기 - 놀게더', description: '돌을 튕겨 상대 돌을 모두 떨어뜨려요. 친구와 넷까지, 컴퓨터와도. VR·폰·PC에서 설치 없이 바로.' },
   puzzle: { title: '동물 퍼즐 깨기 - 놀게더', description: '동물을 셋씩 모아 서른 단계를 깨요. 백호, 용, 불사조, 구미호가 도와줘요. 친구와 1:1, 컴퓨터와도. VR·폰·PC에서 설치 없이 바로.' },
   nap: { title: '동물 쌓기 - 놀게더', description: '졸린 동물을 바구니에 눕히고, 같은 동물끼리 모아 더 큰 동물로 키워요. 혼자 바로 하고, 친구와 3분 대결도. VR·폰·PC에서 설치 없이 바로.' },
+  // 시험 중이라 화면(balloon/index.html)에 noindex가 있다
+  balloon: { title: '풍선 배구 - 놀게더', description: '책상 위 그물 너머로 풍선을 넘겨요. 친구와 1:1, 컴퓨터와도. VR·폰·PC에서 설치 없이 바로.' },
 };
 for (const [key, page] of Object.entries(OWN_PAGES)) {
   const template = readPage(`${key}/index.html`);
@@ -140,12 +143,6 @@ for (const [key, page] of Object.entries(OWN_PAGES)) {
     sendPage(res, template, previewFor(`/r/${code}`, code));
   });
 }
-// 시험 중인 놀이: 첫 화면에는 안 걸고 주소로만 열린다 (화면에 noindex). 정식으로 걸 때 OWN_PAGES로 옮긴다.
-const BALLOON_TEMPLATE = readPage('balloon/index.html');
-app.get(['/balloon', '/balloon/index.html'], (req, res) => {
-  if (req.path === '/balloon') return res.redirect(302, '/balloon/');
-  sendPage(res, BALLOON_TEMPLATE, {});
-});
 const DRAGON_TEMPLATE = readPage('puzzle/dragon.html');
 app.get('/puzzle/dragon.html', (req, res) => sendPage(res, DRAGON_TEMPLATE, {
   title: '용 미리보기 - 놀게더',

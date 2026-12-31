@@ -37,6 +37,8 @@ module.exports = function openRooms({ app, server, games, hidden = new Set(), ki
     games: Object.entries(games).filter(([key]) => !hidden.has(key)).map(([, g]) => g.info),
     ...Object.fromEntries(Object.entries(games).map(([key, g]) => [key, g.catalog])),
   };
+  // 시험 중인 게임(info.test)은 그 게임의 화면에서 만든 방에서만, 골라져 있는 동안 목록에 있다
+  const catalogFor = room => ({ ...catalog, games: catalog.games.filter(g => !g.test || g.key === room.gameKey) });
 
   const rooms = new Map(); // code -> room
   const bindings = new Map(); // socket.id -> { code, playerId } | { code, screen: true }
@@ -274,7 +276,7 @@ module.exports = function openRooms({ app, server, games, hidden = new Set(), ki
       settings: room.settings[room.gameKey],
       // 대기실에서 자리를 미리 보여 주는 게임(알까기, 동물 퍼즐 깨기)
       seating: !room.game && games[room.gameKey].seating ? games[room.gameKey].seating(ctxFor(room), room.settings[room.gameKey]) : null,
-      catalog: catalog,
+      catalog: catalogFor(room),
       game: room.game ? { key: room.game.key, ...games[room.game.key].view(room.game, ctxFor(room), playerId) } : null,
     };
   }
@@ -462,9 +464,11 @@ module.exports = function openRooms({ app, server, games, hidden = new Set(), ki
       const mod = room && room.game && games[room.game.key];
       if (budget < 1 || !player || !mod || !mod.signal) return { ok: false };
       budget -= 1;
+      // msg = 다른 사람들에게 전할 것 (없으면 알겠다고만), late = 늦으면 버려도 된다, sync = 이어서 판 전체도 모두에게
       const out = mod.signal(room.game, player.id, msg, ctxFor(room));
       if (!out) return { ok: false };
-      (out.late ? socket.volatile : socket).to(room.code).emit('game:signal', out.msg);
+      if (out.msg) (out.late ? socket.volatile : socket).to(room.code).emit('game:signal', out.msg);
+      if (out.sync) sync(room);
     });
 
     socket.on('disconnect', () => unbind(socket));

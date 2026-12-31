@@ -6,6 +6,8 @@ interface Socket {
   readonly connected: boolean;
   on(event: string, f: (msg: never) => void): void;
   emit(event: string, msg?: object): void;
+  /** 지금 못 보내면 버린다 */
+  readonly volatile: { emit(event: string, msg: object): void };
   timeout(ms: number): { emit(event: string, msg: object, ack: (err: unknown, res: Answer) => void): void };
   connect(): void;
   disconnect(): void;
@@ -24,7 +26,7 @@ interface Answer {
   now?: number;
 }
 
-export type Key = 'nap' | 'puzzle';
+export type Key = 'nap' | 'puzzle' | 'balloon';
 export interface Seat {
   id: string;
   /** 놀 준비가 됐다 */
@@ -41,6 +43,8 @@ export interface Seat {
   sum?: number;
   leaves?: number;
   board?: string;
+  /** 풍선 배구: 어느 편인지 */
+  side?: 0 | 1;
 }
 /** 심판이 보내는 판 (games/versus.js의 view) */
 export interface Table {
@@ -58,10 +62,15 @@ export interface Table {
   seats: Seat[];
   me?: { id: string };
   /** 비기면 둘 다 place 1 */
-  result: null | { places: { id: string; place: number }[]; how: 'time' | 'pull' };
+  result: null | { places: { id: string; place: number }[]; how: 'time' | 'pull' | 'score' };
   /** 동물 퍼즐 깨기: 끝까지 당기는 힘 (RULES.puzzle.limit) */
   limit?: number;
+  /** 풍선 배구: 규칙(balloon/src/sim)의 판 그대로와, 이 판에서 지금까지 받아들인 일의 수 */
+  match?: object | null;
+  n?: number;
 }
+/** 심판이 그대로 전해 준 다른 사람의 소식 */
+export type News = { from: string; round: number } & Record<string, unknown>;
 /** 놀게더의 방 (server.js의 viewFor)에서 여기서 쓰는 것 */
 interface SiteState {
   now: number;
@@ -73,8 +82,10 @@ interface SiteState {
 export type End = 'over' | 'missing' | 'replaced';
 
 const ANSWER_MS = 8000;
-/** 점수를 보내는 사이: 동물 쌓기는 1초에 4번, 동물 퍼즐 깨기는 5번까지 */
-const GAP: Record<Key, number> = { nap: 250, puzzle: 200 };
+/** 놓치면 안 되는 소식(send)의 답은 이만큼만 기다리고 새로 잇는다: 상대의 놀이가 멈춰 있다 */
+const SEND_MS = 4000; // 임시값
+/** 합을 보내는 사이(tell): 동물 쌓기는 1초에 4번, 동물 퍼즐 깨기는 5번까지. 풍선 배구는 tell을 안 쓴다 */
+const GAP: Record<Key, number> = { nap: 250, puzzle: 200, balloon: 200 };
 /** 시계 맞추기: 이어지면 잇달아 몇 번, 그 뒤로는 가끔 */
 const CLOCK = { first: 6, gap: 160, later: 5000 } as const;
 
@@ -121,6 +132,10 @@ export class RoomLink {
   leaving = false;
   onChange: () => void = () => {};
   onSignal: (from: string, seat: Seat) => void = () => {};
+  /** 넣어 두면 signal을 자리에 넣지 않고 온 그대로 넘긴다 (합이 아니라 일 하나하나를 주고받는 놀이) */
+  onNews: ((m: News) => void) | null = null;
+  /** 끊겼다가 다시 이어졌다: 답을 못 받은 것을 다시 보낼 때 */
+  onBack: () => void = () => {};
   /** 바뀔 때 함께 불러 주는 것 (RoomPages) */
   readonly also = new Set<() => void>();
 
@@ -170,6 +185,10 @@ export class RoomLink {
   at(serverMs: number): number {
     return Number.isNaN(this.offset) ? Infinity : serverMs - this.offset;
   }
+  /** 서버까지 갔다 오는 데 걸리는 시간(ms). 아직 모르면 null */
+  get ping(): number | null {
+    return this.best === Infinity ? null : this.best;
+  }
 
   /** 혼합현실에서는 안경이 보이는지로 자리에 있는지를 안다. 들어가면 넣고 나오면 null */
   get session(): XRSession | null {
@@ -204,7 +223,7 @@ export class RoomLink {
       this.changed();
     });
     on('state', (r: SiteState) => this.take(r));
-    on('game:signal', (m: Partial<Seat> & { from: string; round: number }) => this.hear(m));
+    on('game:signal', (m: Partial<Seat> & News) => (this.onNews ? this.onNews(m) : this.hear(m)));
     on('kicked', () => this.end('missing'));
     on('replaced', () => this.end('replaced'));
   }
@@ -274,13 +293,14 @@ export class RoomLink {
     this.push();
     this.flush();
     this.measure();
+    this.onBack();
     this.changed();
   }
 
-  private request(event: string, msg: object): Promise<Answer> {
+  private request(event: string, msg: object, ms = ANSWER_MS): Promise<Answer> {
     const s = this.socket;
     if (!s) return Promise.resolve({ ok: false, silent: true });
-    return new Promise((done) => s.timeout(ANSWER_MS).emit(event, msg, (err, res) => done(err ? { ok: false, silent: true } : res)));
+    return new Promise((done) => s.timeout(ms).emit(event, msg, (err, res) => done(err ? { ok: false, silent: true } : res)));
   }
 
   /** 답이 없는 연결은 끊고 새로 잇는다: 전화가 잠들었다 깨면 끊긴 줄 모를 때가 있다 */
@@ -378,6 +398,23 @@ export class RoomLink {
     t.sent = true;
     this.toldAt = performance.now();
     this.socket.emit('game:signal', { round: table.round, ...t.m });
+  }
+
+  /** 놓치면 안 되는 소식 하나를 바로 보내고 심판의 답을 받는다. silent = 못 보냈거나 답이 없다: onBack 때 다시 보낸다 */
+  async send(m: object): Promise<Answer> {
+    const s = this.socket;
+    if (!this.table || this.lost || !s?.connected) return { ok: false, silent: true };
+    const a = await this.request('game:signal', { round: this.table.round, ...m }, SEND_MS);
+    if (a.silent && s === this.socket && s.connected && !this.lost) this.redial();
+    return a;
+  }
+  /** 늦으면 버려도 되는 소식. 답이 없다 */
+  toss(m: object): void {
+    if (this.table && !this.lost && this.socket?.connected) this.socket.volatile.emit('game:signal', { round: this.table.round, ...m });
+  }
+  /** 심판의 판을 다시 달라고 한다. onChange로 온다 */
+  refresh(): void {
+    if (this.socket?.connected && !this.lost) void this.back();
   }
 
   /** 동물 쌓기: 내 마지막 점수. 답이 올 때까지 다시 보낸다 */

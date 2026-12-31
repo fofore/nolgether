@@ -41,5 +41,5 @@ test('src의 한글 글은 모두 tr()을 지난다', async () => {
 test('숨은 시험 주소다', () => {
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   assert.match(html, /<meta name="robots" content="noindex" \/>/);
-  assert.ok(!html.includes('<!--META-->'));
+  assert.ok(html.includes('<!--META-->')); // 초대한 사람의 이름을 서버가 넣는다
 });

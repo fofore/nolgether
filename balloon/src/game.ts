@@ -1,7 +1,7 @@
 // 놀이 전체를 잇는 곳: 손짓 → 규칙 → 화면과 소리. 혼합현실(책상 위 코트)과 보통 화면(PC, 전화)을 함께 다룬다.
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { tr } from '../../shared/lang.js';
+import { EN, tr } from '../../shared/lang.js';
 import { TableGrip, board } from '../../shared/table/index.ts';
 import { Sound, type At } from './audio/sound.ts';
 import { Flow, type FlowSink } from './flow.ts';
@@ -12,6 +12,8 @@ import { ScreenInput } from './input/screen-source.ts';
 import type { Disc, StrokeSink } from './input/strokes.ts';
 import { XrInput } from './input/xr-source.ts';
 import { FINGER, HAND, HAPTIC, PICK, PLACE, PUNCH, TIME, type InputKind } from './numbers.ts';
+import type { Online } from './online/online.ts';
+import type { Hands } from './online/turn.ts';
 import { me } from './saved.ts';
 import { BALL, COURT, Cpu, LEVELS, REST, SPIN, ballAt, makeRng, ready, seems, speedAt, type Event, type Hit, type Level, type Touch, type Vec } from './sim/index.js';
 import { BalloonView } from './view/balloon.ts';
@@ -41,6 +43,10 @@ export const HOW: Record<InputKind, readonly [string, string, string, string, st
   controller: [tr('장갑으로 풍선을 쳐 보세요', 'Hit the balloon with your glove'), tr('앞으로 치면 넘어가요', 'Hit it forward over the net'), tr('빛날 때 세게 치면 내리쳐요', 'When it glows, hit hard to smash'), ...SPINS],
 };
 export const NAMES = [tr('나', 'You'), tr('컴퓨터', 'Computer')] as const;
+const TURNS = [tr('컴퓨터 차례', 'Their turn'), tr('친구 차례', 'Their turn')] as const;
+const POINTS = [tr('컴퓨터 1점', 'They score'), tr('친구 1점', 'They score')] as const;
+/** 코트 곁의 표지에 들어갈 만큼 짧은 이름 */
+const short = (name: string): string => ([...name].length > 6 && !(EN && /^[\u0020-\u024f]*$/.test(name)) ? `${[...name].slice(0, 5).join('')}…` : name);
 
 const { abs, cos, exp, hypot, max, min, sin, tan } = Math;
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
@@ -55,12 +61,14 @@ export class Game implements PinchSink, StrokeSink, FlowSink {
   readonly grip: TableGrip;
   readonly sound = new Sound();
   readonly cpu = new Cpu(1, me.level, makeRng((Date.now() ^ (Math.random() * 2 ** 31)) >>> 0));
+  /** 친구와 하는 방. 없으면 컴퓨터와 */
+  readonly online: Online | null;
   /** 내가 하는 판 */
-  readonly own = new Flow([null, this.cpu], this);
+  readonly own: Flow;
   /** 시작 화면의 판 */
   private readonly show = new Flow([new Cpu(0, 'normal', makeRng(3)), new Cpu(1, 'normal', makeRng(8))], this);
   /** 지금 보이는 판 */
-  flow: Flow = this.own;
+  flow: Flow;
   readonly court = new CourtView();
   readonly balloon = new BalloonView();
   readonly signs: Signs;
@@ -111,7 +119,7 @@ export class Game implements PinchSink, StrokeSink, FlowSink {
   private readonly met: Meet = { k: 2, i: 0, n: { x: 0, y: 1, z: 0 } };
   private readonly best: Meet = { k: 2, i: 0, n: { x: 0, y: 1, z: 0 } };
   private readonly circle: Disc = { x: 0, y: 0, r: 0 };
-  private session: XRSession | null = null;
+  session: XRSession | null = null;
   private placed = false;
   private headFrames = 0;
   private last = 0;
@@ -139,8 +147,14 @@ export class Game implements PinchSink, StrokeSink, FlowSink {
   private readonly seat = new THREE.Vector3();
   private readonly watch = new ResizeObserver(() => this.resize());
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, online: Online | null = null) {
     this.canvas = canvas;
+    this.online = online;
+    this.own = this.flow = new Flow([null, online ? null : this.cpu], this, online?.friend ?? null);
+    if (online) {
+      online.match = () => this.own.match;
+      me.known.forEach((x, i) => (this.done[i] = x)); // 해 본 것은 친구 앞에서 다시 안 알려 준다
+    }
     const r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
     this.renderer = r;
     r.setClearColor(0x000000, 0);
@@ -174,7 +188,7 @@ export class Game implements PinchSink, StrokeSink, FlowSink {
     const tell = view.tell.bind(view);
     view.tell = (i, real, icon, word, held, at, head) => (icon === 'tilt' ? tell(i, real, 'turn', word && tr('함께 돌리기', 'Twist to turn'), held, at, head) : tell(i, real, icon, word, held, at, head));
 
-    this.signs = new Signs();
+    this.signs = new Signs(!!online);
     this.shade.position.y = 0.0008;
     this.pads = this.gloves[0].map((g) => {
       const m = new THREE.Mesh(g.mesh.geometry, g.mesh.material);
@@ -218,7 +232,7 @@ export class Game implements PinchSink, StrokeSink, FlowSink {
     this.unhost();
     this.stand();
     this.using = 'mouse';
-    this.switch(this.own, this.own.over);
+    this.switch(this.own, this.own.over && !this.online);
     this.begin('screen');
     this.screen.attach();
   }
@@ -248,7 +262,7 @@ export class Game implements PinchSink, StrokeSink, FlowSink {
     this.sound.deep = true;
     this.unhost();
     this.using = 'hand';
-    this.switch(this.own, this.own.over);
+    this.switch(this.own, this.own.over && !this.online);
     this.begin('xr');
     this.grip.restore(me.table); // 지난번에 맞춰 둔 크기와 각도로
     this.recentre();
@@ -355,23 +369,39 @@ export class Game implements PinchSink, StrokeSink, FlowSink {
     this.changed();
   }
 
+  /** 방의 모습이 바뀌었다 (친구와) */
+  sync(): void {
+    const m = this.online?.sync();
+    if (m) {
+      this.own.match.held = null; // 지난 판의 풍선을 놓친 것이 새 판의 소식이 되지 않게
+      this.dropAll();
+      this.own.adopt(m);
+    }
+    this.changed();
+  }
+
   /** 새 판 */
   again(): void {
+    if (this.online) return this.online.link.again();
     this.dropAll();
     this.flow.begin();
   }
 
   press(id: string): void {
     this.sound.button();
+    if (id === 'leave') id = 'quit';
     const t = this.now();
     const sure = this.sure.id === id && t < this.sure.until;
     this.sure = { id: '', until: 0 };
     if (id === 'level') this.level = ORDER[(ORDER.indexOf(this.level) + 1) % ORDER.length]!;
-    else if (!sure && this.flow.going) {
+    else if (!sure && this.flow.going && !this.online?.link.ended) {
       this.sure = { id, until: t + TIME.sure }; // 한창 하는 중이면 한 번 더 눌러야
       this.changed();
     } else if (id === 'again') this.again();
-    else if (id === 'quit') this.stop();
+    else if (this.online && !this.online.link.ended) {
+      this.online.link.leave(); // 자리가 빠지면 대기실로 (main.ts)
+      this.changed();
+    } else if (id === 'quit') this.stop();
   }
 
   // ── 규칙이 알려 주는 일 ──────────────────────────────
@@ -408,7 +438,7 @@ export class Game implements PinchSink, StrokeSink, FlowSink {
         this.sound.clap(this.at(0, 0.2, e.side === 0 ? -REST.z : REST.z), 2, e.side === 0 ? 0.5 : 0.9);
       }
     } else if (e.type === 'over') this.burst = this.carded = false;
-    if (e.type !== 'cross') this.changed();
+    if (e.type !== 'cross' && e.type !== 'drop') this.changed();
   }
 
   private onHit(hit: Hit): void {
@@ -435,10 +465,12 @@ export class Game implements PinchSink, StrokeSink, FlowSink {
     if (!mine) return;
     this.counts.hits++;
     if (this.state === 'demo') return;
+    const knew = this.done.join();
     this.done[kind === 'smash' ? 2 : kind === 'over' ? 1 : 0] = true;
     if (kind === 'over' || kind === 'smash') this.done[0] = this.done[1] = true;
     if (abs(bend) > 0.5) this.done[3] = true;
     if (dive > 0.35) this.done[4] = true;
+    if (this.done.join() !== knew) me.known = me.known.map((x, i) => x || this.done[i]!);
   }
   private get loud(): boolean {
     return this.state === 'screen' || this.state === 'xr';
@@ -454,28 +486,45 @@ export class Game implements PinchSink, StrokeSink, FlowSink {
   }
 
   changed(): void {
-    const { flow } = this;
+    const { flow, online } = this;
     const m = flow.match;
     const { id } = this.sure;
     const won = m.winner === 0;
     let card: Card | null = null;
-    if (m.phase === 'over' && this.carded && this.down < 90) {
+    const names = online ? online.names : NAMES;
+    const quit = { id: 'quit', label: tr('나가기', 'Exit') };
+    if (online?.link.ended) {
+      card = { title: tr('게임이 끝났어요', 'The game has ended'), line: '', glad: false, yes: null, no: { id: 'quit', label: online.link.ended === 'replaced' ? quit.label : tr('대기실로', 'To lobby') } };
+    } else if (online && m.phase === 'over' && this.carded) {
+      card = {
+        title: won ? tr('이겼어요!', 'You win!') : tr('졌어요', 'You lose'),
+        line: `${short(names[0])} ${m.score[0]} : ${m.score[1]} ${short(names[1])}`,
+        glad: won,
+        yes: { id: 'again', ...online.again },
+        no: quit,
+      };
+    } else if (m.phase === 'over' && this.carded && this.down < 90) {
       card = {
         title: won ? tr('이겼어요!', 'You win!') : tr('졌어요', 'You lose'),
         line: `${NAMES[0]} ${m.score[0]} : ${m.score[1]} ${NAMES[1]}`,
         glad: won,
         yes: { id: 'again', label: tr('다시 하기', 'Play again') },
-        no: { id: 'quit', label: tr('나가기', 'Exit') },
+        no: quit,
       };
     }
     const step = this.done.indexOf(false);
     const point = m.phase === 'point';
     const scored = m.turn === 1; // 잃은 쪽이 다음에 친다
+    const count = online?.count ?? null;
+    const who = online ? 1 : 0;
     this.text = {
-      turn: point ? (scored ? tr('내가 1점!', 'Point!') : tr('컴퓨터 1점', 'They score')) : flow.mine ? tr('내 차례', 'Your turn') : tr('컴퓨터 차례', 'Their turn'),
+      count,
+      turn: point ? (scored ? tr('내가 1점!', 'Point!') : POINTS[who]) : flow.mine ? tr('내 차례', 'Your turn') : TURNS[who],
       mine: point ? scored : flow.mine,
       used: m.phase === 'rally' ? m.touches : -1,
-      names: NAMES,
+      names: [short(names[0]), short(names[1])],
+      colors: online?.colors ?? null,
+      note: online?.note ?? '',
       score: [m.score[0], m.score[1]],
       card,
       level: tr(`난이도 ${LEVELS[this.level].name}`, `Level: ${LEVELS[this.level].name}`),
@@ -514,6 +563,8 @@ export class Game implements PinchSink, StrokeSink, FlowSink {
   grab(x: number, y: number): boolean {
     if (!this.flow.hold()) return false;
     const { ball, balloon, v, w } = this;
+    this.finger = x < this.seen().x ? 0 : 1;
+    this.online?.press(this.flow.match.held!, this.finger);
     // 손끝이 닿은 풍선의 겉: 거기가 옴폭 들어간다
     const ray = this.aimRay(x, y);
     const centre = this.court.field.localToWorld(w.copy(ball));
@@ -521,7 +572,6 @@ export class Game implements PinchSink, StrokeSink, FlowSink {
     const off = min(1, v.length() / BALL.r);
     v.setLength(off).addScaledVector(ray.direction, -Math.sqrt(1 - off * off)).normalize();
     balloon.touch(v);
-    this.finger = x < this.seen().x ? 0 : 1;
     this.sound.rest(this.at(ball.x, ball.y, ball.z));
     return true;
   }
@@ -687,6 +737,7 @@ export class Game implements PinchSink, StrokeSink, FlowSink {
     if (n.y > 0.45 && fast < HAND.flick && push < HAND.still && closing < HAND.soft && flow.hold()) {
       // 가만히 받친 손: 치지 않고 얹힌다
       this.palm = { hand: p.hand, i, n: { ...n } };
+      this.online?.press(flow.match.held!, p.hand);
       this.counts.rests++;
       this.balloon.touch(this.v.set(-n.x, -n.y, -n.z), 0.55);
       this.sound.rest(this.at(this.ball.x, this.ball.y, this.ball.z));
@@ -748,6 +799,7 @@ export class Game implements PinchSink, StrokeSink, FlowSink {
   private frame(t: number, dt: number, frame?: XRFrame): void {
     const { grip, flow } = this;
     const xr = this.state === 'xr';
+    if (this.online?.tick()) this.changed();
     if (xr && frame) this.readHead(frame);
     this.root.visible = this.placed;
     this.signs.group.visible = this.placed && xr;
@@ -766,8 +818,10 @@ export class Game implements PinchSink, StrokeSink, FlowSink {
     if (xr && grip.hands.moving) this.thaw = 0;
     else if (dt > 0) this.thaw = min(1, this.thaw + dt / TIME.thaw);
     const run = this.thaw < 1 ? dt * this.thaw * this.thaw : dt;
-    if (xr && !this.paused) this.swat(t, run);
-    else {
+    if (xr && !this.paused) {
+      this.swat(t, run);
+      if (this.online?.due(t)) this.online.wave(this.waving(), t);
+    } else {
       if (this.state === 'screen' && !this.paused) this.screen.strokes.tick(t);
       flow.update(run);
     }
@@ -782,6 +836,11 @@ export class Game implements PinchSink, StrokeSink, FlowSink {
     this.signs.update(dt, this.text, String(this.textKey), this.hotButton);
     if (!this.paused) this.hands.update(dt, this.xr.pinchers);
     grip.show(dt, this.xr.pinchers, this.hoverOf, this.never, !this.paused);
+  }
+  /** 친구에게 보여 줄 내 손 */
+  private waving(): Hands {
+    const [a, b] = this.paddles;
+    return [a.middle(this.from), b.middle(this.next)];
   }
   private get hotButton(): string {
     for (const h of this.hover) if (h.what === 'button') return h.id;
@@ -821,6 +880,8 @@ export class Game implements PinchSink, StrokeSink, FlowSink {
       speedAt(m, m.t, fly);
       // 첫 풍선은 둥실둥실 떠서 기다린다
       if (f.hover && !m.held) ball.y += sin(this.now() * 2.2) * 0.008;
+      // 친구의 소식을 기다리는 동안에도 얼어붙어 보이지는 않게
+      if (flow.friend) ball.y += sin(this.now() * 5) * 0.004 * min(1, flow.friend.waited * 2);
     } else {
       // 바닥에서 퍼졌다가 통통 튀고, 새 풍선이 나오기 전에 사라진다
       const t = this.down;
@@ -834,6 +895,12 @@ export class Game implements PinchSink, StrokeSink, FlowSink {
       ball.y = BALL.r + 0.075 * abs(sin(max(0, t - 0.07) * 4.6)) * exp(-1.9 * t);
       fly.set(0, 0, 0);
       if (m.phase === 'point') shown = clamp((m.until - m.t - 0.12) / 0.22, 0, 1);
+    }
+    if (flow.friend) {
+      const { off } = flow.friend;
+      ball.x += off.x;
+      ball.y = max(BALL.r, ball.y + off.y);
+      ball.z += off.z;
     }
     if (m.phase === 'over') this.ending(ball);
     // 그물에서 조금 멀어 위를 쳐야만 내리칠 수 있으면 위쪽만 빛난다 (한 번 내리쳐 본 사람에게만)
@@ -897,19 +964,24 @@ export class Game implements PinchSink, StrokeSink, FlowSink {
         }
         continue;
       }
-      if (this.state === 'xr') continue;
-      // 내 장갑: 떨어질 곳 가까이에서 기다린다. 풍선을 누르면 그 뒤에 가 붙는다
+      if (this.state === 'xr' && side === 0) continue;
+      // 사람의 장갑: 떨어질 곳 가까이에서 기다린다. 풍선을 누르면 그 뒤에 가 붙는다. VR로 하는 친구는 진짜 손을 따라간다
+      const pal = side ? flow.friend : null;
+      const held = pal ? pal.pressing : m.held;
+      const real = pal && !held ? pal.real : null;
       const l = seems(m, m.t);
-      const near = m.held ? this.finger : l.x < 0 ? 0 : 1;
-      const go = flow.mine && !flow.waiting && m.phase === 'rally' && run >= 0;
+      const near = pal && held ? pal.finger : held ? this.finger : l.x * s < 0 ? 0 : 1;
+      const go = m.phase === 'rally' && m.turn === side && !flow.waiting && run >= 0;
       for (const i of [0, 1] as const) {
-        const g = gloves[0][i];
-        const mine = near === i && (go || !!m.held);
+        const g = gloves[side][i];
+        const mine = near === i && (go || !!held);
         const x = (i ? 1 : -1) * 0.2;
-        if (mine && m.held) g.to.set(m.held.x + x * 0.12, m.held.y - 0.055, m.held.z + 0.085);
-        else if (mine) g.to.set(l.x + x * 0.2, 0.1, min(0.56, l.z + 0.09));
-        else g.to.set(x, 0.11, 0.47);
-        g.update(dt, m.held && mine ? 40 : 11, mine ? 0.8 : 0.25, 0, lost);
+        const hand = real?.[i];
+        if (hand) g.to.set(hand.x, hand.y, hand.z);
+        else if (mine && held) g.to.set(held.x + x * s * 0.12, held.y - 0.055, held.z + 0.085 * s);
+        else if (mine) g.to.set(l.x + x * s * 0.2, 0.1, s * min(0.56, l.z * s + 0.09));
+        else g.to.set(x * s, 0.11, 0.47 * s);
+        g.update(dt, held && mine ? 40 : hand ? 16 : 11, mine && !hand ? 0.8 : 0.25, 0, lost);
       }
     }
   }

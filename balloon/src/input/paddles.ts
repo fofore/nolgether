@@ -43,6 +43,17 @@ export class Paddle {
     this.hand = hand;
   }
 
+  /** 손바닥 한가운데 (코트의 좌표). 손이 없으면 null */
+  middle(out: Vec): Vec | null {
+    if (!this.n) return null;
+    // 손목과 가운뎃손가락 뿌리의 가운데, 컨트롤러는 장갑의 가운데 공
+    const [a, b] = this.n === PAD.length ? [3, 3] : [WRIST * 3, 11 * 3];
+    out.x = (this.now[a]! + this.now[b]!) / 2;
+    out.y = (this.now[a + 1]! + this.now[b + 1]!) / 2;
+    out.z = (this.now[a + 2]! + this.now[b + 2]!) / 2;
+    return out;
+  }
+
   /** 손이 사라졌거나 코트가 움직였다: 지나온 길을 잊는다 */
   forget(): void {
     this.n = this.count = 0;

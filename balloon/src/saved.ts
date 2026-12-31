@@ -25,6 +25,14 @@ export const me = {
   set level(l: Level) {
     write('balloon.level', l);
   },
+  /** 도움말의 다섯 가지 가운데 해 본 것 (game.ts의 HOW): '11010'. 친구와 할 때는 해 본 것을 다시 안 알려 준다 */
+  get known(): boolean[] {
+    const v = read('balloon.known') ?? '';
+    return [0, 1, 2, 3, 4].map((i) => v[i] === '1');
+  },
+  set known(v: readonly boolean[]) {
+    write('balloon.known', v.map((x) => (x ? '1' : '0')).join(''));
+  },
   /** 혼합현실에서 맞춘 코트의 크기와 각도 */
   get table(): unknown {
     try {

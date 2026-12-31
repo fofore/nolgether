@@ -6,6 +6,7 @@
     <meta name="theme-color" content="#0D1011" />
     <!-- 아직은 숨은 시험 주소 -->
     <meta name="robots" content="noindex" />
+    <!--META-->
     <title data-en="Balloon Volley - 놀게더">풍선 배구 - 놀게더</title>
     <!-- 화면의 말과 사이트 이름 (public/lang.js) -->
     <script vite-ignore src="/lang.js"></script>
@@ -25,7 +26,7 @@
         <span id="turn" class="turn"><b id="who"></b><span id="used" class="dots" aria-hidden="true"><u></u><u></u><u></u></span></span>
         <button id="out" type="button" class="btn small" data-en="Exit">나가기</button>
       </div>
-      <div class="score"><span id="self"></span><b id="mine"></b><i>:</i><b id="yours"></b><span id="rival"></span></div>
+      <div id="score" class="score"><span id="self"></span><b id="mine"></b><i>:</i><b id="yours"></b><span id="rival"></span></div>
       <p id="tip"></p>
     </div>
 
@@ -72,9 +73,22 @@
         <button id="here" type="button" class="btn big" data-en="Play here">여기서 하기</button>
         <p id="why" role="status"></p>
       </section>
+      <section class="card">
+        <h2 data-en="With friends">같이하기<small data-en="1 vs 1">친구와 1:1</small></h2>
+        <a id="make" class="btn primary big" href="/#make/balloon" data-en="Create room">방 만들기</a>
+        <form id="enter" class="row">
+          <input id="code" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="방 코드" aria-label="방 코드" data-en-hint="Room code" data-en-label="Room code" autocomplete="off" enterkeyhint="go" />
+          <button type="submit" class="btn" data-en="Join">입장</button>
+        </form>
+        <p id="trouble" class="say" role="alert"></p>
+      </section>
       <p class="how" data-en="Tap to lift it, push to send it">톡 누르면 뜨고, 밀면 날아가요</p>
     </main>
     <script>window.LANG?.dress()</script>
+    <script>
+      // 방에서 온 사람에게는 놀이를 받는 동안에도 시작 화면이 잠깐 보이지 않게. 방의 화면은 ../shared/room이 만들어 붙인다
+      if (/\/r\/\d{4}\/?$/.test(location.pathname)) document.getElementById('start').hidden = true;
+    </script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

@@ -96,6 +96,14 @@ p { margin: 0; }
 .card h2 small { font-weight: 500; font-size: 14px; color: var(--sub); }
 
 .how { text-align: center; font-size: 15px; }
+.row { display: flex; gap: 8px; margin: 0; }
+.row .btn { flex: 0 0 80px; padding: 0; }
+.row input { font: inherit; color: inherit; width: 100%; min-width: 0; height: 48px; border: 1px solid var(--line); border-radius: 12px; padding: 0 16px; background: var(--field); font-variant-numeric: tabular-nums; }
+.row input::placeholder { color: var(--sub); opacity: 1; }
+.row input:focus { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: 0; }
+.row input:not(:placeholder-shown) { font-size: 20px; font-weight: 700; letter-spacing: 6px; }
+.say { text-align: center; font-size: 14px; font-weight: 500; color: var(--bad); }
+.say:empty { display: none; }
 #why { text-align: center; color: var(--sub); font-size: 14px; }
 #why:empty { display: none; }
 
@@ -144,6 +152,9 @@ p { margin: 0; }
 .score, #tip { border-radius: 19px; background: var(--over); }
 .score { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 18px; border-radius: 22px; font-size: 14px; font-weight: 600; color: var(--sub); }
 .score b { min-width: 16px; text-align: center; font-weight: 800; font-size: 27px; line-height: 1; font-variant-numeric: tabular-nums; }
+/* 친구와 할 때: 이름 곁에 방에서 쓰는 색. 긴 이름은 줄인다 */
+.score span { min-width: 0; max-width: min(34vw, 150px); overflow: hidden; text-overflow: ellipsis; }
+.score.named span::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 50%; background: var(--c); }
 .score i { font-style: normal; font-weight: 700; font-size: 20px; line-height: 1; color: #6c7674; transform: translateY(-1px); }
 #mine { color: var(--accent); }
 #yours { color: var(--rival); }
@@ -159,6 +170,8 @@ p { margin: 0; }
 .turn.mine .dots u.on { background: var(--accent-ink); }
 #tip { margin-top: auto; padding: 0 18px; font-weight: 500; font-size: 15px; line-height: 38px; }
 #tip:empty { display: none; }
+/* 친구나 연결에 생긴 일 */
+#tip.note { font-weight: 700; color: var(--accent); }
 /* 결과가 나오면 결과 쪽지만 */
 #hud.over .bar, #hud.over #tip { display: none; }
 
