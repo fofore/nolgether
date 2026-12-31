@@ -188,7 +188,8 @@ export class CourtView {
         `#include <begin_vertex>
 	// 기둥에 묶인 양 끝은 그대로, 닿은 곳이 가장 많이 밀린다
 	float pin = 1.0 - pow( abs( position.x ) / ${(MESH.wide / 2).toFixed(4)}, 4.0 );
-	transformed.z += uPush * pin * exp( - pow( ( position.x - uAt.x ) * 7.0, 2.0 ) ) * ( 0.55 + 0.45 * exp( - pow( ( position.y - uAt.y ) * 9.0, 2.0 ) ) );`,
+	vec2 away = ( position.xy - uAt ) * vec2( 7.0, 9.0 ); // 음수의 pow는 기기마다 답이 달라서 곱한다
+	transformed.z += uPush * pin * exp( - away.x * away.x ) * ( 0.55 + 0.45 * exp( - away.y * away.y ) );`,
       );
     };
     this.net = new THREE.Mesh(new THREE.PlaneGeometry(MESH.wide, NET.h - MESH.low, 28, 6).translate(0, (NET.h + MESH.low) / 2, 0), m);

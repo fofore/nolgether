@@ -87,7 +87,8 @@ export function canvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderin
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
-  return [c, c.getContext('2d')!];
+  // 보통 메모리에 그린다: 그래픽 메모리에 둔 그림은 올리기 전에 비워질 때가 있다 (방에서는 모이는 동안 만들어 두고 한참 뒤에 올린다)
+  return [c, c.getContext('2d', { willReadFrequently: true })!];
 }
 
 export function texture(c: HTMLCanvasElement, sharp = 8): THREE.CanvasTexture {
