@@ -27,3 +27,19 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "24"
+
+  # 동물 꼬리잡기(vrmrgames.com/animal-tails)의 방 서버. tail-table 폴더에서 묶은 파일 하나라 설치할 것이 없다.
+  - type: web
+    name: vrmrgames-tails
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: node --version
+    startCommand: node vrmr-tails/tails-rooms.mjs
+    healthCheckPath: /healthz
+    buildFilter:
+      paths:
+        - vrmr-tails/**
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
