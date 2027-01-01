@@ -5093,7 +5093,7 @@ var door = await openDoor({
 	host: "0.0.0.0",
 	site: `${SITE}/animal-tails/`,
 	allowed: (from) => !!from && (OURS.test(from) || !live && HERE.test(from)),
-	busy: Number(process.env.BUSY) || 4,
+	busy: Number(process.env.BUSY) || 10,
 	daily: (Number(process.env.DAILY_MB) || 100) * 1e6
 });
 console.log(`동물 꼬리잡기 방 서버: ${port}`);
