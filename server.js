@@ -23,7 +23,6 @@ const GAMES = {
   alkkagi: require('./games/alkkagi'),
   puzzle: require('./games/puzzle'),
   nap: require('./games/nap'),
-  balloon: require('./games/balloon'), // 시험 중 (info.test)
 };
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -113,6 +112,8 @@ function renderIndex(req, res) {
 app.disable('x-powered-by');
 // VRMR Games(vrmrgames.com)는 따로 된 사이트다 (../vrmrgames). 미리 보던 주소로 온 사람을 보내 준다.
 app.get('/vrmr', (req, res) => res.redirect(302, 'https://vrmrgames.com/'));
+// 내린 게임(풍선 배구)의 주소로 온 사람은 첫 화면으로 보낸다
+app.use('/balloon', (req, res) => res.redirect(302, '/'));
 app.get(['/', '/index.html', '/r/:code', '/screen/:code'], renderIndex);
 // 자기 화면이 있는 게임(혼합현실·폰·PC). 저마다 자기 폴더에서 따로 만들어 public/ 에 넣어 둔 화면을 그대로 내보낸다.
 const sendPage = (res, template, preview) => {
@@ -124,8 +125,6 @@ const OWN_PAGES = {
   alkkagi: { title: '알까기 - 놀게더', description: '돌을 튕겨 상대 돌을 모두 떨어뜨려요. 친구와 넷까지, 컴퓨터와도. VR·폰·PC에서 설치 없이 바로.' },
   puzzle: { title: '동물 퍼즐 깨기 - 놀게더', description: '동물을 셋씩 모아 서른 단계를 깨요. 백호, 용, 불사조, 구미호가 도와줘요. 친구와 1:1, 컴퓨터와도. VR·폰·PC에서 설치 없이 바로.' },
   nap: { title: '동물 쌓기 - 놀게더', description: '졸린 동물을 바구니에 눕히고, 같은 동물끼리 모아 더 큰 동물로 키워요. 혼자 바로 하고, 친구와 3분 대결도. VR·폰·PC에서 설치 없이 바로.' },
-  // 시험 중이라 화면(balloon/index.html)에 noindex가 있다
-  balloon: { title: '풍선 배구 - 놀게더', description: '책상 위 그물 너머로 풍선을 넘겨요. 친구와 1:1, 컴퓨터와도. VR·폰·PC에서 설치 없이 바로.' },
 };
 for (const [key, page] of Object.entries(OWN_PAGES)) {
   const template = readPage(`${key}/index.html`);

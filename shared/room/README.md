@@ -1,7 +1,6 @@
 # shared/room: 방에서 겨루는 게임이 함께 쓰는 것
 
 동물 쌓기(`nap/`)과 동물 퍼즐 깨기(`puzzle/`)의 겨루기가 함께 쓴다. 알까기는 차례로 두는 게임이라 자기 것(`alkkagi/src/online.ts`)을 그대로 쓴다.
-풍선 배구(`balloon/`)는 방과 화면만 여기 것을 쓰고, 시작 화면과 판의 약속은 자기 것이다 (`balloon/기획.md`의 "함께하기", 심판은 `games/balloon.js`).
 방과 사람은 놀게더의 대기실이 맡는다: 방장이 시작하면 대기실이 `/<게임>/r/<코드>`를 열고, 끝나면 대기실로 돌아온다.
 
 ## 사용자가 정한 것
@@ -42,7 +41,7 @@ export const RULES = {
 ## 서버가 보내는 판 (`state.game`)
 ```ts
 interface Table {
-  key: 'nap' | 'puzzle';    // 풍선 배구의 판은 balloon/기획.md
+  key: 'nap' | 'puzzle';
   phase: 'gather' | 'play' | 'result';
   started: number;          // 대기실에서 시작한 때 (게임 하나를 가리키는 번호)
   round: number;            // 몇째 판 (1부터)
@@ -77,7 +76,7 @@ interface Seat {
 ```ts
 export function roomCode(): string | null;                 // 주소가 /<게임>/r/1234 이면 '1234'
 export class RoomLink {
-  constructor(o: { key: 'nap' | 'puzzle' | 'balloon'; code: string });
+  constructor(o: { key: 'nap' | 'puzzle'; code: string });
   table: Table | null; ended: null | 'over' | 'missing' | 'replaced'; lost: boolean; leaving: boolean;
   mine: Seat | null;                                       // table에서 내 자리
   name(id: string): string; color(id: string): string;
@@ -90,21 +89,13 @@ export class RoomLink {
   done(m: { score: number; big: number; out: boolean }): void;       // 답이 올 때까지 다시 보낸다
   tell(m: object): void;                                   // signal. round는 저절로 붙고, 잦으면 마지막 것만 보낸다. 다시 이어지면 마지막 것을 또 보낸다
   toLobby(): void;                                         // 까닭 한 줄을 남기고 대기실로 (알까기와 같다)
-
-  // 차례로 주고받는 놀이(풍선 배구)만 쓴다. 안 쓰면 아무것도 안 달라진다
-  onNews: null | ((m: News) => void);                      // 넣어 두면 친구가 보낸 것을 그대로 준다 (자리에 안 넣고 onSignal도 안 부른다). News = { from, round, ... }
-  onBack: () => void;                                      // 이어질 때마다 (처음에도). 답을 못 받은 것을 다시 보낼 때
-  send(m: object): Promise<{ ok: boolean; silent?: boolean }>;   // 답을 받는 signal. round는 저절로. 4초 안에 답이 없으면 silent이고 다시 잇는다
-  toss(m: object): void;                                   // 늦으면 버려도 되는 signal
-  refresh(): void;                                         // 판(state)을 다시 달라고 한다
-  readonly ping: number | null;                            // 서버까지 갔다 오는 가장 짧은 시간 (ms)
 }
 ```
 같은 모양이어야 하는 화면(DOM과 CSS)도 여기 있다. 글과 단추의 모양, 자리는 알까기를 따른다.
 ```ts
 export class RoomPages {
   constructor(o: {
-    key: 'nap' | 'puzzle' | 'balloon'; title: string; line: string; how: string;
+    key: 'nap' | 'puzzle'; title: string; line: string; how: string;
     many: string;                                          // 같이하기 옆의 작은 글: '친구와 열까지'
     // onSolo와 onRoom이 약속(Promise)을 돌려주면 그동안 단추가 잠기고, 깨지면 "켜지 못했어요. 다시 눌러 주세요"가 보인다
     solo: { note?: () => string; modes?: { id: string; label: string }[]; levels?: { id: string; label: string }[]; levelsFor?: string };

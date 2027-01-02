@@ -637,10 +637,9 @@
   });
 
   // 겨루기(동물 쌓기, 동물 퍼즐 깨기)의 지금 점수. 화면 전체를 다시 그리지 않고 숫자와 자리만 고친다.
-  // type이 있는 것(풍선 배구의 친 것, 손의 자리)은 판끼리만 쓴다: 그 점수는 state로 온다.
-  socket.on('game:signal', ({ from, round, type, ...now }) => {
+  socket.on('game:signal', ({ from, round, ...now }) => {
     const g = state && state.game;
-    const seat = from && !type && g && g.round === round && g.seats.find(s => s.id === from);
+    const seat = from && g && g.round === round && g.seats.find(s => s.id === from);
     if (!seat) return;
     Object.assign(seat, now);
     versusLive();
@@ -850,7 +849,6 @@
     alkkagi: '책상 위 돌 튕기기',
     puzzle: '셋씩 모아 특수 동물 부르기',
     nap: '같은 동물끼리 모아 재우기',
-    balloon: '그물 너머로 풍선 넘기기',
   };
 
   // 장르로 고르기. 보이는 순서이고, 그 탭에 게임이 있는 장르만 보인다. 게임 하나에 여러 개를 달 수 있다.
@@ -889,7 +887,7 @@
   const adviceText = g => (g.maxPlayers || g.recommended === `${g.minPlayers}명 이상` ? '' : tr(`추천 ${g.recommended}`, `Best with ${g.recommended}`));
 
   // 홈페이지의 게임 모두. 추천 게임(FEATURED)이 그 순서대로 먼저 오고, 그다음이 혼자서도 할 수 있는 게임(info.page, 방 만들기가 아니라 자기 시작 화면으로 간다)이다.
-  const ALONE = { alkkagi: ['1~4명', '컴퓨터와도'], puzzle: ['1~2명', '혼자서도'], nap: ['1~10명', '혼자서도'], balloon: ['1~2명', '컴퓨터와도'] };
+  const ALONE = { alkkagi: ['1~4명', '컴퓨터와도'], puzzle: ['1~2명', '혼자서도'], nap: ['1~10명', '혼자서도'] };
   const homeRank = g => {
     const i = FEATURED.findIndex(f => f.key === g.key);
     return i >= 0 ? i : FEATURED.length + (g.page ? 0 : 1);
@@ -1026,7 +1024,7 @@
     return `aria-selected="${on}" tabindex="${on ? 0 : -1}"`;
   };
 
-  const tabGames = () => (ui.homeTab === 'all' ? HOME_GAMES : gamesOf(HOME_GAMES, ui.homeTab)).filter(g => !g.test); // 시험 중인 게임(games/*.js의 info.test)은 안 보인다
+  const tabGames = () => (ui.homeTab === 'all' ? HOME_GAMES : gamesOf(HOME_GAMES, ui.homeTab));
   const tabGenres = () => GENRES.filter(name => tabGames().some(g => g.genres.includes(name)));
 
   // 장르 단추와 게임만 바꾼다: 옆으로 밀어 둔 장르 줄이 제자리에 있게.
@@ -1312,7 +1310,7 @@
   }
 
   // 누가 어디에 앉는지. 둘뿐이면 정할 것이 없어서 안 보인다. 알까기는 짝수째가 검은 돌, 홀수째가 흰 돌 (games/alkkagi.js의 seating),
-  // 동물 퍼즐 깨기와 풍선 배구는 앞의 두 사람이 겨룬다 (games/versus.js, games/balloon.js의 seating).
+  // 동물 퍼즐 깨기는 앞의 두 사람이 겨룬다 (games/versus.js의 seating).
   function seatingBlock(enabled) {
     if (!state.seating || state.seating.order.length < 3) return '';
     const { order, seats } = state.seating;
@@ -2754,25 +2752,24 @@
       <div class="waiting">${tr('끝나면 대기실에서 같이 골라요', 'Next game: pick it in the lobby')}</div>` : ''}`;
   }
 
-  // ------------------------------------------------------------ 겨루기 (동물 쌓기, 동물 퍼즐 깨기, 풍선 배구)
+  // ------------------------------------------------------------ 겨루기 (동물 쌓기, 동물 퍼즐 깨기)
 
-  // 큰 화면(TV)과, 구경하거나 늦게 온 사람이 보는 점수판. 겨루는 사람은 자기 판(/nap/r/코드, /puzzle/r/코드, /balloon/r/코드)에 있다.
-  // 여기서는 뼈대만 그리고, 바뀌는 숫자와 자리는 versusLive가 넣는다 (state와 game:signal 모두). 풍선 배구의 점수는 state로만 온다.
+  // 큰 화면(TV)과, 구경하거나 늦게 온 사람이 보는 점수판. 겨루는 사람은 자기 판(/nap/r/코드, /puzzle/r/코드)에 있다.
+  // 여기서는 뼈대만 그리고, 바뀌는 숫자와 자리는 versusLive가 넣는다 (state와 game:signal 모두).
   function versusPage(g) {
-    const duel = g.key === 'balloon';
     const rope = g.key === 'puzzle';
     const [step, title] = {
       gather: [tr('곧 대결해요', 'Starting soon'), tr('모이는 중이에요', 'Gathering players')],
-      play: duel ? [tr('대결 중이에요', 'Playing now'), tr('먼저 7점이면 이겨요', 'First to 7 wins')] : [tr('남은 시간', 'Time left'), `<span class="vs-clock" data-from="${g.startAt}" data-to="${g.endAt}"></span>`],
-      result: [tr('한 판이 끝났어요', 'Round over'), g.result && versusWinner(g, rope || duel)],
+      play: [tr('남은 시간', 'Time left'), `<span class="vs-clock" data-from="${g.startAt}" data-to="${g.endAt}"></span>`],
+      result: [tr('한 판이 끝났어요', 'Round over'), g.result && versusWinner(g, rope)],
     }[g.phase];
-    const tag = s => (g.phase !== 'gather' ? `<b>${duel ? g.match.score[s.side] : ''}</b>` : `<b class="vs-tag">${s.ready && s.here ? tr('준비됐어요', 'Ready') : s.here ? tr('준비하는 중', 'Getting ready') : tr('오고 있어요', 'On the way')}</b>`);
+    const tag = s => (g.phase !== 'gather' ? '<b></b>' : `<b class="vs-tag">${s.ready && s.here ? tr('준비됐어요', 'Ready') : s.here ? tr('준비하는 중', 'Getting ready') : tr('오고 있어요', 'On the way')}</b>`);
     const who = s => `<span class="dot" style="background:${esc(person(s.id).color)}"></span><span class="vs-name">${esc(person(s.id).name)}</span>`;
     return `
       <div class="phase-head"><div class="step">${step}</div><h2>${title}</h2></div>
-      <section class="card">${rope || duel ? `
+      <section class="card">${rope ? `
         <div class="vs-pair">${g.seats.map(s => `<div>${who(s)}</div>`).join('')}</div>
-        ${rope ? `<div class="vs-rope" style="${g.seats.map((s, i) => `--c${i}:${esc(person(s.id).color)}`).join(';')}"><i></i></div>` : ''}
+        <div class="vs-rope" style="${g.seats.map((s, i) => `--c${i}:${esc(person(s.id).color)}`).join(';')}"><i></i></div>
         <div class="vs-pair sums">${g.seats.map(s => `<div data-seat="${s.id}">${tag(s)}</div>`).join('')}</div>` : `
         <ol class="vs-list" style="--n:${g.seats.length}">${g.seats.map((s, i) => `
           <li data-seat="${s.id}" style="--i:${i}"><span class="pos"></span>${who(s)}<small></small>${tag(s)}</li>`).join('')}
@@ -2781,15 +2778,15 @@
       ${state.me ? `<div class="waiting">${tr('끝나면 대기실에서 같이 골라요', 'Next game: pick it in the lobby')}</div>` : ''}`;
   }
 
-  function versusWinner(g, two) {
+  function versusWinner(g, rope) {
     const first = g.result.places.filter(p => p.place === 1);
-    if (first.length === 1) return tr(`${esc(person(first[0].id).name)}님이 ${two ? '이겼어요!' : '1등이에요!'}`, `${esc(person(first[0].id).name)} wins!`);
-    return two ? tr('비겼어요!', 'Draw!') : tr('공동 1등이에요!', 'Tied for 1st!');
+    if (first.length === 1) return tr(`${esc(person(first[0].id).name)}님이 ${rope ? '이겼어요!' : '1등이에요!'}`, `${esc(person(first[0].id).name)} wins!`);
+    return rope ? tr('비겼어요!', 'Draw!') : tr('공동 1등이에요!', 'Tied for 1st!');
   }
 
   function versusLive() {
     const g = state && state.game;
-    if (!g || g.phase === 'gather' || g.key === 'balloon' || !root.querySelector('[data-seat]')) return;
+    if (!g || g.phase === 'gather' || !root.querySelector('[data-seat]')) return;
     const box = id => root.querySelector(`[data-seat="${id}"]`);
     if (g.key === 'puzzle') {
       const [a, b] = g.seats;

@@ -30,11 +30,6 @@
 
 자기 화면이 따로 있는 게임은 `games/*.js`의 `info.page`에 주소를 적습니다: `server.js`가 그 주소와 `…/r/코드`를 열어 주고, 대기실이 시작할 때 그리로 보냅니다. `info.scores`가 있으면 구경하는 사람은 판으로 가지 않고 대기실에서 점수판을 봅니다.
 
-**풍선 배구**(`/balloon/`)는 시험 중입니다. 컴퓨터와 1:1, 친구와는 방에서 1:1로 합니다. `balloon/` 폴더에서 따로 만듭니다 (그 안의 `기획.md`와 README 참고). 심판은 `games/balloon.js`이고, 화면과 똑같은 규칙(`balloon/src/sim`)으로 같은 판을 따라 굴리며 친 것과 떨어진 것이 말이 되는지 봅니다.
-
-- 숨어 있는 동안: `games/balloon.js`의 `info.test: true` 때문에 첫 화면과 다른 방의 게임 목록에는 안 보입니다. `/balloon/`의 [방 만들기](`/#make/balloon`)로 만든 방에서만, 골라져 있는 동안 보입니다. 다른 게임을 고르면 목록에서 사라집니다.
-- 정식으로 걸 때: `info.test` 한 줄을 지우면 첫 화면과 모든 방의 목록에 나옵니다 (그림, 한 줄 소개, 인원은 들어 있습니다). 장르로도 고르게 하려면 `public/app.js`의 `HOME_GENRE`에 적고, 검색에 나오게 하려면 `balloon/index.html`의 `noindex` 줄을 지우고 다시 만듭니다. 이 문서의 인원 표에도 더합니다. 시험 둘(`test/balloon.test.js`의 "숨은 채로", `balloon/test/english.test.js`의 "숨은 시험 주소다")도 고칩니다.
-
 **손바닥 용병단**은 다른 곳(https://palm-mercs.web.app)에 올라가 있는 혼자 하는 게임입니다. 놀게더에는 카드만 있고 누르면 그 주소로 갑니다 (`public/app.js`의 `ELSEWHERE`). 전체, 혼자 놀기, VR·MR 탭에 보입니다.
 
 정하지 않아서 이렇게 해 둔 것:
@@ -212,7 +207,7 @@ npm start
 | `rooms.js` | 방 관리(생성·입장·재접속·방장 위임·강퇴), 실시간 동기화. 놀게더와 VRMR Games의 방 서버가 함께 쓴다 |
 | `vrmr-rooms.js` | VRMR Games(vrmrgames.com, `../vrmrgames` 폴더)의 방 서버. 놀게더와 따로 돌고 방도 섞이지 않는다. 실행: `node vrmr-rooms.js` |
 | `vrmr-tails/tails-rooms.mjs` | 동물 꼬리잡기(vrmrgames.com/animal-tails)의 방 서버. `../tail-table`에서 `npm run rooms`로 묶은 파일이라 여기서 고치지 않는다. 놀게더의 방과 상관없다 |
-| `games/*.js` | 게임별 규칙과 화면에 보낼 상태 (chosung, liar, mafia, whoami, balance, majority, image, nunchi, society, ghost, telepathy, weknow, alkkagi, nap, puzzle, balloon). `versus.js`는 nap과 puzzle이 같이 쓰는 심판 |
+| `games/*.js` | 게임별 규칙과 화면에 보낼 상태 (chosung, liar, mafia, whoami, balance, majority, image, nunchi, society, ghost, telepathy, weknow, alkkagi, nap, puzzle). `versus.js`는 nap과 puzzle이 같이 쓰는 심판 |
 | `data/chosung.json` | 초성 배틀 13개 주제 495단어 |
 | `data/whoami.json` | 나는 누구게? 전용 쉬운 단어 12개 주제 360단어 |
 | `data/liar.json`, `data/balance.json` | 제시어 12개 카테고리 600개, 밸런스 질문 5개 주제 160개 (텔레파시도 사용) |
@@ -221,12 +216,10 @@ npm start
 | `public/` | 폰 화면과 큰 화면 (한 페이지 앱) |
 | `alkkagi/` | 알까기의 화면(판, 조작, 컴퓨터)과 물리. 만든 파일은 `public/alkkagi/` |
 | `nap/`, `puzzle/` | 동물 쌓기와 동물 퍼즐 깨기의 화면. 만든 파일은 `public/nap/`, `public/puzzle/` |
-| `balloon/` | 풍선 배구 시험판의 화면. 만든 파일은 `public/balloon/` |
 | `shared/room/` | 두 게임이 같이 쓰는 겨루기 방: 연결, 시작·모임·결과 화면, 가짜 판으로 해 보기(`dev/`) |
 | `test/flow.test.js` | 가상 참가자로 열두 게임을 끝까지 진행하는 테스트 (`npm test`) |
 | `test/alkkagi.test.js` | 방의 종류, 알까기를 대기실에서 시작해 돌아오기까지 (`npm test`) |
 | `test/versus.test.js` | 동물 쌓기와 동물 퍼즐 깨기의 겨루기: 모이기, 점수, 결과, 다시 하기, 나가기, 끊김, 열 사람 (`npm test`) |
-| `test/balloon.test.js` | 풍선 배구의 심판: 끝까지 한 판, 한 판 더, 말이 안 되는 것 버리기, 끊김, 구경, 숨은 채로 방 만들기 (`npm test`) |
 | `test/vrmr-rooms.test.js` | VRMR Games의 방 서버: 받아 주는 사이트, 초대 링크, 게임 셋 (`npm test`) |
 | `render.yaml` | Render 배포 설정 |
 
