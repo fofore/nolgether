@@ -207,6 +207,7 @@ npm start
 | `rooms.js` | 방 관리(생성·입장·재접속·방장 위임·강퇴), 실시간 동기화. 놀게더와 VRMR Games의 방 서버가 함께 쓴다 |
 | `vrmr-rooms.js` | VRMR Games(vrmrgames.com, `../vrmrgames` 폴더)의 방 서버. 놀게더와 따로 돌고 방도 섞이지 않는다. 실행: `node vrmr-rooms.js` |
 | `vrmr-tails/tails-rooms.mjs` | 동물 꼬리잡기(vrmrgames.com/animal-tails)의 방 서버. `../tail-table`에서 `npm run rooms`로 묶은 파일이라 여기서 고치지 않는다. 놀게더의 방과 상관없다 |
+| `vrmr-castles/castle-rooms.mjs` | 성 부수기(vrmrgames.com/castle-topple)의 방 서버. `../castle-duel`에서 `npm run rooms`로 묶은 파일이라 여기서 고치지 않는다. 놀게더의 방과 상관없다 |
 | `games/*.js` | 게임별 규칙과 화면에 보낼 상태 (chosung, liar, mafia, whoami, balance, majority, image, nunchi, society, ghost, telepathy, weknow, alkkagi, nap, puzzle). `versus.js`는 nap과 puzzle이 같이 쓰는 심판 |
 | `data/chosung.json` | 초성 배틀 13개 주제 495단어 |
 | `data/whoami.json` | 나는 누구게? 전용 쉬운 단어 12개 주제 360단어 |

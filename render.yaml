@@ -43,3 +43,19 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "24"
+
+  # 성 부수기(vrmrgames.com/castle-topple)의 방 서버. castle-duel 폴더에서 묶은 파일 하나라 설치할 것이 없다.
+  - type: web
+    name: vrmrgames-castles
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: node --version
+    startCommand: node vrmr-castles/castle-rooms.mjs
+    healthCheckPath: /healthz
+    buildFilter:
+      paths:
+        - vrmr-castles/**
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
