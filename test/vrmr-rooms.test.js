@@ -38,14 +38,28 @@ async function main() {
     assert.deepStrictEqual(mine.catalog.games.map(g => g.key), ['alkkagi', 'puzzle', 'nap']);
     for (const g of mine.catalog.games) assert.ok(g.en && !/[가-힣]/.test(JSON.stringify(g.en)), g.key);
 
+    // 알까기는 둘까지만: 2:2로 바꾸어도 1:1로 남는다
+    const duo = mine.catalog.games[0];
+    assert.deepStrictEqual([duo.minPlayers, duo.maxPlayers, duo.en.recommended], [2, 2, '1 vs 1']);
+
     const second = state(b);
     assert.ok((await call(b, 'room:join', { code, name: 'Sam', token: 'site-test-token-b' })).ok);
     assert.strictEqual((await second).joinUrl, `https://vrmrgames.web.app/r/${code}`);
 
+    // 셋이 들어와 2:2를 골라도 둘이서 두고, 나머지는 구경한다
+    const c = join('https://vrmrgames.com');
+    assert.ok((await call(c, 'room:join', { code, name: 'Kim', token: 'site-test-token-c' })).ok);
+    assert.ok((await call(a, 'lobby:select', { gameKey: 'alkkagi' })).ok);
+    await call(a, 'lobby:settings', { settings: { mode: 'two' } });
+    const playing = new Promise(resolve => a.on('state', st => { if (st.game) resolve(st); }));
+    assert.ok((await call(a, 'game:start', {})).ok);
+    const { game } = await playing;
+    assert.deepStrictEqual([game.seats.length, game.team], [2, false]);
+
     const ask = (url, headers) => fetch(AT + url, { headers, redirect: 'manual' });
     const room = await ask(`/api/room/${code}`, { origin: 'https://vrmrgames.com' });
     assert.strictEqual(room.headers.get('access-control-allow-origin'), 'https://vrmrgames.com');
-    assert.strictEqual((await room.json()).gameKey, 'puzzle');
+    assert.strictEqual((await room.json()).gameKey, 'alkkagi');
     const qr = await ask(`/qr/${code}.svg`, { referer: 'https://vrmrgames.com/r/1' });
     assert.match(qr.headers.get('content-type'), /svg/);
     assert.strictEqual((await (await ask('/healthz')).json()).rooms, 1);

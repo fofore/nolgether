@@ -887,7 +887,7 @@
   const adviceText = g => (g.maxPlayers || g.recommended === `${g.minPlayers}명 이상` ? '' : tr(`추천 ${g.recommended}`, `Best with ${g.recommended}`));
 
   // 홈페이지의 게임 모두. 추천 게임(FEATURED)이 그 순서대로 먼저 오고, 그다음이 혼자서도 할 수 있는 게임(info.page, 방 만들기가 아니라 자기 시작 화면으로 간다)이다.
-  const ALONE = { alkkagi: ['1~4명', '컴퓨터와도'], puzzle: ['1~2명', '혼자서도'], nap: ['1~10명', '혼자서도'] };
+  const ALONE = { alkkagi: [vrmr ? '1~2명' : '1~4명', '컴퓨터와도'], puzzle: ['1~2명', '혼자서도'], nap: ['1~10명', '혼자서도'] };
   const homeRank = g => {
     const i = FEATURED.findIndex(f => f.key === g.key);
     return i >= 0 ? i : FEATURED.length + (g.page ? 0 : 1);
@@ -1331,6 +1331,7 @@
   }
 
   function settingsBlock(key, s, enabled) {
+    if (key === 'alkkagi' && state.catalog.games.find(g => g.key === key).maxPlayers === 2) return ''; // VRMR Games: 언제나 1:1
     if (key === 'alkkagi') return chips('mode', tr('인원', 'Teams'), [['one', tr('1:1', '1 vs 1')], ['two', tr('2:2', '2 vs 2')]], s.mode, enabled);
     if (key === 'whoami') {
       return [

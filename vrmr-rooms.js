@@ -34,7 +34,7 @@ const { io } = openRooms({
   app,
   server,
   games: {
-    alkkagi: require('./games/alkkagi'),
+    alkkagi: require('./games/alkkagi').duo, // 둘까지만
     puzzle: require('./games/puzzle'),
     nap: require('./games/nap'),
   },
