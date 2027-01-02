@@ -8,8 +8,8 @@ import { STAGES, type GoalKind } from '../stages.js';
 export const LAST = STAGES.length;
 /** 소리 내어 읽을 이름. 도움말과 쪽지에는 그대로 적힌다: 영어도 한 칸에 들어가게 짧게 */
 export const NAME: Record<GoalKind, string> = tr(
-  { frog: '개구리', penguin: '펭귄', chick: '병아리', rabbit: '토끼', owl: '부엉이', tiger: '백호', dragon: '용', phoenix: '불사조', fox: '구미호', leaf: '낙엽', box: '상자' },
-  { frog: 'Frog', penguin: 'Penguin', chick: 'Chick', rabbit: 'Rabbit', owl: 'Owl', tiger: 'Tiger', dragon: 'Dragon', phoenix: 'Phoenix', fox: 'Fox', leaf: 'Leaves', box: 'Crate' },
+  { frog: '개구리', penguin: '펭귄', chick: '병아리', rabbit: '토끼', owl: '부엉이', tiger: '백호', dragon: '용', phoenix: '불사조', fox: '구미호', leaf: '낙엽', box: '상자', snow: '눈', egg: '알' },
+  { frog: 'Frog', penguin: 'Penguin', chick: 'Chick', rabbit: 'Rabbit', owl: 'Owl', tiger: 'Tiger', dragon: 'Dragon', phoenix: 'Phoenix', fox: 'Fox', leaf: 'Leaves', box: 'Crate', snow: 'Snow', egg: 'Egg' },
 );
 
 export interface Goal {

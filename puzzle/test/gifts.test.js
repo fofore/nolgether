@@ -254,7 +254,7 @@ test('횟수가 0이면 아이템이 남아 있어도 끝난다. 1이 남았으�
   assert.ok(!tap(s.board, seat(s, 'phoenix')));
 });
 
-test('아이템을 쓴 서른 단계도 끝까지 둘 수 있고, 쓴 쪽이 더 많이 깬다', () => {
+test('아이템을 쓴 모든 단계도 끝까지 둘 수 있고, 쓴 쪽이 더 많이 깬다', () => {
   const won = [0, 0];
   for (let no = 6; no <= STAGES.length; no++) {
     for (let n = 1; n <= 12; n++) {
@@ -273,6 +273,6 @@ test('아이템을 쓴 서른 단계도 끝까지 둘 수 있고, 쓴 쪽이 더
       }
     }
   }
-  console.log(`  사람 흉내 300판씩: 아이템 없이 ${won[0]}판, 셋을 쓰고 ${won[1]}판을 깼다`);
+  console.log(`  사람 흉내 ${(STAGES.length - 5) * 12}판씩: 아이템 없이 ${won[0]}판, 셋을 쓰고 ${won[1]}판을 깼다`);
   assert.ok((won[1] ?? 0) > (won[0] ?? 0) + 20, String(won));
 });

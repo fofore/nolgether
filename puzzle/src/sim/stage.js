@@ -2,7 +2,7 @@
 import { ITEMS, MOST } from '../gifts.js';
 import { STAGES } from '../stages.js';
 import { createBoard, tagsOf, tick } from './board.js';
-import { beside, isSpecial } from './kinds.js';
+import { beside, isAnimal } from './kinds.js';
 import { findSwaps } from './match.js';
 import { pick } from './rng.js';
 
@@ -10,7 +10,7 @@ import { pick } from './rng.js';
 /** @typedef {import('./kinds.js').Special} Special */
 /** @typedef {import('./board.js').Board} Board */
 /** @typedef {import('./board.js').Ev} Ev */
-/** k = 무엇을, need = 얼마나, got = 지금까지 (need를 넘지 않는다) @typedef {{ k: Animal | Special | 'leaf' | 'box', need: number, got: number }} Goal */
+/** k = 무엇을, need = 얼마나, got = 지금까지 (need를 넘지 않는다) @typedef {{ k: Animal | Special | 'leaf' | 'box' | 'snow' | 'egg', need: number, got: number }} Goal */
 /** 끼워 넣은 신비한 동물: 무엇이, 어느 조각으로 @typedef {{ k: Special, id: number }} Item */
 /** @typedef {{ no: number, board: Board, goals: Goal[], over: 'won' | 'lost' | null, items: Item[] }} Stage */
 
@@ -40,7 +40,7 @@ function tuck(s, items, seed) {
   const spare = (c) => findSwaps(tagsOf(s.board).fill(null, c, c + 1)).some(([x, y]) => !cells[x]?.leaf && !cells[y]?.leaf);
   // 고른 차례가 달라도 같은 판
   for (const k of ITEMS.filter((o) => items.includes(o))) {
-    const free = cells.flatMap((p, c) => (p && !p.leaf && !taken.some((o) => o === c || beside(o, c)) ? [c] : []));
+    const free = cells.flatMap((p, c) => (p && !p.leaf && p.k !== 'egg' && !taken.some((o) => o === c || beside(o, c)) ? [c] : []));
     let c = -1;
     do [c = -1] = free.splice(pick(dice, free.length), 1);
     while (free.length && !spare(c));
@@ -84,11 +84,13 @@ function count(s, ev, was) {
     else if (e.e === 'turn') add(was.get(e.id));
     else if (e.e === 'bare') add('leaf');
     else if (e.e === 'box' && !e.left) add('box');
+    else if (e.e === 'snow' && !e.left) add('snow');
+    else if (e.e === 'hatch') add('egg');
     else if (e.e === 'fire' && !carried.has(e.id)) for (const k of e.pair ?? [e.k]) add(k);
   }
 }
 
 /** 백호에게 아직 더 모을 동물을 알려 준다 @param {Stage} s */
 function wish(s) {
-  s.board.want = s.goals.flatMap((g) => (g.got < g.need && g.k !== 'leaf' && g.k !== 'box' && !isSpecial(g.k) ? [g.k] : []));
+  s.board.want = s.goals.flatMap((g) => (g.got < g.need && g.k !== 'leaf' && g.k !== 'box' && g.k !== 'snow' && isAnimal(g.k) ? [g.k] : []));
 }

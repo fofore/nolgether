@@ -122,14 +122,14 @@ export function swapMakes(tags, a, b) {
   return matched(t, a) || matched(t, b);
 }
 
-/** 바꾸면 맞는 곳을 모두 @param {Tags} tags @returns {[number, number][]} */
-export function findSwaps(tags) {
+/** 바꾸면 맞는 곳을 모두. egg = 이름표는 없지만 옮길 수는 있는 칸 (알) @param {Tags} tags @param {(c: number) => boolean} [egg] @returns {[number, number][]} */
+export function findSwaps(tags, egg = () => false) {
   /** @type {[number, number][]} */
   const out = [];
   for (let c = 0; c < N; c++) {
-    if (!tags[c]) continue;
-    if (xOf(c) + 1 < W && tags[c + 1] && swapMakes(tags, c, c + 1)) out.push([c, c + 1]);
-    if (yOf(c) + 1 < H && tags[c + W] && swapMakes(tags, c, c + W)) out.push([c, c + W]);
+    if (!tags[c] && !egg(c)) continue;
+    if (xOf(c) + 1 < W && (tags[c + 1] || egg(c + 1)) && swapMakes(tags, c, c + 1)) out.push([c, c + 1]);
+    if (yOf(c) + 1 < H && (tags[c + W] || egg(c + W)) && swapMakes(tags, c, c + W)) out.push([c, c + W]);
   }
   return out;
 }

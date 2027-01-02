@@ -188,3 +188,5 @@
   .rp-pick button[aria-pressed='true']:hover { color: var(--accent); }
 }
 @media (prefers-reduced-motion: reduce) { .rp-result .rp-card, .rp-count { animation: none; } .rp-btn { transition: none; } }
+/* 단계가 많아 길게 내려가도 닫기는 늘 위에 보인다 */
+[data-at='pick'] .rp-top { position: sticky; top: 0; z-index: 2; background: var(--bg); }

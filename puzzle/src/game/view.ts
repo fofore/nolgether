@@ -7,12 +7,14 @@ import { worth } from '../sim/power.js';
 import { AMBER } from '../dragon/shine.ts';
 import { N, far2, isSpecial, xOf, yOf } from '../sim/kinds.js';
 import { Crates } from './crate.ts';
+import { Eggs } from './egg.ts';
 import { Flock } from './flock.ts';
 import { Fx, TINT } from './fx.ts';
 import { Ground, spotX, spotZ } from './ground.ts';
 import { Guide } from './guide.ts';
 import { Leaves } from './leaf.ts';
 import { Rope } from './rope.ts';
+import { Snow } from './snow.ts';
 import { DragonScene } from './scenes/dragon.ts';
 import { FoxScene } from './scenes/fox.ts';
 import { PhoenixScene } from './scenes/phoenix.ts';
@@ -31,8 +33,10 @@ export class View implements World {
   readonly leaves = new Leaves(this.fx.shared);
   /** 단계 깨기에서만 보인다 */
   readonly crates = new Crates(this.fx.shared);
+  readonly snow = new Snow(this.fx.shared);
+  readonly eggs = new Eggs(this.fx.shared);
   readonly rope = new Rope(this.fx.shared);
-  readonly flock = new Flock(this.fx, this.ground, this.zoo, this.leaves, this.rope, this.crates);
+  readonly flock = new Flock(this.fx, this.ground, this.zoo, this.leaves, this.rope, this.crates, this.eggs);
   /** 튜토리얼에서만 보인다 */
   readonly guide = new Guide();
   cue: Cue = () => {};
@@ -42,7 +46,7 @@ export class View implements World {
   private lands = 0;
 
   constructor() {
-    this.group.add(this.ground.group, this.flock.animals.group, this.zoo.group, this.leaves.mesh, this.crates.mesh, this.crates.bands, this.rope.mesh, this.fx.group, this.guide.mesh);
+    this.group.add(this.ground.group, this.flock.animals.group, this.zoo.group, this.leaves.mesh, this.crates.mesh, this.crates.bands, this.crates.locks, this.crates.stones.mesh, this.snow.group, this.eggs.mesh, this.rope.mesh, this.fx.group, this.guide.mesh);
     this.flock.eager = (cell) => this.guide.eager(cell);
     this.leaves.onHome = () => this.flock.goals?.got('leaf');
   }
@@ -52,12 +56,14 @@ export class View implements World {
     this.scenes = [];
     this.flock.reset(bye);
     this.crates.reset(bye);
+    this.snow.reset();
+    this.eggs.reset();
     this.fx.reset();
     this.ground.reset();
     this.leaves.reset();
   }
   get busy(): boolean {
-    return this.guide.on || this.scenes.length > 0 || this.flock.busy || this.fx.busy || this.leaves.busy || this.crates.busy || this.rope.busy;
+    return this.guide.on || this.scenes.length > 0 || this.flock.busy || this.fx.busy || this.leaves.busy || this.crates.busy || this.snow.busy || this.eggs.busy || this.rope.busy;
   }
   /** 지금 나와 있는 장면의 수 */
   get acts(): number {
@@ -116,10 +122,20 @@ export class View implements World {
     } else if (e.e === 'shuffle') this.cue('shuffle', 0);
     else if (e.e === 'box') {
       this.crates.hit(e.at, e.left);
-      this.cue(e.left ? 'boxLoose' : 'boxOpen', spotX(xOf(e.at)));
+      this.cue(e.left > 1 ? 'lockOff' : e.left ? 'boxLoose' : 'boxOpen', spotX(xOf(e.at)));
       if (e.left) return;
       flock.shove(xOf(e.at), yOf(e.at), 1.5, 1.7, 0.4);
       flock.bead('box', e.at, AMBER, 0.2);
+    } else if (e.e === 'snow') {
+      this.snow.melt(e.at, e.left, fx);
+      this.cue('snow', spotX(xOf(e.at)), e.left);
+      if (!e.left) flock.bead('snow', e.at, TINT.snow, 0.08);
+    } else if (e.e === 'hatch') {
+      flock.forget(e.id);
+      this.eggs.hatch(e.at, fx.clock);
+      this.cue('hatch', spotX(xOf(e.at)));
+      flock.shove(xOf(e.at), yOf(e.at), 1.4, 1.7, 0.6);
+      flock.bead('egg', e.at, TINT.egg, 0.26);
     } else if (e.e === 'fire') {
       this.fire(b, e);
       for (const k of e.pair ?? [e.k]) flock.bead(k, e.at, TINT[k], 0.12);
@@ -200,6 +216,7 @@ export class View implements World {
     flock.scenes = this.scenes;
     this.guide.step(fx, ground, flock.held !== null);
     this.crates.update(b, fx, ground, flock.animals.blots, dt);
+    this.snow.update(b, fx, ground);
     flock.update(b, now, ahead, dt);
     zoo.draw(fx.clock, fx.face, fx.rise);
     ground.update(dt);
@@ -211,10 +228,13 @@ export class View implements World {
     const bad: string[] = [];
     const shown = this.flock.shown();
     const crates = this.crates.shown();
+    const snow = this.snow.shown();
     for (let c = 0; c < N; c++) {
       const p = b.cells[c];
       const box = crates.find((q) => q.at === c)?.left ?? 0;
       if (box !== b.box[c]) bad.push(`${c} 상자 ${box} != ${b.box[c]}`);
+      const deep = snow.find((q) => q.at === c)?.left ?? 0;
+      if (deep !== b.snow[c]) bad.push(`${c} 눈 ${deep} != ${b.snow[c]}`);
       if (b.box[c]) continue;
       const l = p && shown.find((q) => q.id === p.id);
       if (!p || !l) bad.push(`${c} 없음`);

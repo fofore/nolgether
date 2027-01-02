@@ -2,9 +2,9 @@
 // 칸은 언제나 "다 떨어진 뒤의 자리"로 적고, 떨어지는 중이면 off(아직 남은 높이)를 함께 적는다.
 // 그래서 다른 곳이 떨어지는 동안에도 멈춰 있는 곳은 바로 바꿀 수 있다.
 import { LEAF, PACE, STAGE, UNIT } from '../numbers.js';
-import { around, knock, knocks, shut } from './box.js';
+import { ROCK, around, knock, knocks, melt, shut } from './box.js';
 import { fire, join } from './effects.js';
-import { ANIMALS, H, N, W, at, beside, isSpecial, xOf, yOf } from './kinds.js';
+import { ANIMALS, H, N, W, at, beside, isAnimal, isSpecial, xOf, yOf } from './kinds.js';
 import { findGroups, findSwaps, matched, swapMakes } from './match.js';
 import { worth } from './power.js';
 import { pick } from './rng.js';
@@ -59,11 +59,15 @@ import { pick } from './rng.js';
  *   | { e: 'stray', id: number }
  *   | { e: 'bare', id: number, at: number, why: Bare }
  *   | { e: 'box', at: number, left: number }
+ *   | { e: 'snow', at: number, left: number }
+ *   | { e: 'hatch', id: number, at: number }
  *   | import('./effects.js').FireEvent} Ev
  */
 /** 낙엽이 날아간 까닭: 맞았다, 옆에서 맞았다, 효과가 닿았다, 시간이 지났다, 바꿀 곳이 없어 큰 바람이 불었다 @typedef {'match' | 'beside' | 'touch' | 'time' | 'gust'} Bare */
 /**
  * 상자의 일: box = 상자가 맞았다 (left번 더 맞아야 열린다, 0이면 열렸다)
+ * 눈의 일: snow = 한 겹 녹았다 (left겹 남았다)
+ * 알의 일: hatch = 맨 아랫줄에 닿아 부화한다
  * 낙엽의 일: waft = 이 동물에게 날아오기 시작 (t박 뒤에 닿는다), leaf = 덮었다, stray = 오던 낙엽이 갈 곳을 잃었다, bare = 날아갔다
  * @typedef {object} Board
  * @property {number} rng
@@ -84,11 +88,15 @@ import { pick } from './rng.js';
  * @property {{ rng: number }} wind 낙엽의 무작위: 따로 뽑아서, 낙엽이 와도 새로 떨어질 동물의 차례는 그대로다
  * @property {boolean} over 끝났다: 더 세지 않는다. 단계 깨기에서는 더 옮기지도 못한다
  * @property {number} left 단계 깨기: 옮길 수 있는 남은 횟수. -1 = 세지 않는다 (끝없이, 대결)
- * @property {number[]} box 칸마다 상자가 앞으로 몇 번 더 맞아야 열리나. 0 = 상자 아님. 상자인 칸의 cells는 언제나 null
+ * @property {number[]} box 칸마다 상자가 앞으로 몇 번 더 맞아야 열리나. 0 = 상자 아님, ROCK = 바위. 상자와 바위인 칸의 cells는 언제나 null
+ * @property {number[]} snow 칸마다 쌓인 눈의 겹. 상자 밑에도 있을 수 있다
  * @property {import('./box.js').Knock[]} knock 상자가 맞을 일들
  * @property {Kind[]} want 단계 깨기: 아직 더 모아야 하는 동물 (백호가 본다)
  * @property {number[] | null} only 튜토리얼: 지금 손댈 수 있는 칸. 둘이면 그 둘을 바꾸기만, 하나면 누르기만 된다. null = 어디든
  */
+
+/** 지도의 글자가 놓는 것 (stages.js) @type {{ box: Record<string, number>, snow: Record<string, number>, leaf: string, egg: string }} */
+export const SIGNS = { box: { b: 1, c: 1, B: 2, C: 3, '#': ROCK }, snow: { s: 1, m: 1, c: 1, S: 2 }, leaf: 'lm', egg: 'e' };
 
 /** @param {Board} b @param {Kind} k @param {Dir} [d] @returns {Piece} */
 export function piece(b, k, d = 'h') {
@@ -101,15 +109,18 @@ export function piece(b, k, d = 'h') {
  */
 export function createBoard(seed, drop = false, stage = null) {
   /** @type {Board} */
-  const b = { rng: seed >>> 0, tick: 0, nextId: 1, cells: new Array(N).fill(null), swaps: [], gap: new Array(W).fill(0), still: !drop, cleared: 0, ev: [], sum: 0, sent: 0, got: 0, due: 0, air: [], lull: 0, wind: { rng: (seed ^ 0x9e3779b9) >>> 0 }, over: false, left: stage ? stage.moves : -1, box: new Array(N).fill(0), knock: [], want: [], only: null };
+  const b = { rng: seed >>> 0, tick: 0, nextId: 1, cells: new Array(N).fill(null), swaps: [], gap: new Array(W).fill(0), still: !drop, cleared: 0, ev: [], sum: 0, sent: 0, got: 0, due: 0, air: [], lull: 0, wind: { rng: (seed ^ 0x9e3779b9) >>> 0 }, over: false, left: stage ? stage.moves : -1, box: new Array(N).fill(0), snow: new Array(N).fill(0), knock: [], want: [], only: null };
   const map = stage?.map?.join('') ?? '';
-  for (let c = 0; c < N; c++) b.box[c] = map[c] === 'B' ? 2 : map[c] === 'b' ? 1 : 0;
-  const kinds = deal(b, (c) => map[c] === 'l', stage ? STAGE.tries : Infinity);
+  /** @param {string} of @param {number} c */
+  const is = (of, c) => !!map[c] && of.includes(map[c]);
+  for (let c = 0; c < N; c++) [b.box[c], b.snow[c]] = [SIGNS.box[map[c]] ?? 0, SIGNS.snow[map[c]] ?? 0];
+  const egg = (/** @type {number} */ c) => is(SIGNS.egg, c);
+  const kinds = deal(b, (c) => is(SIGNS.leaf, c), stage ? STAGE.tries : Infinity, egg);
   for (let c = 0; c < N; c++) {
-    const k = kinds[c];
+    const k = egg(c) ? 'egg' : kinds[c];
     if (!k) continue;
     const p = piece(b, k);
-    if (map[c] === 'l') p.leaf = LEAF.stay;
+    if (is(SIGNS.leaf, c)) p.leaf = LEAF.stay;
     if (drop) {
       p.off = (H + 1) * UNIT;
       p.w = (H - 1 - yOf(c)) * 2 + xOf(c) * 2;
@@ -123,12 +134,12 @@ export function createBoard(seed, drop = false, stage = null) {
   return b;
 }
 
-/** 칸마다 동물을 하나씩. 상자 칸은 비우고, 맞은 곳은 없게 @param {Board} b @returns {(Animal | null)[]} */
-function hand(b) {
+/** 칸마다 동물을 하나씩. 상자와 알의 칸은 비우고, 맞은 곳은 없게 @param {Board} b @param {(c: number) => boolean} [egg] @returns {(Animal | null)[]} */
+function hand(b, egg = (c) => b.cells[c]?.k === 'egg') {
   /** @type {(Animal | null)[]} */
   const t = new Array(N).fill(null);
   for (let c = 0; c < N; c++) {
-    if (b.box[c]) continue;
+    if (b.box[c] || egg(c)) continue;
     const ok = ANIMALS.filter((a) => {
       t[c] = a;
       return !matched(t, c);
@@ -137,16 +148,18 @@ function hand(b) {
   }
   return t;
 }
-/** 바꿀 곳이 있게. stuck = 못 옮기는 칸. most번 해도 안 되면 그대로 @param {Board} b @param {(c: number) => boolean} stuck @param {number} [most] */
-function deal(b, stuck, most = Infinity) {
+/** 바꿀 곳이 있게. stuck = 못 옮기는 칸. most번 해도 안 되면 그대로 @param {Board} b @param {(c: number) => boolean} stuck @param {number} [most] @param {(c: number) => boolean} [egg] */
+function deal(b, stuck, most = Infinity, egg) {
   for (let n = 1; ; n++) {
-    const t = hand(b);
+    const t = hand(b, egg);
     if (n >= most || findSwaps(t).some(([x, y]) => !stuck(x) && !stuck(y))) return t;
   }
 }
 
-/** 맞출 수 있는 동물의 이름표. 이미 맞고 있거나 사라지는 것은 뺀다 @param {Board} b @returns {(Animal | null)[]} */
-export const tagsOf = (b) => b.cells.map((p) => (p && p.st !== 'gone' && !p.hit && !isSpecial(p.k) ? /** @type {Animal} */ (p.k) : null));
+/** 맞출 수 있는 동물의 이름표. 알과, 이미 맞고 있거나 사라지는 것은 뺀다 @param {Board} b @returns {(Animal | null)[]} */
+export const tagsOf = (b) => b.cells.map((p) => (p && p.st !== 'gone' && !p.hit && isAnimal(p.k) ? p.k : null));
+/** 바꾸면 맞는 곳을 모두: 알도 동물과 자리를 바꿀 수 있다 @param {Board} b @param {(Animal | null)[]} [tags] */
+export const swapsOf = (b, tags = tagsOf(b)) => findSwaps(tags, (c) => b.cells[c]?.k === 'egg' && b.cells[c]?.st !== 'gone');
 
 /** 제자리에 가만히 있나 @param {Piece | null | undefined} p @returns {p is Piece} */
 const calm = (p) => !!p && p.st === 'rest' && !p.hit && p.off === 0;
@@ -208,6 +221,7 @@ export function tick(b) {
     gravity(b);
     fall(b);
     const waiting = matches(b);
+    hatch(b);
     rest(b, waiting);
   }
   const ev = b.ev;
@@ -337,8 +351,8 @@ function swapped(b, s) {
     b.cells[s.a] = null;
     b.gap[xOf(s.a)] = Math.max(b.gap[xOf(s.a)], 1);
     join(b, s.b, p, q);
-  } else if (isSpecial(p.k)) fire(b, s.b, 1, /** @type {Animal} */ (q.k));
-  else if (isSpecial(q.k)) fire(b, s.a, 1, /** @type {Animal} */ (p.k));
+  } else if (isSpecial(p.k)) fire(b, s.b, 1, isAnimal(q.k) ? q.k : undefined);
+  else if (isSpecial(q.k)) fire(b, s.a, 1, isAnimal(p.k) ? p.k : undefined);
 }
 
 /** 맞을 때가 되었다 @param {Board} b @param {number} c */
@@ -366,6 +380,7 @@ function strike(b, c) {
     p.ch = h.ch;
     p.hit = null;
     b.cleared++;
+    melt(b, c);
     b.ev.push({ e: 'hit', id: p.id, at: c, k: /** @type {Animal} */ (p.k), by: h.by, ch: h.ch });
     // 한 마리를 노린 것(백호, 구미호)은 바로 옆의 상자도 한 번 친다. 줄과 둘레를 지나는 것은 지나는 칸의 상자를 친다
     if (h.loose) for (const q of around(c)) knock(b, q, p.t, h.ch, h.key);
@@ -484,6 +499,7 @@ function matches(b) {
     // 맞은 것과 그 바로 옆의 것은 낙엽을 턴다. 바로 옆의 상자는 한 번 맞는다
     const boxes = new Set();
     for (const c of g.cells) {
+      melt(b, c);
       bare(b, c, 'match');
       for (const q of around(c)) {
         bare(b, q, 'beside');
@@ -500,6 +516,17 @@ function matches(b) {
   return waiting;
 }
 
+/** 맨 아랫줄에 내려선 알은 부화해 떠난다 @param {Board} b */
+function hatch(b) {
+  for (let c = N - W; c < N; c++) {
+    const p = b.cells[c];
+    if (!p || p.k !== 'egg' || !calm(p) || p.lag < PACE.settle) continue;
+    p.st = 'gone';
+    p.t = PACE.pop;
+    b.ev.push({ e: 'hatch', id: p.id, at: c });
+  }
+}
+
 /** @param {Board} b @param {boolean} waiting */
 function rest(b, waiting) {
   if (b.still) return;
@@ -513,7 +540,7 @@ function rest(b, waiting) {
 }
 
 /** 바꿀 곳이나 누를 것이 남아 있나. 낙엽을 덮은 것은 못 옮긴다 @param {Board} b */
-export const canMove = (b) => b.cells.some((p) => p && isSpecial(p.k) && !p.leaf) || findSwaps(tagsOf(b)).some(([a, c]) => !b.cells[a]?.leaf && !b.cells[c]?.leaf);
+export const canMove = (b) => b.cells.some((p) => p && isSpecial(p.k) && !p.leaf) || swapsOf(b).some(([a, c]) => !b.cells[a]?.leaf && !b.cells[c]?.leaf);
 
 /** 더는 바꿀 곳이 없을 때 자리만 섞는다 @param {Board} b */
 function shuffle(b) {
@@ -542,9 +569,9 @@ function shuffle(b) {
   b.ev.push({ e: 'shuffle' });
 }
 
-/** 단계 깨기에서 바꿀 곳이 없을 때: 낙엽과 상자는 그대로 두고(목표가 거저 차면 안 된다), 안 덮인 동물끼리 자리를 섞는다 @param {Board} b */
+/** 단계 깨기에서 바꿀 곳이 없을 때: 낙엽과 상자와 알은 그대로 두고(목표가 거저 차면 안 된다), 안 덮인 동물끼리 자리를 섞는다 @param {Board} b */
 function mix(b) {
-  const free = b.cells.flatMap((p, c) => (p && !p.leaf ? [c] : []));
+  const free = b.cells.flatMap((p, c) => (p && !p.leaf && p.k !== 'egg' ? [c] : []));
   const old = free.map((c) => /** @type {Piece} */ (b.cells[c]));
   const fine = () => !findGroups(tagsOf(b)).length && canMove(b);
   let ok = false;
@@ -569,7 +596,7 @@ function mix(b) {
   if (old.length) b.ev.push({ e: 'shuffle' });
   if (ok) return;
   // 마지막 길: 옮길 수 있는 칸이 띄엄띄엄이라 어떻게 해도 안 되면 한 마리가 백호가 된다. 모두 덮여 있으면 한 장만 날린다
-  const any = free.length ? free : b.cells.flatMap((p, c) => (p ? [c] : []));
+  const any = free.length ? free : b.cells.flatMap((p, c) => (p && p.k !== 'egg' ? [c] : []));
   const c = any[pick(b, any.length)];
   const p = b.cells[c];
   if (!p) return;
@@ -587,7 +614,7 @@ export function place(b, c, k, d = 'h') {
 export function moves(b) {
   const tags = tagsOf(b);
   return {
-    swaps: findSwaps(tags).filter(([a, c]) => ready(b.cells[a]) && ready(b.cells[c])),
+    swaps: swapsOf(b, tags).filter(([a, c]) => ready(b.cells[a]) && ready(b.cells[c])),
     taps: b.cells.flatMap((p, c) => (ready(p) && isSpecial(p.k) ? [c] : [])),
   };
 }

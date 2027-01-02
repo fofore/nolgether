@@ -2,12 +2,12 @@
 import { Synth, note } from '../dragon/synth.ts';
 
 /** 같은 소리가 한꺼번에 겹치지 않게 두는 틈 (초) */
-const GAP: Record<string, number> = { chime: 0.035, land: 0.05, foxTouch: 0.03, turn: 0.05, match: 0.05, swap: 0.03, tigerLand: 0.06, tigerUp: 0.12, tigerRoar: 0.16, tigerJump: 0.05, dragonUp: 0.1, dragonBurst: 0.1, dragonSweep: 0.12, dragonRoar: 0.18, phoenixUp: 0.1, phoenixBurst: 0.1, leafIn: 0.09, leafLand: 0.05, leafOff: 0.05, stuck: 0.15, tug: 0.25, boxShake: 0.15, boxLoose: 0.05, boxOpen: 0.045, goal: 0.04, full: 0.1, choose: 0.05, gift: 0.3 };
+const GAP: Record<string, number> = { chime: 0.035, land: 0.05, foxTouch: 0.03, turn: 0.05, match: 0.05, swap: 0.03, tigerLand: 0.06, tigerUp: 0.12, tigerRoar: 0.16, tigerJump: 0.05, dragonUp: 0.1, dragonBurst: 0.1, dragonSweep: 0.12, dragonRoar: 0.18, phoenixUp: 0.1, phoenixBurst: 0.1, leafIn: 0.09, leafLand: 0.05, leafOff: 0.05, stuck: 0.15, tug: 0.25, boxShake: 0.15, boxLoose: 0.05, boxOpen: 0.045, lockOff: 0.05, rock: 0.15, snow: 0.05, hatch: 0.06, goal: 0.04, full: 0.1, choose: 0.05, gift: 0.3 };
 /** 한꺼번에 울리는 음과 바람은 여기까지. 넘으면 작은 소리부터 쉰다 */
 const MOST = 64; // 임시값
 const SMALL = new Set(['land', 'chime', 'foxTouch', 'turn', 'pick', 'leafLand', 'leafOff', 'tug', 'goal']);
 
-type Name = 'pick' | 'swap' | 'back' | 'match' | 'merge' | 'born' | 'chime' | 'turn' | 'land' | 'shuffle' | 'dragonUp' | 'dragonBurst' | 'dragonSweep' | 'dragonRoar' | 'tigerUp' | 'tigerJump' | 'tigerLand' | 'tigerRoar' | 'phoenixUp' | 'phoenixBurst' | 'foxUp' | 'foxLights' | 'foxTouch' | 'foxAway' | 'foxWave' | 'leafIn' | 'leafLand' | 'leafOff' | 'stuck' | 'tug' | 'count' | 'go' | 'win' | 'lose' | 'boxShake' | 'boxLoose' | 'boxOpen' | 'goal' | 'full' | 'few' | 'clear' | 'almost' | 'choose' | 'gift';
+type Name = 'pick' | 'swap' | 'back' | 'match' | 'merge' | 'born' | 'chime' | 'turn' | 'land' | 'shuffle' | 'dragonUp' | 'dragonBurst' | 'dragonSweep' | 'dragonRoar' | 'tigerUp' | 'tigerJump' | 'tigerLand' | 'tigerRoar' | 'phoenixUp' | 'phoenixBurst' | 'foxUp' | 'foxLights' | 'foxTouch' | 'foxAway' | 'foxWave' | 'leafIn' | 'leafLand' | 'leafOff' | 'stuck' | 'tug' | 'count' | 'go' | 'win' | 'lose' | 'boxShake' | 'boxLoose' | 'boxOpen' | 'lockOff' | 'rock' | 'snow' | 'hatch' | 'goal' | 'full' | 'few' | 'clear' | 'almost' | 'choose' | 'gift';
 
 export class Sounds extends Synth {
   private readonly last = new Map<string, number>();
@@ -140,6 +140,36 @@ export class Sounds extends Synth {
     this.wood(c, x, 390, 0.18, 0.1);
     [0, 4, 7, 9].forEach((d, i) => this.tone(c, 'triangle', note(d, 659), note(d, 659), 0.5, 0.085, { x, wait: 0.05 + i * 0.04, far: 0.7 }));
     this.air(c, 'highpass', 0.8, [3000, 7600], 0.32, 0.06, { x, rise: 0.07, wait: 0.04, far: 0.6 });
+  }
+  /** 자물쇠가 철컥 풀리고 쇠띠가 나무 위로 떨어진다 */
+  protected lockOff(c: AudioContext, x: number): void {
+    this.air(c, 'bandpass', 5, [2600, 1900], 0.03, 0.34, { x });
+    for (const [f, v, wait] of [[1870, 0.09, 0], [2790, 0.06, 0], [4130, 0.035, 0], [1540, 0.07, 0.075], [2310, 0.045, 0.075]] as const) this.tone(c, 'sine', f, f * 0.995, 0.11, v, { x, wait });
+    this.air(c, 'bandpass', 4, [3300, 2200], 0.04, 0.24, { x, wait: 0.075 });
+    this.wood(c, x, 230, 0.26, 0.1);
+    this.air(c, 'bandpass', 6, [3900, 3000], 0.05, 0.1, { x, wait: 0.17 });
+  }
+  /** 바위를 밀어 봤다: 묵직하게 툭, 잔돌이 바스락 */
+  protected rock(c: AudioContext, x: number): void {
+    this.tone(c, 'sine', 128, 84, 0.09, 0.34, { x });
+    this.air(c, 'lowpass', 1, [900, 340], 0.07, 0.3, { x });
+    for (const wait of [0.06, 0.1]) this.air(c, 'bandpass', 3, [1900, 1300], 0.025, 0.1, { x, wait });
+  }
+  /** 눈이 뽀드득 눌리고 스르르 흩날린다. 더 남았으면 낮고 짧게 */
+  protected snow(c: AudioContext, x: number, left: number): void {
+    const k = left ? 0.78 : 1;
+    for (let i = 0; i < 4; i++) this.air(c, 'bandpass', 3.2, [(2100 + 260 * (i % 2)) * k, 1500 * k], 0.034, 0.2, { x, wait: i * 0.032 });
+    if (!left) this.air(c, 'highpass', 0.7, [3200, 6800], 0.34, 0.075, { x, rise: 0.06, wait: 0.1, far: 0.35 });
+  }
+  /** 알이 달그락거리다가 톡 깨지고, 깃털이 파닥인다 */
+  protected hatch(c: AudioContext, x: number): void {
+    for (const wait of [0, 0.055, 0.11]) {
+      this.tone(c, 'sine', 1250, 900, 0.03, 0.12, { x, wait });
+      this.air(c, 'bandpass', 4, [2500, 1700], 0.02, 0.15, { x, wait });
+    }
+    for (const [wait, f] of [[0.16, 3400], [0.175, 2500], [0.2, 4200], [0.235, 3000]] as const) this.air(c, 'bandpass', 4.5, [f, f * 0.7], 0.024, 0.34, { x, wait });
+    this.tone(c, 'sine', 720, 380, 0.05, 0.16, { x, wait: 0.16 });
+    for (let i = 0; i < 4; i++) this.air(c, 'bandpass', 1.1, [620, 1300], 0.05, 0.17, { x, wait: 0.27 + i * 0.062, rise: 0.018, far: 0.2 });
   }
   /** 빛 하나가 목표의 그림에 닿았다 */
   protected goal(c: AudioContext): void {

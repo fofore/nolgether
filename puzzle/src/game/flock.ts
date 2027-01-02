@@ -9,6 +9,7 @@ import type { Board, Piece } from '../sim/board.js';
 import type { GoalKind } from '../stages.js';
 import { ANIMALS, SPECIALS, isSpecial, xOf, yOf, type Dir, type Kind, type Special } from '../sim/kinds.js';
 import { Crates } from './crate.ts';
+import type { Eggs } from './egg.ts';
 import { TINT, type Fx } from './fx.ts';
 import { spotX, spotZ, type Ground } from './ground.ts';
 import type { Leaves } from './leaf.ts';
@@ -124,11 +125,13 @@ export class Flock {
   /** 단계 깨기에서만 있다 */
   goals: Goals | null = null;
   readonly crates: Crates;
+  readonly eggs: Eggs;
   /** 새 판에 자리를 내주고 폴짝 사라지는 동물들 */
   private byes: { c: Critter; k: Kind; born: number }[] = [];
 
-  constructor(fx: Fx, ground: Ground, zoo: Zoo, leaves: Leaves, rope: Rope, crates: Crates) {
+  constructor(fx: Fx, ground: Ground, zoo: Zoo, leaves: Leaves, rope: Rope, crates: Crates, eggs: Eggs) {
     this.crates = crates;
+    this.eggs = eggs;
     this.fx = fx;
     this.ground = ground;
     this.zoo = zoo;
@@ -325,6 +328,7 @@ export class Flock {
     this.bye();
     this.rope.step(dt, this.fx.face, this.calm, this.list);
     this.leaves.begin();
+    this.eggs.draw(this.fx, this.ground, this.animals.blots);
     this.animals.herd.lean = LEAN * this.fx.lay;
     this.animals.herd.face = this.fx.face;
     this.animals.draw(this.list);
@@ -411,7 +415,8 @@ export class Flock {
       c.blink = 0;
       c.size = 1 - smooth(0.25, 1, a);
       c.glow = 0;
-      if (!isSpecial(k)) this.list.push(c);
+      if (k === 'egg') this.eggs.list.push({ x: c.x, y: c.y, z: c.z, size: c.size, squash: 0, roll: 0, glow: 0 });
+      else if (!isSpecial(k)) this.list.push(c);
       else if (c.size > 0.02) this.zoo.minis.push({ k, x: c.x, y: c.y, z: c.z, size: c.size, roll: 0, pitch: 0, yaw: 0, squash: 0, way: undefined });
       return true;
     });
@@ -567,6 +572,11 @@ export class Flock {
     c.squash = sq;
     c.size = size;
     c.glow = glow;
+    if (l.k === 'egg') {
+      // 둥지가 살랑, 기쁜 일이 곁에 있으면 달그락
+      this.eggs.list.push({ x: c.x, y: c.y, z: c.z, size, squash: sq, roll: idle * (Math.sin(clock * 1.7 + c.seed * 30) * 0.025 + Math.sin(clock * 19 + c.seed * 9) * 0.07 * c.joy), glow: 0 });
+      return;
+    }
     if (!isSpecial(l.k)) {
       this.list.push(c);
       return;

@@ -7,7 +7,7 @@ export const N = W * H;
 
 /** @typedef {'frog' | 'penguin' | 'chick' | 'rabbit' | 'owl'} Animal */
 /** @typedef {'tiger' | 'dragon' | 'phoenix' | 'fox'} Special */
-/** @typedef {Animal | Special} Kind */
+/** egg = 둥지의 알 (단계 깨기): 맞지도 터지지도 않고, 맨 아랫줄에 닿으면 부화한다 @typedef {Animal | Special | 'egg'} Kind */
 /** @typedef {'h' | 'v'} Dir 용이 나는 쪽: 가로, 세로 */
 
 /** @type {readonly Animal[]} */
@@ -17,6 +17,9 @@ export const SPECIALS = ['tiger', 'dragon', 'phoenix', 'fox'];
 
 /** @param {Kind} k @returns {k is Special} */
 export const isSpecial = (k) => k === 'tiger' || k === 'dragon' || k === 'phoenix' || k === 'fox';
+
+/** 맞출 수 있는 동물 다섯인가 @param {Kind} k @returns {k is Animal} */
+export const isAnimal = (k) => !isSpecial(k) && k !== 'egg';
 
 /** @param {number} c */
 export const xOf = (c) => c % W;

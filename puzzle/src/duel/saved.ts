@@ -15,7 +15,7 @@ export function kept(id: string): Board | null {
   try {
     const s = JSON.parse(sessionStorage.getItem(KEY) ?? 'null') as { id: string; board: Board } | null;
     const b = s?.id === id ? s.board : null;
-    return b?.cells?.length === 56 && b.box?.length === 56 && typeof b.left === 'number' ? b : null;
+    return b?.cells?.length === 56 && b.box?.length === 56 && b.snow?.length === 56 && typeof b.left === 'number' ? b : null;
   } catch {
     return null;
   }

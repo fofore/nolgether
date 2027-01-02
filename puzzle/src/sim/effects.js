@@ -1,7 +1,7 @@
 // 특수 동물이 하는 일. 터지는 순간 "어느 칸이 몇 박 뒤에 맞는지"를 모두 정해 둔다: 그 뒤는 판(board.js)의 시계가 센다.
 import { PACE, STAGE } from '../numbers.js';
-import { aim, around, boxLeft } from './box.js';
-import { ANIMALS, H, N, SPECIALS, W, at, far2, isSpecial, xOf, yOf } from './kinds.js';
+import { aim, around, boxLeft, melt } from './box.js';
+import { ANIMALS, H, N, SPECIALS, W, at, far2, isAnimal, isSpecial, xOf, yOf } from './kinds.js';
 import { matched } from './match.js';
 import { pick } from './rng.js';
 
@@ -38,7 +38,8 @@ export const TIGERS = 4;
 function doom(b, c, t, hold, by, ch, key, more = {}) {
   if (b.box[c]) return aim(b, c, t, hold, ch, key);
   const p = b.cells[c];
-  if (!p || p.st === 'gone' || (p.hit && p.hit.t <= t)) return;
+  // 알은 무엇이 지나가도 그대로다
+  if (!p || p.k === 'egg' || p.st === 'gone' || (p.hit && p.hit.t <= t)) return;
   p.hit = { t: Math.max(1, t), hold, by, ch, loose: !!more.loose, turn: more.turn ?? null, key };
 }
 
@@ -50,6 +51,7 @@ function spend(b, c, hold, ch) {
   p.ch = ch;
   p.hit = null;
   p.into = null;
+  melt(b, c);
   return p;
 }
 
@@ -180,13 +182,19 @@ export function usual(b) {
 }
 
 /** 노릴 수 있는 동물 @param {Board} b */
-const preyOf = (b) => b.cells.flatMap((p, c) => (p && p.st === 'rest' && !p.hit && !isSpecial(p.k) ? [c] : []));
+const preyOf = (b) => b.cells.flatMap((p, c) => (p && p.st === 'rest' && !p.hit && isAnimal(p.k) ? [c] : []));
 
+/** 이 칸이 비면 알이 몇 개나 내려오나 @param {Board} b @param {number} c */
+function eggs(b, c) {
+  let n = 0;
+  for (let q = c - W; q >= 0; q -= W) if (b.cells[q]?.k === 'egg') n++;
+  return n;
+}
 /** 단계 깨기: 백호가 여기에 내려앉으면 남은 목표에 얼마나 도움이 되나 @param {Board} b @param {number} c */
 function help(b, c) {
   const p = b.cells[c];
   if (b.left < 0 || !p) return 0;
-  return (p.leaf ? STAGE.help.leaf : 0) + (b.want.includes(p.k) ? STAGE.help.animal : 0) + around(c).filter((q) => boxLeft(b, q) > 0).length * STAGE.help.box;
+  return (p.leaf ? STAGE.help.leaf : 0) + (b.snow[c] ? STAGE.help.snow : 0) + eggs(b, c) * STAGE.help.egg + (b.want.includes(p.k) ? STAGE.help.animal : 0) + around(c).filter((q) => boxLeft(b, q) > 0).length * STAGE.help.box;
 }
 
 /**
@@ -197,7 +205,7 @@ function help(b, c) {
 function useful(b, from) {
   const prey = preyOf(b);
   if (!prey.length) return null;
-  const tags = b.cells.map((p) => (p && p.st !== 'gone' && !p.hit && !isSpecial(p.k) ? /** @type {Animal} */ (p.k) : null));
+  const tags = b.cells.map((p) => (p && p.st !== 'gone' && !p.hit && isAnimal(p.k) ? p.k : null));
   const drop = (/** @type {(Animal | null)[]} */ t, /** @type {number} */ c) => {
     let to = c;
     for (let q = c - W; q >= 0; q -= W) {
@@ -232,8 +240,9 @@ function bestSpot(b, from, carry) {
   let best = [];
   const worth = b.cells.map((p, c) => {
     if (b.box[c]) return boxLeft(b, c) > 0 ? STAGE.help.box : 0;
-    if (!p || p.st === 'gone' || p.hit) return 0;
-    return isSpecial(p.k) ? 3 : 1 + (b.left < 0 ? 0 : p.leaf ? STAGE.help.leaf : b.want.includes(p.k) ? STAGE.help.animal : 0);
+    if (!p || p.k === 'egg' || p.st === 'gone' || p.hit) return 0;
+    const more = b.left < 0 ? 0 : (b.snow[c] ? STAGE.help.snow : 0) + eggs(b, c) * STAGE.help.egg;
+    return more + (isSpecial(p.k) ? 3 : 1 + (b.left < 0 ? 0 : p.leaf ? STAGE.help.leaf : b.want.includes(p.k) ? STAGE.help.animal : 0));
   });
   for (const c of preyOf(b)) {
     for (const d of /** @type {Dir[]} */ (carry === 'dragon' ? ['h', 'v'] : ['h'])) {

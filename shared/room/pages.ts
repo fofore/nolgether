@@ -415,7 +415,10 @@ export class RoomPages {
         return li;
       }),
     );
-    this.at.grid!.querySelector<HTMLElement>('.now')?.focus({ preventScroll: true });
+    // 단계가 많으면 이번 단계가 한가운데에 보이게 내려 둔다
+    const now = this.at.grid!.querySelector<HTMLElement>('.now');
+    now?.focus({ preventScroll: true });
+    now?.scrollIntoView({ block: 'center' });
   }
 
   // ── 들어가기 ──────────────────────────────────────

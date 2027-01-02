@@ -1,8 +1,9 @@
 // 상대에게 보이는 내 판: 칸 56개를 한 글자씩. 낙엽을 덮은 동물은 큰 글자.
 import { N, isSpecial } from './kinds.js';
 
-const LETTER = /** @type {const} */ ({ frog: 'f', penguin: 'p', chick: 'c', rabbit: 'r', owl: 'o', tiger: 't', dragon: 'h', phoenix: 'x', fox: 'k' });
+const LETTER = /** @type {const} */ ({ frog: 'f', penguin: 'p', chick: 'c', rabbit: 'r', owl: 'o', tiger: 't', dragon: 'h', phoenix: 'x', fox: 'k', egg: '.' });
 const KIND = /** @type {Record<string, import('./kinds.js').Kind>} */ (Object.fromEntries(Object.entries(LETTER).map(([k, l]) => [l, k])));
+delete KIND['.'];
 KIND.v = 'dragon';
 
 /** @param {import('./board.js').Board} b */

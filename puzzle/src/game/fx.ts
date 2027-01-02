@@ -11,7 +11,7 @@ import type { Kind } from '../sim/kinds.js';
 const V = THREE.Vector3;
 
 /** 저마다의 빛깔 */
-export const TINT: Record<Kind | 'mint', Hue> = {
+export const TINT: Record<Kind | 'mint' | 'snow', Hue> = {
   frog: [0.34, 1, 0.07],
   penguin: [0.07, 0.4, 1],
   chick: [1, 0.54, 0.03],
@@ -21,6 +21,8 @@ export const TINT: Record<Kind | 'mint', Hue> = {
   dragon: GOLD,
   phoenix: [1, 0.2, 0.045],
   fox: [0.66, 0.2, 1],
+  egg: [1, 0.76, 0.36],
+  snow: [0.5, 0.8, 1],
   mint: [0.21, 0.72, 0.47],
 };
 /** 빛구름의 빛깔 (용의 금빛은 따로 있다) */

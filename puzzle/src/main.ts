@@ -442,10 +442,10 @@ async function run(): Promise<void> {
   }
   const tipped = (c: Climb): boolean => c.tip !== '' && !c.over && !trip.note && clock - trip.from < (trip.moved ? CLIMB.tip.least : CLIMB.tip.long);
   const ended = (): boolean => !!climb?.over && trip.end >= 0 && clock - trip.end > CLIMB.card[climb.over];
-  /** 상자를 밀거나 눌렀다: 살짝 흔들리기만 */
+  /** 상자나 바위를 밀거나 눌렀다: 살짝 흔들리기만 */
   function knock(at: number): void {
     view.crates.nudge(at);
-    view.cue('boxShake', 0);
+    view.cue(view.crates.stones.has(at) ? 'rock' : 'boxShake', 0);
   }
 
   // ---------- 튜토리얼

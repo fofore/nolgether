@@ -7,8 +7,8 @@ import { ANIMALS, SPECIALS, isSpecial } from '../sim/kinds.js';
 import type { GoalKind } from '../stages.js';
 import { PARTS, model, type Part } from './gift.ts';
 
-const KINDS: readonly GoalKind[] = [...ANIMALS, ...SPECIALS, 'leaf', 'box'];
-const [COLS, ROWS] = [4, 3];
+const KINDS: readonly GoalKind[] = [...ANIMALS, ...SPECIALS, 'leaf', 'box', 'snow', 'egg'];
+const [COLS, ROWS] = [4, 4];
 /** 한 장에 담기는 너비와 높이 (미터. 구미호의 꼬리까지), 찍는 크기와 남기는 크기 (픽셀) */
 const SPAN = [0.1, 0.15] as const;
 const RAW = [400, 600] as const;
@@ -68,11 +68,13 @@ export class Icons {
     const cam = new THREE.OrthographicCamera((-SPAN[0] * COLS) / 2, (SPAN[0] * COLS) / 2, (SPAN[1] * ROWS) / 2, (-SPAN[1] * ROWS) / 2, 0.1, 4);
     cam.position.set(0, BOARD.top + 0.014 + s * 2, c * 2);
     cam.lookAt(0, BOARD.top + 0.014, 0);
-    const mine = new Set<THREE.Object3D>([view.flock.animals.group, view.zoo.group, view.leaves.mesh, view.crates.mesh]);
+    const mine = new Set<THREE.Object3D>([view.flock.animals.group, view.zoo.group, view.leaves.mesh, view.crates.mesh, view.snow.group, view.eggs.mesh]);
     const spot = (i: number): readonly [number, number] => [((i % COLS) - (COLS - 1) / 2) * SPAN[0], ((Math.floor(i / COLS) - (ROWS - 1) / 2) * SPAN[1]) / s];
     view.flock.model(spot);
     view.leaves.model(...spot(9), 1.3);
     view.crates.model(...spot(10), 1);
+    view.snow.model(...spot(11), 1);
+    view.eggs.model(...spot(12), 1);
     const px = this.print(stage, cam, W, H, mine);
     KINDS.forEach((k, i) => (!isSpecial(k as never) || view.zoo.has(k as never)) && this.cut(px, k, i));
     if (!this.parts.size) this.box(stage);

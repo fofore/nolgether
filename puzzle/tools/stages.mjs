@@ -9,7 +9,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { STAGES } from '../src/stages.js';
-import { BURST, BURST_PAIR, H, N, W, beside, createStage, far2, findGroups, isSpecial, moves, pick, ready, step, swap, tagsOf, tap, usual, xOf, yOf } from '../src/sim/index.js';
+import { BURST, BURST_PAIR, H, N, ROCK, W, beside, createStage, far2, findGroups, isSpecial, moves, pick, ready, step, swap, tagsOf, tap, usual, xOf, yOf } from '../src/sim/index.js';
 
 /** 사람 셋. slip = 백에 몇 번은 아무거나 */
 export const WHO = {
@@ -47,6 +47,19 @@ function reach(b, k, d, c, animal) {
   return out;
 }
 
+/** 알들이 몇 칸이나 내려가나. 맨 아래에 닿으면 더 */
+function eggs(b, gone, x, y) {
+  let n = 0;
+  b.cells.forEach((p, c) => {
+    if (p?.k !== 'egg') return;
+    const at = c === x && y >= 0 ? y : c === y ? x : c;
+    let to = yOf(at);
+    for (let q = at + W; q < N; q += W) if (gone.has(q === x && y >= 0 ? y : q === y ? x : q)) to++;
+    n += to - yOf(c) + (to >= H - 1 ? 2 : 0);
+  });
+  return n;
+}
+
 /** 이 일이 얼마나 나은가 */
 function value(s, goals, who, x, y) {
   const b = s.board;
@@ -59,6 +72,8 @@ function value(s, goals, who, x, y) {
   const gone = new Set();
   const boxes = new Set();
   const bare = new Set();
+  /** 눈이 녹을 칸 */
+  const wet = new Set();
   const born = [];
   const out = [];
   let hop = 0;
@@ -71,8 +86,9 @@ function value(s, goals, who, x, y) {
       if (g.makes) born.push(g.makes);
       for (const c of g.cells) {
         gone.add(where(c));
+        if (b.snow[c]) wet.add(c);
         for (const o of NEAR[c]) {
-          if (b.box[o]) boxes.add(o);
+          if (b.box[o] && b.box[o] !== ROCK) boxes.add(o);
           else if (b.cells[o]?.leaf) bare.add(o);
         }
       }
@@ -80,7 +96,7 @@ function value(s, goals, who, x, y) {
     good += Math.max(yOf(x), yOf(y)) * 0.2;
   } else {
     const both = q && isSpecial(p.k) && isSpecial(q.k);
-    const sweep = (cells) => cells.forEach((c) => (b.box[c] ? boxes.add(c) : gone.add(c)));
+    const sweep = (cells) => cells.forEach((c) => (b.box[c] === ROCK || b.cells[c]?.k === 'egg' ? 0 : b.box[c] ? boxes.add(c) : gone.add(c)));
     if (both) {
       const pair = [p.k, q.k];
       out.push(...pair);
@@ -111,9 +127,10 @@ function value(s, goals, who, x, y) {
       out.push(one.k);
       if (one.k === 'tiger') hop++;
       else sweep(reach(b, one.k, one.d, where, q ? (one === p ? q.k : p.k) : usual(b)));
-      if (one.k === 'fox') for (const c of [...gone]) for (const o of NEAR[c]) if (b.box[o]) boxes.add(o);
+      if (one.k === 'fox') for (const c of [...gone]) for (const o of NEAR[c]) if (b.box[o] && b.box[o] !== ROCK) boxes.add(o);
     }
   }
+  if (out.length) for (const c of gone) if (b.snow[c]) wet.add(c);
   const left = new Map(goals);
   const take = (k) => {
     if (!(left.get(k) > 0)) return false;
@@ -132,9 +149,10 @@ function value(s, goals, who, x, y) {
     if (need(k)) aim += 12;
   }
   for (const k of out) if (take(k)) aim += 9;
-  aim += bare.size * 3 + boxes.size * 4;
+  aim += bare.size * 3 + boxes.size * 4 + wet.size * 3;
+  if (need('egg')) aim += eggs(b, gone, x, y) * 2.5;
   // 백호는 남은 것 하나를 찾아간다
-  if (hop) aim += hop * (need('box') || need('leaf') ? 4 : 1.5);
+  if (hop) aim += hop * (need('box') || need('leaf') || need('snow') || need('egg') ? 4 : 1.5);
   // 아이템은 횟수가 안 준다: 보이는 대로 쓴다. 어디에 쓸지만 고른다
   if (p.item || q?.item) return good + aim * who.mind + FREE;
   // 쓸데없이 터뜨리지는 않는다: 모아 두면 합칠 수 있다
@@ -186,7 +204,7 @@ function game(no, seed, name, more, items) {
   return { used: s.over === 'won' ? used : Infinity, short: s.over === 'won' && used <= limit ? null : short, shuffles, fired, sec: s.board.tick / 60 };
 }
 
-const LABEL = { frog: '개구리', penguin: '펭귄', chick: '병아리', rabbit: '토끼', owl: '부엉이', tiger: '백호', dragon: '용', phoenix: '불사조', fox: '구미호', leaf: '낙엽', box: '상자' };
+const LABEL = { frog: '개구리', penguin: '펭귄', chick: '병아리', rabbit: '토끼', owl: '부엉이', tiger: '백호', dragon: '용', phoenix: '불사조', fox: '구미호', leaf: '낙엽', box: '상자', snow: '눈', egg: '알' };
 const mid = (list, k = 0.5) => (list.length ? list.sort((x, y) => x - y)[Math.min(list.length - 1, Math.floor(list.length * k))] : NaN);
 
 if (!isMainThread && workerData?.stages) {

@@ -1,5 +1,5 @@
 // 단계 깨기의 나무 상자: 둥글린 널빤지로 짠 장난감 상자. 뚜껑에는 발바닥 하나, 띠를 두른 것은 리본까지. 옆에서 맞으면 덜컹,
-// 리본이 풀려 날아가고, 열릴 때는 폴짝 떠서 뚜껑과 옆판이 톡 벌어지며 빛과 잎이 나온다. 상자 모두를 한 번에, 리본 모두를 한 번에 그린다.
+// 리본이 풀려 날아가고(쇠띠와 자물쇠를 두른 것은 그것이 먼저 날아간다), 열릴 때는 폴짝 떠서 뚜껑과 옆판이 톡 벌어지며 빛과 잎이 나온다. 상자 모두를 한 번에, 리본 모두를 한 번에 그린다. 바위도 같은 자리를 차지하므로 여기서 함께 살핀다.
 import * as THREE from 'three';
 import { Clay, blend, dim, rgb, type V3 } from '../dragon/clay.ts';
 import { claySkin } from '../dragon/clayskin.ts';
@@ -7,9 +7,11 @@ import { BOARD, CELL, clamp, smooth } from '../dragon/numbers.ts';
 import type { Shared } from '../dragon/skin.ts';
 import { CLIMB } from '../numbers.js';
 import type { Board } from '../sim/board.js';
+import { ROCK } from '../sim/box.js';
 import { N, W, xOf, yOf } from '../sim/kinds.js';
 import type { Fx } from './fx.ts';
 import { spotX, spotZ, type Ground } from './ground.ts';
+import { Stones } from './stone.ts';
 
 // ── 모양 (한 칸 = 1, 바닥이 0, 앞이 +z)
 
@@ -182,6 +184,39 @@ function ribbon(): THREE.BufferGeometry {
   return m.geometry();
 }
 
+/** 쇠띠 넷과 금빛 자물쇠: 세 번 맞아야 하는 상자. 첫 번에 통째로 풀려 날아가면 리본이 보인다 */
+function lock(): THREE.BufferGeometry {
+  const m = new Wood();
+  const { lid: L, high: H, thick: T } = BOX;
+  const [iron, pale, deep, gold, rich, dark] = [rgb(0x55656f), rgb(0x9fb2bd), rgb(0x333f47), rgb(0xffc23d), rgb(0xe08e16), rgb(0x3a2207)];
+  const [top, wide, thin] = [H + T + 0.05, 0.085, 0.018];
+  for (const [part, s, side] of [[2, 1, false], [3, -1, false], [4, 1, true], [5, -1, true]] as const) {
+    const at = (o: number, y: number): V3 => (side ? [s * o, y, 0] : [0, y, s * o]);
+    const size = (o: number, y: number): V3 => (side ? [o, y, wide] : [wide, y, o]);
+    m.plank(part, 'y', at(L / 2 + 0.014, top), size(L / 2 + 0.014, thin), 0.012, iron, 0.34, '-y');
+    const from = m.count;
+    m.plank(part, 'y', at(L + 0.014, top / 2 + 0.004), size(thin, top / 2 + 0.004), 0.012, iron, 0.34, '-y');
+    for (let i = from; i < m.count; i++) if (m.pos[i * 3 + 1]! < 0.1) m.pos[i * 3 + (side ? 0 : 2)]! -= s * (L - BOX.half);
+    // 가장자리의 밝은 줄과 못
+    for (const u of [-1, 1]) m.plank(part, 'y', side ? [s * (L / 2 + 0.014), top + 0.01, u * (wide - 0.012)] : [u * (wide - 0.012), top + 0.01, s * (L / 2 + 0.014)], side ? [L / 2 + 0.01, thin, 0.01] : [0.01, thin, L / 2 + 0.01], 0.008, deep, 0.4, '-y');
+    m.as(part, '', 0, () => m.ball(side ? [s * (L - 0.05), top + 0.02, 0] : [0, top + 0.02, s * (L - 0.05)], [0.036, 0.022, 0.036], pale, 0.28, 5, 0.4));
+  }
+  while (m.bit.length / 4 < m.count) m.bit.push(0, 3, 0, 0);
+  // 자물쇠: 뚜껑 가운데에 누워 이쪽을 본다
+  const y = top + 0.075;
+  m.as(1, '', 0, () => {
+    m.loop((t) => [0.118 * Math.cos(t * Math.PI * 2), y + 0.012, -0.095 + 0.135 * Math.sin(t * Math.PI * 2)], 0.032, 0.034, (n) => blend(iron, pale, clamp(n[1] * 0.7 + 0.5)));
+  });
+  m.plank(1, 'y', [0, y, 0.085], [0.2, 0.062, 0.155], 0.05, gold, 0.26, '-y');
+  m.plank(1, 'y', [0, y + 0.012, 0.085], [0.165, 0.058, 0.12], 0.03, rich, 0.3, '-y');
+  m.as(1, '', 0, () => {
+    m.ball([0, y + 0.068, 0.062], [0.042, 0.012, 0.042], dark, 0.5, 6);
+    m.ball([0, y + 0.068, 0.118], [0.02, 0.012, 0.056], dark, 0.5, 6);
+  });
+  for (let i = 1; i < m.bit.length; i += 4) m.bit[i] = 3;
+  return m.geometry();
+}
+
 /** 조각마다의 경첩. aOpen.x = 벌어진 정도. 옆판은 아래(리본은 뚜껑의 모서리)를 축으로 밖으로 눕고, 뚜껑은 뒤쪽 모서리를 축으로 젖혀진다 */
 const hinge = (soft: boolean): string => `
 	attribute vec4 aBit;
@@ -288,6 +323,8 @@ interface Loose {
   z: number;
   t: number;
   way: number;
+  /** 자물쇠가 날아간다 */
+  iron: boolean;
 }
 /** 한 판의 상자와, 열리며 스러지는 중인 것 */
 const MOST = N + 16;
@@ -299,12 +336,16 @@ const LEAFY = [
 ] as const;
 const GLINT = [1, 0.72, 0.28] as const;
 const SILK = [0.14, 0.82, 0.55] as const;
+const SPARK = [1, 0.78, 0.3] as const;
 
 export class Crates {
   readonly mesh: THREE.InstancedMesh;
   readonly bands: THREE.InstancedMesh;
+  readonly locks: THREE.InstancedMesh;
+  readonly stones: Stones;
   private readonly wide: THREE.InstancedBufferAttribute;
   private readonly slack: THREE.InstancedBufferAttribute;
+  private readonly free: THREE.InstancedBufferAttribute;
   private list: Crate[] = [];
   private loose: Loose[] = [];
   /** 새 판에 자리를 내주는 상자들 (born = 사라지기 시작한 때) */
@@ -330,6 +371,8 @@ export class Crates {
     };
     [this.mesh, this.wide] = make(crate(), false);
     [this.bands, this.slack] = make(ribbon(), true);
+    [this.locks, this.free] = make(lock(), true);
+    this.stones = new Stones(shared);
   }
 
   /** bye = 있던 상자는 쏙 줄어들어 사라진다 */
@@ -337,16 +380,18 @@ export class Crates {
     this.gone = bye && !this.calm ? this.list.filter((c) => c.open < 0).map((c) => ({ ...c, born: this.clock })) : [];
     this.list = [];
     this.loose = [];
+    this.stones.reset();
   }
   get busy(): boolean {
-    return this.loose.length > 0 || this.gone.length > 0 || this.list.some((c) => c.open >= 0 || this.clock - c.born < 0.5 || Math.abs(c.rx) + Math.abs(c.rz) + Math.abs(c.ry) + Math.abs(c.sq) > 0.003 || c.h > 0 || Math.abs(c.vx) + Math.abs(c.vz) + Math.abs(c.vy) + Math.abs(c.vs) > 0.05);
+    return this.stones.busy || this.loose.length > 0 || this.gone.length > 0 || this.list.some((c) => c.open >= 0 || this.clock - c.born < 0.5 || Math.abs(c.rx) + Math.abs(c.rz) + Math.abs(c.ry) + Math.abs(c.sq) > 0.003 || c.h > 0 || Math.abs(c.vx) + Math.abs(c.vz) + Math.abs(c.vy) + Math.abs(c.vs) > 0.05);
   }
-  /** 닫혀 있는 상자들 */
+  /** 닫혀 있는 상자들과 바위들 */
   *standing(): Iterable<{ at: number; x: number; y: number }> {
     for (const c of this.list) if (c.open < 0) yield { at: c.at, x: xOf(c.at), y: yOf(c.at) };
+    yield* this.stones.standing();
   }
   get any(): boolean {
-    return this.list.length > 0;
+    return this.list.length > 0 || this.stones.mesh.visible;
   }
   /** 동물이 (x, y)로 왔다: 열린 상자가 그 자리에 아직 있으면 비켜 준다 */
   yield(x: number, y: number): void {
@@ -356,15 +401,15 @@ export class Crates {
   private of(at: number): Crate | undefined {
     return this.list.find((c) => c.at === at && c.open < 0);
   }
-  /** 이 자리(칸 단위)에 닫힌 상자가 있나. 없으면 -1 */
+  /** 이 자리(칸 단위)에 닫힌 상자나 바위가 있나. 없으면 -1 */
   under(x: number, y: number): number {
     const [cx, cy] = [Math.round(x), Math.round(y)];
     const at = cy * W + cx;
-    return cx >= 0 && cx < W && cy >= 0 && this.of(at) ? at : -1;
+    return cx >= 0 && cx < W && cy >= 0 && (this.of(at) || this.stones.has(at)) ? at : -1;
   }
-  /** 시험: 지금 닫혀 있는 상자들 */
+  /** 시험: 지금 닫혀 있는 상자들과 바위들 */
   shown(): { at: number; left: number }[] {
-    return this.list.filter((c) => c.open < 0).map(({ at, left }) => ({ at, left }));
+    return [...this.list.filter((c) => c.open < 0).map(({ at, left }) => ({ at, left })), ...[...this.stones.standing()].map(({ at }) => ({ at, left: ROCK }))];
   }
 
   // ── 규칙이 알리는 일
@@ -374,12 +419,13 @@ export class Crates {
     const c = this.of(at);
     if (!c) return;
     this.jolt(c, 1);
-    if (left < c.left && c.left > 1) this.loose.push({ x: spotX(xOf(at)), y: BOARD.top, z: spotZ(yOf(at)), t: 0, way: c.seed < 0.5 ? -1 : 1 });
+    if (left < c.left && c.left > 1) this.loose.push({ x: spotX(xOf(at)), y: BOARD.top, z: spotZ(yOf(at)), t: 0, way: c.seed < 0.5 ? -1 : 1, iron: c.left > 2 });
     c.left = left;
     if (left <= 0) c.open = 0;
   }
   /** 밀려고 했다: 살짝 흔들리기만 */
   nudge(at: number): void {
+    this.stones.nudge(at);
     const c = this.of(at);
     if (!c) return;
     c.vy += (c.ry > 0 ? -1 : 1) * 3.4;
@@ -407,7 +453,7 @@ export class Crates {
     for (const c of this.list) if (c.open < 0 && !b.box[c.at]) c.at = -1;
     this.list = this.list.filter((c) => c.at >= 0);
     b.box.forEach((left, at) => {
-      if (!left) return;
+      if (!left || left === ROCK) return;
       const c = this.of(at);
       if (c) c.left = left;
       else this.list.push({ at, left, seed: (at * 0.618034) % 1, born: this.clock + (this.calm ? -1 : (xOf(at) + yOf(at)) * 0.018), rx: 0, rz: 0, ry: 0, sq: 0, h: 0, vx: 0, vz: 0, vy: 0, vs: 0, vh: 0, open: -1, burst: false, off: 0 });
@@ -418,8 +464,9 @@ export class Crates {
   update(b: Board, fx: Fx, ground: Ground, blots: { x: number; z: number; w: number }[], dt: number): void {
     this.clock = fx.clock;
     blots.length = 0;
+    this.stones.update(b, ground, blots, dt);
     if (this.list.length || b.box.some((n) => n > 0)) this.match(b);
-    let [n, k] = [0, 0];
+    let [n, k, i] = [0, 0, 0];
     const crowd = Math.min(1, Math.sqrt(5 / Math.max(1, this.list.filter((c) => c.open >= 0).length)));
     this.list = this.list.filter((c) => {
       this.spring(c, dt);
@@ -463,7 +510,10 @@ export class Crates {
       this.mesh.setColorAt(n, this.tint.setRGB(shade, shade, shade));
       blots.push({ x: x + 0.002 + up * 0.1, z: z + 0.003 + up * 0.06, w: CELL * (1.42 + up * 5) * size * (1 - 0.7 * wide) });
       this.wide.setXY(n++, wide, lit);
-      if (c.left > 1) {
+      if (c.left > 2) {
+        this.locks.setMatrixAt(i, o.matrix);
+        this.free.setXY(i++, 0, 0);
+      } else if (c.left > 1) {
         this.bands.setMatrixAt(k, o.matrix);
         this.slack.setXY(k++, 0, 0);
       }
@@ -475,13 +525,19 @@ export class Crates {
       if (u >= 1) return false;
       const { o } = this;
       const e = 1 - (1 - u) ** 2;
-      if (l.t - dt <= 0) fx.spray(this.v.set(l.x, l.y + CELL * 0.6, l.z), 12, SILK, 0.16, 0.45, 0.5, 0.0011);
+      if (l.t - dt <= 0) fx.spray(this.v.set(l.x, l.y + CELL * 0.6, l.z), 12, l.iron ? SPARK : SILK, 0.16, 0.45, 0.5, 0.0011);
       o.position.set(l.x + l.way * 0.02 * e, l.y + CELL * (0.05 + 1.15 * e), l.z + 0.012 * e);
       o.rotation.set(0.5 * e * Math.sin(u * 5), l.way * 2.6 * e, l.way * 0.35 * Math.sin(u * 7));
       o.scale.setScalar(CELL * (1 + 0.12 * Math.sin(Math.min(1, u * 4) * Math.PI)) * (1 - smooth(0.55, 1, u)));
       o.updateMatrix();
-      this.bands.setMatrixAt(k, o.matrix);
-      this.slack.setXY(k++, smooth(0, 0.35, u) * (1 + 0.12 * Math.sin(u * 14)), 0);
+      const wide = smooth(0, 0.35, u) * (1 + 0.12 * Math.sin(u * 14));
+      if (l.iron) {
+        this.locks.setMatrixAt(i, o.matrix);
+        this.free.setXY(i++, wide, 0);
+      } else {
+        this.bands.setMatrixAt(k, o.matrix);
+        this.slack.setXY(k++, wide, 0);
+      }
       return true;
     });
     this.gone = this.gone.filter((c) => {
@@ -495,16 +551,19 @@ export class Crates {
       this.mesh.setMatrixAt(n, o.matrix);
       this.mesh.setColorAt(n, this.tint.setRGB(1, 1, 1));
       this.wide.setXY(n++, 0, 0);
-      if (c.left > 1) {
+      if (c.left > 2) {
+        this.locks.setMatrixAt(i, o.matrix);
+        this.free.setXY(i++, 0, 0);
+      } else if (c.left > 1) {
         this.bands.setMatrixAt(k, o.matrix);
         this.slack.setXY(k++, 0, 0);
       }
       return true;
     });
-    this.send(n, k);
+    this.send(n, k, i);
   }
-  private send(n: number, k: number): void {
-    for (const [mesh, open, count] of [[this.mesh, this.wide, n], [this.bands, this.slack, k]] as const) {
+  private send(n: number, k: number, i = 0): void {
+    for (const [mesh, open, count] of [[this.mesh, this.wide, n], [this.bands, this.slack, k], [this.locks, this.free, i]] as const) {
       mesh.count = count;
       mesh.visible = count > 0;
       if (!count) continue;

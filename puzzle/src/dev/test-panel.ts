@@ -8,6 +8,7 @@ import { createBoard, place } from '../sim/board.js';
 const NAME: Record<Special, string> = { tiger: '백호', dragon: '용', phoenix: '불사조', fox: '구미호' };
 
 export function open(game: Game): void {
+  if (import.meta.env.DEV) Object.assign(window, { game }); // 개발 중에 자동으로 해 볼 때
   const box = document.createElement('div');
   box.id = 'test';
   const rows = [document.createElement('div'), document.createElement('div')];
