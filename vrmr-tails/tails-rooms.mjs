@@ -3798,6 +3798,40 @@ var CROWD = {
 	/** 처음에 컴퓨터 동물의 꼬리 길이는 이 사이에서 저마다 다르다 */
 	start: [.12, .34]
 };
+/** 컴퓨터 동물의 세기: 쉬움, 보통, 어려움. 사람의 규칙은 셋 모두 같다 */
+var LEVELS = [
+	{
+		many: 6,
+		pace: .7,
+		bold: 0,
+		dreamy: 3,
+		kind: .035,
+		notice: .3,
+		start: [.1, .18],
+		most: .32
+	},
+	{
+		many: 7,
+		pace: .85,
+		bold: .3,
+		dreamy: 1.7,
+		kind: .02,
+		notice: .55,
+		start: [.1, .22],
+		most: .7
+	},
+	{
+		many: CROWD.many,
+		pace: 1,
+		bold: 1,
+		dreamy: 1,
+		kind: 0,
+		notice: 1,
+		start: CROWD.start,
+		most: BODY.most
+	}
+];
+var levelOf = (v) => v === 0 || v === 1 || v === 2 ? v : 0;
 // src/net/words.ts
 var NET = {
 	/** 방 서버가 들판을 돌리는 사이, 모두에게 알리는 사이, 화면이 내 동물을 알리는 사이 (밀리초) */
@@ -3983,6 +4017,8 @@ var Critter = class {
 	aimX = 0;
 	aimZ = 0;
 	wantDash = false;
+	/** 사람의 몇 배로 달리는지: 쉬울수록 컴퓨터는 느리다 */
+	pace = 1;
 	/** 지금 빨리 달리는 중 */
 	dash = false;
 	/** 부딪혀도 괜찮은 남은 시간 */
@@ -4072,7 +4108,7 @@ function go(c, dt) {
 	const off = wrap(atan2$3(wx, wz) - c.dir);
 	const most = c.turn * dt;
 	c.dir = wrap(c.dir + max$2(-most, min$3(most, off)));
-	const speed = RUN.speed * (c.dash ? RUN.dash : 1);
+	const speed = RUN.speed * c.pace * (c.dash ? RUN.dash : 1);
 	c.x += sin$3(c.dir) * speed * dt;
 	c.z += cos$3(c.dir) * speed * dt;
 	const now = hypot$3(c.x, c.z);
@@ -4099,6 +4135,8 @@ var Brain = class {
 	dreamy;
 	/** 붐비는 곳을 꺼리는 정도 */
 	shy;
+	/** 얼마나 센지 (World가 정해 준다) */
+	ease = LEVELS[2];
 	wait = 0;
 	hunt = 0;
 	prey = -1;
@@ -4134,7 +4172,7 @@ var Brain = class {
 		this.hunt -= dt;
 		if (this.wait > 0) return;
 		const { rng } = this;
-		if (rng() < this.dreamy && c.age > 4) {
+		if (rng() < this.dreamy * this.ease.dreamy && c.age > 4) {
 			this.wait = .2 + rng() * .3;
 			return;
 		}
@@ -4180,11 +4218,12 @@ var Brain = class {
 			if (o === c || !o.on || o.grace > .4) continue;
 			const { all } = o;
 			const thick = o.thick * BODY.kindTail;
+			const far = o.me ? see * this.ease.notice : see;
 			for (let d = 0; d < all;) {
 				o.trail.at(d, a);
 				const gap = hypot$2(a.x - c.x, a.z - c.z);
-				if (gap < see) near.push(a.x, a.z, thick + mine);
-				d += max$1(.014, gap - see);
+				if (gap < far) near.push(a.x, a.z, thick + mine);
+				d += max$1(.014, gap - far);
 			}
 			if (hypot$2(o.x - c.x, o.z - c.z) < see + .1) heads.push(o);
 		}
@@ -4193,8 +4232,9 @@ var Brain = class {
 	foresee(c, to, steps, spin = false) {
 		const { near, heads } = this;
 		let { x, z, dir } = c;
-		const v = RUN.speed * (c.dash ? RUN.dash : 1);
+		const v = RUN.speed * c.pace * (c.dash ? RUN.dash : 1);
 		const mine = BODY.head * c.size * .85;
+		const { kind } = this.ease;
 		const edge = FIELD.r - FIELD.lip;
 		const bend = c.turn * PACE;
 		let slid = 0;
@@ -4224,10 +4264,10 @@ var Brain = class {
 			if (rub) close++;
 			for (let i = 0; i < heads.length && !shut; i++) {
 				const o = heads[i];
-				const go = RUN.speed * (o.dash ? RUN.dash : 1) * PACE * s;
+				const go = RUN.speed * o.pace * (o.dash ? RUN.dash : 1) * PACE * s;
 				const [dx, dz] = [sin$2(o.dir), cos$2(o.dir)];
 				const k = max$1(0, min$2(go, (x - o.x) * dx + (z - o.z) * dz));
-				shut = hypot$2(o.x + dx * k - x, o.z + dz * k - z) < o.thick + mine;
+				shut = hypot$2(o.x + dx * k - x, o.z + dz * k - z) < o.thick + mine + (o.me ? kind : 0);
 			}
 			if (shut) return (s - 1) / steps * .85;
 		}
@@ -4235,9 +4275,10 @@ var Brain = class {
 	}
 	goal(w, c) {
 		const { rng } = this;
+		const bold = this.bold * this.ease.bold;
 		if (this.hunt <= 0) {
 			this.prey = -1;
-			if (this.bold > 0 && c.long > .2 && rng() < this.bold * .05) for (const o of w.list) {
+			if (bold > 0 && c.long > .2 && rng() < bold * .05) for (const o of w.list) {
 				if (o === c || !o.on || o.grace > 0 || o.me && o.age < CROWD.gentle) continue;
 				const [dx, dz] = [o.x - c.x, o.z - c.z];
 				const far = hypot$2(dx, dz);
@@ -4336,18 +4377,46 @@ var World = class {
 	hits = [];
 	/** 1초를 적어도 이만큼으로 나누어 돌린다 */
 	pace;
+	ease;
+	hard;
 	t = 0;
-	constructor(seed, hear = () => {}, pace = 72) {
+	/** level = 컴퓨터 동물의 세기 */
+	constructor(seed, hear = () => {}, pace = 72, level = 2) {
+		this.hard = level;
+		this.ease = LEVELS[level];
 		this.rng = makeRng(seed);
 		this.hear = hear;
 		this.pace = pace;
 		for (let i = 0; i < CROWD.many; i++) {
 			this.list.push(new Critter(i, i));
 			this.brains.push(new Brain(this.rng, i));
+			this.brains[i].ease = this.ease;
 		}
 		const many = ORB.many;
 		for (let i = 0; i < many; i++) this.sprout(1);
-		for (const c of this.list) this.enter(c, CROWD.start[0] + (CROWD.start[1] - CROWD.start[0]) * this.rng() ** 1.6);
+		for (const c of this.list.slice(0, this.ease.many)) this.enter(c, this.fresh(this.rng() ** 1.6));
+	}
+	/** 컴퓨터 동물이 처음 나올 때의 꼬리 길이. k는 0에서 1 */
+	fresh(k) {
+		const [a, b] = this.ease.start;
+		return a + (b - a) * k;
+	}
+	get level() {
+		return this.hard;
+	}
+	/** 돌고 있는 들판의 세기를 바꾼다: 너무 긴 컴퓨터 동물은 짧아지고, 많으면 몇 마리가 빠진다 */
+	set level(level) {
+		this.hard = level;
+		this.ease = LEVELS[level];
+		for (const b of this.brains) b.ease = this.ease;
+		for (const c of this.list) if (!c.me) c.long = min$1(c.long, this.ease.most);
+		for (const c of [...this.list].reverse()) if (!c.me && this.running > this.ease.many) c.on = false;
+	}
+	/** 지금 달리고 있는 동물의 수. 쓰러져 있는 사람의 자리도 비워 둔다 */
+	get running() {
+		let n = 0;
+		for (const c of this.list) if (c.on || c.me) n++;
+		return n;
 	}
 	get own() {
 		return this.list[0];
@@ -4460,8 +4529,9 @@ var World = class {
 		const { list, orbs } = this;
 		for (const c of list) {
 			if (!c.me || c.away) this.brains[c.id].think(this, c, dt);
+			c.pace = c.me ? 1 : this.ease.pace;
 			if (c.on) this.run(c, dt);
-			else if (!c.me && (c.back -= dt) <= 0) this.enter(c, CROWD.start[0] + (CROWD.start[1] - CROWD.start[0]) * .55 * this.rng() ** 2);
+			else if (!c.me && (c.back -= dt) <= 0 && this.running < this.ease.many) this.enter(c, this.fresh(.55 * this.rng() ** 2));
 		}
 		for (let i = 0; i < ORB.max; i++) if (orbs.value[i] > 0) orbs.age[i] += dt;
 		for (const c of list) if (c.on) this.feed(c, dt);
@@ -4506,7 +4576,7 @@ var World = class {
 			if (far > pull) continue;
 			if (far < bite) {
 				const value = orbs.value[i];
-				c.long = min$1(BODY.most, c.long + value * c.hungry);
+				c.long = max(c.long, min$1(c.me ? BODY.most : this.ease.most, c.long + value * c.hungry));
 				c.best = max(c.best, c.long);
 				c.ate++;
 				const [x, z] = [orbs.x[i], orbs.z[i]];
@@ -4719,6 +4789,7 @@ var Room = class {
 		this.tell(p, {
 			k: "hi",
 			code: this.code,
+			level: world.level,
 			t: this.time,
 			id: p.seat,
 			who: this.who,
@@ -5021,6 +5092,7 @@ function openDoor(o) {
 					room = spare;
 					spare = fresh();
 					room.code = newCode();
+					room.world.level = levelOf(m.level);
 					room.home = homeOf(o.homePort);
 					rooms.set(room.code, room);
 				} else {
