@@ -196,4 +196,12 @@ function view(game, ctx, pid) {
 
 function dispose() {}
 
-module.exports = { info, catalog, defaultSettings, normalizeSettings, startError, seating, create, action, signal, onPresence, view, dispose };
+const game = { info, catalog, defaultSettings, normalizeSettings, startError, seating, create, action, signal, onPresence, view, dispose };
+// VRMR Games의 알까기는 둘까지만 둔다 (언제나 1:1). 방에 더 들어온 사람은 구경한다. 놀게더는 그대로 2:2도 된다
+const duo = {
+  ...game,
+  info: { ...info, maxPlayers: 2, recommended: '1:1', en: { ...info.en, recommended: '1 vs 1' } },
+  normalizeSettings: s => ({ ...normalizeSettings(s), mode: 'one' }),
+};
+
+module.exports = { ...game, duo };
