@@ -68,7 +68,7 @@ function show(): void {
   if (online) return paintRoom(online);
   // 두던 판이 있으면 이어서 한다
   const going = game?.flow.going === true;
-  xrButton.textContent = going ? tr('혼합현실로 이어 하기', 'Continue in MR') : tr('혼합현실로 시작', 'Play in MR');
+  xrButton.textContent = going ? tr('혼합현실로 이어 하기', 'Continue in MR') : tr('혼합현실로 하기', 'Play in MR');
   here.textContent = going ? tr('여기서 이어 하기', 'Continue here') : tr('여기서 하기', 'Play here');
   if (game) choose(game.level); // 놀면서 바꾼 솜씨
 }
@@ -140,7 +140,7 @@ function paintRoom(o: Online): void {
   $('against').textContent = lines[1] ?? '';
   const ready = t !== null && !o.leaving;
   $('into').hidden = !ready || !xrOk;
-  $('into').textContent = seen ? tr('혼합현실로 보기', 'Watch in MR') : started ? tr('혼합현실로 이어 하기', 'Continue in MR') : tr('혼합현실로 시작', 'Play in MR');
+  $('into').textContent = seen ? tr('혼합현실로 보기', 'Watch in MR') : started ? tr('혼합현실로 이어 하기', 'Continue in MR') : tr('혼합현실로 하기', 'Play in MR');
   $('flat').hidden = !ready;
   $('flat').textContent = seen ? tr('여기서 보기', 'Watch here') : started ? tr('여기서 이어 하기', 'Continue here') : tr('여기서 하기', 'Play here');
   $('flat').classList.toggle('primary', !xrOk);

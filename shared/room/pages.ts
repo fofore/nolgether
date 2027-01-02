@@ -487,7 +487,7 @@ export class RoomPages {
     for (const [box, id] of [[at.modes!, picked.mode], [at.levels!, picked.level]] as const) for (const b of box.children) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.id === id));
     const s = this.stages;
     const no = s ? this.stage || RoomPages.next(s) : 0;
-    const xr = this.xrButton(at.soloXr!, tr('혼합현실로 시작', 'Play in MR'));
+    const xr = this.xrButton(at.soloXr!, tr('혼합현실로 하기', 'Play in MR'));
     if (s && !no) at.soloXr!.hidden = true; // 다 깼다: 단계부터 고른다
     at.solo!.classList.toggle('light', !xr);
     at.solo!.hidden = !!s;

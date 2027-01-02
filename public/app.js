@@ -1165,7 +1165,7 @@
             </div>
             <label for="name">${tr('내 닉네임', 'Your nickname')}</label>
             <input class="hm-input" id="name" maxlength="10" placeholder="${tr('다른 사람에게 보일 이름', 'Shown to other players')}" autocomplete="off" enterkeyhint="go">
-            <button class="hm-btn accent" type="submit">${tr('들어가기', 'Join')}</button>
+            <button class="hm-btn accent" type="submit">${tr('입장', 'Join')}</button>
           </form>`);
   }
 
