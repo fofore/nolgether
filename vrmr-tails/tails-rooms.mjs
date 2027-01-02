@@ -3738,15 +3738,21 @@ var FIELD = {
 };
 var RUN = {
 	speed: .1,
-	/** 빨리 달리기: 몇 배, 1초에 꼬리가 이만큼 줄고, 이보다 짧으면 못 한다 */
+	/** 빨리 달리기: 몇 배. 꼬리는 줄지 않고 게이지를 쓴다 (BOOST) */
 	dash: 1.85,
-	drain: .045,
-	least: .1,
 	/** 1초에 몸을 돌리는 각도(라디안): 짧을 때와 아주 길 때 */
 	turn: 4.4,
 	heavy: 3.1,
 	/** 빛점이 이만큼 가까우면 가던 쪽으로 */
 	near: .012
+};
+/** 빨리 달리기의 게이지 (초): 가득이면 이만큼 달리고, 비었다가 가득 차는 데 이만큼, 이만큼은 있어야 시작한다.
+*  loose = 친구 방에서 그 사람의 기기와 방의 셈이 이만큼은 달라도 봐준다 */
+var BOOST = {
+	full: 3,
+	refill: 6,
+	start: .3,
+	loose: .3
 };
 var BODY = {
 	/** 처음 꼬리 길이와 가장 긴 길이 */
@@ -3784,8 +3790,6 @@ var ORB = {
 	eat: .012,
 	/** 흩어진 꼬리의 이만큼이 빛구슬로 남는다 */
 	left: .5,
-	/** 빨리 달릴 때 줄어든 길이 가운데 뒤에 떨어지는 몫 */
-	crumbs: .55,
 	max: 420
 };
 var CROWD = {
@@ -3845,8 +3849,11 @@ var NET = {
 	empty: 600,
 	/** 화면이 다른 동물을 이만큼 늦게 보여 준다: 가장 짧게, 가장 길게 (밀리초) */
 	late: [75, 400],
-	name: 8
+	name: 8,
+	/** 시작을 누르고 출발까지 (초). 뒤의 셋은 3, 2, 1 */
+	soon: 5
 };
+var minsOf = (v) => v === 2 || v === 5 ? v : 3;
 var [ON, DASH, ME, AWAY] = [
 	1,
 	2,
@@ -4031,8 +4038,9 @@ var Critter = class {
 	top = 99;
 	beat = 0;
 	ate = 0;
-	/** 빨리 달리며 아직 안 떨어뜨린 부스러기 */
-	crumbs = 0;
+	/** 빨리 달릴 수 있는 남은 시간, 다 써서 한 번 놓아야 하는지 */
+	fuel = BOOST.full;
+	spent = false;
 	constructor(id, look) {
 		this.id = id;
 		this.look = look;
@@ -4073,20 +4081,26 @@ function makeRng(seed) {
 	};
 }
 // src/sim/move.ts
-var { abs: abs$1, atan2: atan2$3, cos: cos$3, hypot: hypot$3, max: max$2, min: min$3, PI: PI$1, sin: sin$3 } = Math;
+var { abs: abs$1, atan2: atan2$3, cos: cos$3, hypot: hypot$3, max: max$3, min: min$3, PI: PI$1, sin: sin$3 } = Math;
 var wrap = (a) => {
 	const r = a % (PI$1 * 2);
 	return r > PI$1 ? r - PI$1 * 2 : r < -PI$1 ? r + PI$1 * 2 : r;
 };
 /** 머리는 가운데에서 여기까지 */
 var edgeOf = (c) => FIELD.r - FIELD.lip * c.size;
-/** 빨리 달릴지 정한다. 그동안 줄어든 꼬리의 길이를 돌려준다 */
+/** 빨리 달릴지 정하고 게이지를 쓰거나 채운다. 다 쓰면 한 번 놓아야 다시 달린다 */
 function burn(c, dt) {
-	c.dash = c.wantDash && c.long > (c.dash ? RUN.least : RUN.least + .012);
-	if (!c.dash) return 0;
-	const lost = min$3(c.long - RUN.least, RUN.drain * dt);
-	c.long -= lost;
-	return lost;
+	const told = c.net && !c.away;
+	if (!c.wantDash) c.spent = false;
+	c.dash = c.wantDash && !c.spent && (c.dash || told || c.fuel >= BOOST.start);
+	if (!c.dash) {
+		c.fuel = min$3(BOOST.full, c.fuel + dt * BOOST.full / BOOST.refill);
+		return;
+	}
+	c.fuel -= dt;
+	if (c.fuel > (told ? -BOOST.loose : 0)) return;
+	c.fuel = max$3(0, c.fuel);
+	c.spent = true;
 }
 /** 가려는 쪽으로 돌며 나아간다 */
 function go(c, dt) {
@@ -4107,7 +4121,7 @@ function go(c, dt) {
 	}
 	const off = wrap(atan2$3(wx, wz) - c.dir);
 	const most = c.turn * dt;
-	c.dir = wrap(c.dir + max$2(-most, min$3(most, off)));
+	c.dir = wrap(c.dir + max$3(-most, min$3(most, off)));
 	const speed = RUN.speed * c.pace * (c.dash ? RUN.dash : 1);
 	c.x += sin$3(c.dir) * speed * dt;
 	c.z += cos$3(c.dir) * speed * dt;
@@ -4119,7 +4133,7 @@ function go(c, dt) {
 	c.trail.push(c.x, c.z);
 }
 // src/sim/brain.ts
-var { abs, atan2: atan2$2, cos: cos$2, hypot: hypot$2, max: max$1, min: min$2, sin: sin$2, sqrt: sqrt$1 } = Math;
+var { abs, atan2: atan2$2, cos: cos$2, hypot: hypot$2, max: max$2, min: min$2, sin: sin$2, sqrt: sqrt$1 } = Math;
 var WAYS = 17;
 /** 갇혔을 때: 제자리에서 왼쪽이나 오른쪽으로 빙글빙글 */
 var SPIN = 1.7;
@@ -4223,7 +4237,7 @@ var Brain = class {
 				o.trail.at(d, a);
 				const gap = hypot$2(a.x - c.x, a.z - c.z);
 				if (gap < far) near.push(a.x, a.z, thick + mine);
-				d += max$1(.014, gap - far);
+				d += max$2(.014, gap - far);
 			}
 			if (hypot$2(o.x - c.x, o.z - c.z) < see + .1) heads.push(o);
 		}
@@ -4241,7 +4255,7 @@ var Brain = class {
 		let close = 0;
 		for (let s = 1; s <= steps; s++) {
 			const off = spin ? to : wrap(to - dir);
-			dir += max$1(-bend, min$2(bend, off));
+			dir += max$2(-bend, min$2(bend, off));
 			x += sin$2(dir) * v * PACE;
 			z += cos$2(dir) * v * PACE;
 			const r = hypot$2(x, z);
@@ -4266,7 +4280,7 @@ var Brain = class {
 				const o = heads[i];
 				const go = RUN.speed * o.pace * (o.dash ? RUN.dash : 1) * PACE * s;
 				const [dx, dz] = [sin$2(o.dir), cos$2(o.dir)];
-				const k = max$1(0, min$2(go, (x - o.x) * dx + (z - o.z) * dz));
+				const k = max$2(0, min$2(go, (x - o.x) * dx + (z - o.z) * dz));
 				shut = hypot$2(o.x + dx * k - x, o.z + dz * k - z) < o.thick + mine + (o.me ? kind : 0);
 			}
 			if (shut) return (s - 1) / steps * .85;
@@ -4319,7 +4333,7 @@ var Brain = class {
 	}
 };
 // src/sim/world.ts
-var { atan2: atan2$1, ceil, cos: cos$1, hypot: hypot$1, max, min: min$1, PI, sin: sin$1, sqrt } = Math;
+var { atan2: atan2$1, ceil, cos: cos$1, hypot: hypot$1, max: max$1, min: min$1, PI, sin: sin$1, sqrt } = Math;
 /** 긴 차례. 1이 가장 길다. 들판에 없으면 0 */
 function rankOf(list, c) {
 	if (!c.on) return 0;
@@ -4429,6 +4443,12 @@ var World = class {
 		this.enter(c, BODY.start);
 		return c;
 	}
+	/** 새 판: 모두 한꺼번에 처음 길이로. 사람이 먼저 자리를 잡는다 */
+	restart() {
+		for (const c of this.list) c.on = c.dash = c.wantDash = false;
+		for (const c of this.list) if (c.me) this.enter(c, BODY.start);
+		for (const c of this.list) if (!c.me && this.running < this.ease.many) this.enter(c, this.fresh(this.rng() ** 1.6));
+	}
 	/** 사람이 자리를 비운다: 컴퓨터가 이어 맡는다 */
 	leave(id = 0) {
 		const c = this.list[id];
@@ -4487,7 +4507,9 @@ var World = class {
 		c.on = true;
 		c.dash = c.wantDash = false;
 		c.grace = c.me ? BODY.easy : BODY.grace;
-		c.age = c.beat = c.ate = c.crumbs = c.back = 0;
+		c.age = c.beat = c.ate = c.back = 0;
+		c.fuel = BOOST.full;
+		c.spent = false;
 		c.best = long;
 		c.top = 99;
 		c.aimX = x + sin$1(c.dir) * .1;
@@ -4519,7 +4541,7 @@ var World = class {
 	}
 	/** dt초를 돌린다. 길면 잘게 나눈다 */
 	step(dt) {
-		const n = max(1, ceil(dt * this.pace - .01));
+		const n = max$1(1, ceil(dt * this.pace - .01));
 		for (let i = 0; i < n; i++) this.tick(dt / n);
 	}
 	grow = 0;
@@ -4545,20 +4567,14 @@ var World = class {
 	}
 	run(c, dt) {
 		c.age += dt;
-		c.grace = max(0, c.grace - dt);
+		c.grace = max$1(0, c.grace - dt);
 		const was = c.dash;
-		c.crumbs += burn(c, dt) * ORB.crumbs;
+		burn(c, dt);
 		if (was !== c.dash) this.hear({
 			type: "dash",
 			id: c.id,
 			on: c.dash
 		});
-		if (c.crumbs >= ORB.small) {
-			c.crumbs -= ORB.small;
-			const { a } = this;
-			c.trail.at(c.all, a);
-			this.orbs.add(a.x, a.z, ORB.small, this.seed++ % 4);
-		}
 		if (!c.net || c.away) go(c, dt);
 	}
 	feed(c, dt) {
@@ -4576,8 +4592,8 @@ var World = class {
 			if (far > pull) continue;
 			if (far < bite) {
 				const value = orbs.value[i];
-				c.long = max(c.long, min$1(c.me ? BODY.most : this.ease.most, c.long + value * c.hungry));
-				c.best = max(c.best, c.long);
+				c.long = max$1(c.long, min$1(c.me ? BODY.most : this.ease.most, c.long + value * c.hungry));
+				c.best = max$1(c.best, c.long);
 				c.ate++;
 				const [x, z] = [orbs.x[i], orbs.z[i]];
 				orbs.value[i] = 0;
@@ -4629,7 +4645,7 @@ var World = class {
 				const gap = hypot$1(a.x - c.x, a.z - c.z);
 				const reach = head + thick * BODY.kindTail * min$1(1, .35 + (all - d) / .045);
 				if (gap < reach) return o;
-				d += max(.006, gap - reach);
+				d += max$1(.006, gap - reach);
 			}
 		}
 		return null;
@@ -4662,7 +4678,8 @@ var World = class {
 	}
 };
 // server/room.ts
-var { atan2, cos, hypot, min, sin } = Math;
+var { atan2, cos, hypot, max, min, round, sin } = Math;
+var lookOf = (v) => Number.isInteger(v) && v >= 0 && v < 8 ? v : 0;
 /** 한 번에 봐주는 밀린 걸음 (미터), 방이 아는 자리와 이만큼 어긋나면 다시 맞춘다 */
 var SLACK = .2;
 var APART = .05;
@@ -4674,6 +4691,16 @@ var Room = class {
 	people = [];
 	/** 아무도 없이 지난 시간 (초) */
 	empty = 0;
+	/** 한 판의 길이와 지금 단계, 그 단계가 끝날 때까지 (초), 모두 멈춰 있는지, 지난 판의 순위와 그때의 표 */
+	mins = 3;
+	stage = "free";
+	left = 0;
+	still = false;
+	top = [];
+	/** 방을 만든 사람의 표. 그 사람이 없으면 먼저 들어온 사람이 시작을 누른다 */
+	maker = "";
+	/** 방의 시계 (초). 들판이 멈춰 있어도 흐른다 */
+	ran = 1;
 	/** 시험할 때: 같은 집의 다른 기기가 여는 주소 */
 	home;
 	news = [];
@@ -4755,7 +4782,7 @@ var Room = class {
 		for (const p of this.people) p.line?.send(what);
 	}
 	/** 방에 들어온다 (아직 구경). 같은 표를 가진 사람이 있었으면 그 자리를 이어받는다 */
-	enter(token, line) {
+	enter(token, line, name = "", look = 0) {
 		this.warm();
 		this.snap();
 		let p = this.people.find((x) => x.token === token);
@@ -4774,6 +4801,8 @@ var Room = class {
 		} else this.people.push(p = {
 			token,
 			line,
+			name: "",
+			look: 0,
 			seat: -1,
 			turn: 0,
 			still: 0,
@@ -4782,6 +4811,8 @@ var Room = class {
 			at: 0,
 			off: 1e400
 		});
+		this.maker ||= token;
+		if (p.seat < 0) [p.name, p.look] = [tidyName(name), lookOf(look)];
 		const { world } = this;
 		const { orbs } = world;
 		const list = [];
@@ -4798,20 +4829,91 @@ var Room = class {
 			orbs: list,
 			...this.home ? { home: this.home } : {}
 		});
+		this.tellRound(p);
+		this.crew();
 		return p;
+	}
+	/** 누가 시작을 누르는지 */
+	get host() {
+		return this.people.find((p) => p.line && p.token === this.maker) ?? this.people.find((p) => p.line);
+	}
+	/** 방에 누가 있는지 모두에게 */
+	crew() {
+		const { host } = this;
+		const list = this.people.map((p) => [
+			p.name,
+			p.seat < 0 ? p.look : this.world.list[p.seat].look,
+			p.seat,
+			p === host ? 1 : 0
+		]);
+		this.people.forEach((p, me) => this.tell(p, {
+			k: "crew",
+			me,
+			list
+		}));
+	}
+	tellRound(p) {
+		this.tell(p, {
+			k: "round",
+			stage: this.stage,
+			mins: this.mins,
+			left: max(0, round(this.left * 1e3)),
+			still: this.still,
+			top: this.top.map((x) => x.rank),
+			mine: this.top.findIndex((x) => x.token === p.token)
+		});
+	}
+	turnTo(stage, left = 0, still = false) {
+		[this.stage, this.left, this.still] = [
+			stage,
+			left,
+			still
+		];
+		for (const p of this.people) {
+			p.still = 0;
+			this.tellRound(p);
+		}
+	}
+	/** 3, 2, 1이 끝났다: 모두 같은 길이로 함께 출발 */
+	begin() {
+		for (const p of this.people) if (p.seat >= 0 && p.line) this.world.list[p.seat].away = false;
+		this.turnTo("run", this.mins * 60);
+		this.world.restart();
+	}
+	/** 시간이 다 됐다: 지금 꼬리가 가장 긴 사람이 이긴다. 길이가 같으면 등수도 같다 */
+	finish() {
+		const all = this.people.filter((p) => p.seat >= 0).map((p) => ({
+			p,
+			c: this.world.list[p.seat]
+		})).map(({ p, c }) => ({
+			p,
+			c,
+			long: c.on ? round(c.long * 100) : 0
+		}));
+		this.top = all.sort((a, b) => b.long - a.long).map(({ p, c, long }) => ({
+			token: p.token,
+			rank: [
+				c.name,
+				c.look,
+				long,
+				1 + all.filter((o) => o.long > long).length
+			]
+		}));
+		this.turnTo("done", 0, true);
 	}
 	/** 끊겼다. 잠깐은 컴퓨터가 대신 달리며 기다린다 */
 	lost(p, line) {
 		if (p.line !== line) return;
 		p.line = null;
 		p.gone = 0;
-		if (p.seat < 0) this.drop(p);
-		else this.rest(p);
+		this.rest(p);
+		this.crew();
 	}
 	drop(p) {
 		this.stand(p);
 		const i = this.people.indexOf(p);
 		if (i >= 0) this.people.splice(i, 1);
+		this.crew();
 	}
 	/** 자리에서 일어난다: 컴퓨터가 이어 맡는다 */
 	stand(p) {
@@ -4823,6 +4925,7 @@ var Room = class {
 			k: "who",
 			who: this.who
 		});
+		this.crew();
 	}
 	/** 컴퓨터가 잠깐 대신 달린다. 그 앞에 떠난 소식은 이제 안 듣는다 */
 	rest(p) {
@@ -4833,13 +4936,14 @@ var Room = class {
 	}
 	listen(p, m) {
 		const { world } = this;
+		if (!this.people.includes(p)) return;
 		const c = world.list[p.seat];
 		if (m.k === "m") {
-			if (c?.on && !c.away && Array.isArray(m.v) && m.v[0] === p.turn) this.walk(p, c, m.v);
+			if (!this.still && c?.on && !c.away && Array.isArray(m.v) && m.v[0] === p.turn) this.walk(p, c, m.v);
 			return;
 		}
 		if (m.k === "go") {
-			const look = Number.isInteger(m.look) && m.look >= 0 && m.look < 8 ? m.look : 0;
+			const look = lookOf(m.look);
 			if (p.seat < 0) {
 				const seat = world.empty;
 				if (seat < 0) return this.tell(p, {
@@ -4849,7 +4953,8 @@ var Room = class {
 				p.seat = seat;
 			}
 			const own = world.list[p.seat];
-			own.name = tidyName(m.name);
+			own.name = p.name = tidyName(m.name);
+			p.look = look;
 			own.net = true;
 			own.away = false;
 			p.still = 0;
@@ -4863,19 +4968,34 @@ var Room = class {
 				k: "who",
 				who: this.who
 			});
+			this.crew();
 		} else if (m.k === "wear") {
 			if (!c || !Number.isInteger(m.look) || m.look < 0 || m.look >= 8) return;
 			world.wear(m.look, c.id);
+			p.look = m.look;
 			this.all({
 				k: "who",
 				who: this.who
 			});
+			this.crew();
 		} else if (m.k === "here") {
 			if (!c?.away) return;
 			p.still = 0;
 			c.away = false;
 			this.place(p, c);
 		} else if (m.k === "leave") this.stand(p);
+		else if (m.k === "bye") this.drop(p);
+		else if (m.k === "me") {
+			[p.name, p.look] = [tidyName(m.name), lookOf(m.look)];
+			this.crew();
+		} else if (p !== this.host || this.stage === "soon" || this.stage === "run") return;
+		else if (m.k === "mins") {
+			this.mins = minsOf(m.mins);
+			for (const o of this.people) this.tellRound(o);
+		} else if (m.k === "start") {
+			if (this.here > 1) this.turnTo("soon", NET.soon, this.still);
+			else if (this.still) this.turnTo("free");
+		}
 	}
 	/** 지금 자리를 알려 주고, 거기서부터 그 사람의 기기가 움직인다 */
 	place(p, c) {
@@ -4915,7 +5035,7 @@ var Room = class {
 		p.off = min(p.off + .05, this.clock() - p.at);
 	}
 	get time() {
-		return Math.round(this.world.t * 1e3);
+		return round(this.ran * 1e3);
 	}
 	get who() {
 		return this.world.list.map((c) => [
@@ -4933,14 +5053,17 @@ var Room = class {
 			}
 			const c = this.world.list[p.seat];
 			p.room = min(SLACK, p.room + RUN.speed * (c?.dash ? RUN.dash : 1) * dt * 1.08);
-			if (c?.on && !c.away && (p.still += dt) > NET.quiet) this.rest(p);
+			if (!this.still && c?.on && !c.away && (p.still += dt) > NET.quiet) this.rest(p);
 		}
 		if (!this.here) {
 			this.empty += dt;
+			if (this.stage !== "free") this.turnTo("free");
 			return;
 		}
 		this.empty = 0;
-		this.world.step(dt);
+		this.ran += dt;
+		if (!this.still) this.world.step(dt);
+		if (this.left > 0 && (this.left -= dt) <= 0) this.stage === "soon" ? this.begin() : this.finish();
 		if ((this.since += dt * 1e3) >= NET.snap - 1) this.snap();
 	}
 	/** 그 동물의 지금. 사람의 동물은 소식이 띄엄띄엄 오므로, 그 뒤로 달렸을 만큼 앞으로 옮긴다: 친구의 눈에 울컥거리지 않게 */
@@ -5093,6 +5216,7 @@ function openDoor(o) {
 					spare = fresh();
 					room.code = newCode();
 					room.world.level = levelOf(m.level);
+					room.mins = minsOf(m.mins);
 					room.home = homeOf(o.homePort);
 					rooms.set(room.code, room);
 				} else {
@@ -5103,7 +5227,7 @@ function openDoor(o) {
 						return no("full");
 					}
 				}
-				me = room.enter(m.token, line);
+				me = room.enter(m.token, line, m.name, m.look);
 			});
 			ws.on("close", () => {
 				if (room && me) room.lost(me, line);
